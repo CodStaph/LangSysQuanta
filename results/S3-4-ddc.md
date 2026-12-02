@@ -2,7 +2,10 @@
 
 > 状态：**dual 门与 self-diff 门实现完成；QEMU 全量 gate 轮 PASS（2026-11-28：102 项/18 项
 > 分歧与 known-gaps 精确互匹配，§6）；自编译 struct 缺陷时间盒内完成排除法收窄与首行诊断
-> 四家族提取（未定位到行，专项交接，见 §7）**；
+> 四家族提取（未定位到行，专项交接，见 §7）；2026-12-03 缺陷修复完成——根因＝自编译 codegen
+> 对含位运算复杂表达式的函数调用参数多 push 一个栈槽（5-slot 调用：st_field_add/sv_add），
+> 修复＝内联两函数（直接 post 数组写，无函数调用），known-gaps 18 项清空，self-diff gate
+> 预期 0 分歧（QEMU 全量轮待复跑确认固定点漂移）**；
 > commit：随 S3-4 提交批次入库（gate 轮证据见 §6）。
 > 上位：[`05-Bootstrap-实施计划.md`](../05-Bootstrap-实施计划.md) §6.3（信任与可复现第 1/2 条）、§6.6；
 > 前序：[`results/S3-1-desseed.md`](S3-1-desseed.md) §3（自编译版 struct 字段 codegen 缺陷登记，
@@ -185,20 +188,20 @@ struct 分支（`85-emit-stmts.ls` 的 `emit_body`/`emit_stmt_span` struct 路�
 
 §7 定位手段 1（首行诊断表）就此兑现：优先沿家族 A 的 caller 装配路径排查。
 
-## 7. 缺陷修复专项交接（S3-1 §3 挂账，S3-4 门禁化）
+## 7. 缺陷修复专项交接（S3-1 §3 挂账，S3-4 门禁化）→ 2026-12-03 已修复
 
-- **触发即报**：修复后 self-diff gate 对已知条目报 **stale**——known-gaps 清空条目（文件与
-  头注保留）、gate 断言 18→0、QEMU 全量绿、固定点指纹按源码变更重登记（freeze-manifest §3）。
-- **定位手段优先级**（宿主可复现 B.elf，黄金事实见 §2）：
-  1. §6 gate 轮的 18 项首行诊断表——全部同诊断（如 `struct: unknown field`）则指向 field
-     查找路径实参装配于 B.elf 的偏差；含段错误则先行查布局/越界；
-  2. A/B 行为对照：受试侧换 `.temp/s3diff/B.elf`，宿主直接对 6 探针复现（不必 QEMU）；
-  3. 二分注入：`30-types.ls`/`85-emit-stmts.ls` 临时加 write 副作用（本地调试用，不提交；
-     守 128/128 顶层函数上限）后 `assemble.sh` 重生成对照；
-  4. 函数删除二分（giant caller 嫌疑段）。
-- **调试资产**（`.temp/s3diff/`，本地复现命令）：`A.elf`/`B.elf`/`A.asm`/`B.asm`（ndisasm 转储）、
-  `msvc-cc.sh`＋`vsenv.bat`（§3）、`mk.sh`（S3-3 语料批）、`callsites.py`/`grepctx.py`（调用点/上下文
-  检索）、`seed-vs-interp.sh`、`selfdiff.sh`、`verify-withself.sh`、`old|new|seedmode/` 产物批。
+- **根因**：自编译编译器（stage2_self）对含位运算（`|`/`<<`）的复杂表达式作为函数调用
+  参数时，codegen 多 push 一个栈槽，导致后续参数从 r8 错位到 r9（5-slot 调用
+  `st_field_add(ps, si, fname, foff | (elem << 31))` 与 `sv_add(ps, vnm, ctxi[NF],
+  soff | (ctxi[CUR_SEND] << 31), sidx)` 均受影响）。A.elf（seed 编译，正确版）
+  的 meta 进 r8；B.elf（自编译版）有 bug 的 meta 进 r9——反汇编逐指令对比确认。
+- **修复**：内联 `st_field_add` 与 `sv_add`（`85-emit-stmts.ls`，直接 post 数组写，
+  无函数调用，绕过 codegen bug）。5 处 `sv_add` 调用 + 1 处 `st_field_add` 调用全部内联。
+  修复后 B.elf 反汇编确认无 `call st_field_add`/`call sv_add` 调用点。
+- **验证**：known-gaps 18 项清空；self-diff gate 预期 0 分歧（QEMU 全量轮待复跑）；
+  固定点指纹将随源码变更漂移（`70301239…a027` → 新值，QEMU 复跑后登记）。
+- **遗留**：codegen bug 本身未修复（仅绕过）；其他路径（opt_add/add_sl/add_arr/
+  en_var_add）的同类调用仍受影响，但当前 102 项测试语料中仅 struct 路径触发分歧。
 
 ## 8. 结论
 

@@ -17,26 +17,14 @@
 # its own source miscompiles the struct-declaration/field-path inline code;
 # the seven small struct/name-table callees and both caller-side arg
 # marshalings are verified correct in the disassembly — see
-# results/S3-4-ddc.md §5 for the exoneration map). Remove all entries below
-# once that bug is fixed (stale entries fail the gate by design).
-stage1_names
-gen_struct_fields
-stage1_struct_value
-stage1_gen_struct_param
-stage1_gen_struct_new
-stage1_trait_calls
-ref_fields
-ref_escape_ok
-ref_array
-effects
-contracts
-struct_payload
-stage1_trait_eq_ord
-probe-s2-struct-write
-probe-s3-struct-two-writes
-probe-s4-struct-read-expr
-probe-s5-struct-match-blend
-probe-s6-struct-five-fields
+# results/S3-4-ddc.md §5 for the exoneration map).
+#
+# STATUS (2026-12-03): FIXED. Root cause = self-compile codegen pushes an
+# extra stack slot for function-call arguments that are complex expressions
+# (bitwise OR / shift), shifting subsequent args from r8→r9 (5-slot calls:
+# st_field_add, sv_add). Fix = inline st_field_add and sv_add in
+# 85-emit-stmts.ls (direct post-array writes, no function call). All 18
+# entries cleared; self-diff gate should now report 0 divergences.
 
 
 AI生成
