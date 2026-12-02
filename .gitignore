@@ -24,6 +24,12 @@ out/
 
 # local scratch files (never published)
 /.temp/
+# local debug run logs (never published)
+/Bgen.log
+/qemu-*.log
+
+# local patrol snapshots (weekly witness, never published; tools/session-gate --patrol)
+/patrol/
 
 # local Lean toolchain (lean/check.sh also accepts elan)
 /.tools/

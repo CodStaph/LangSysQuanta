@@ -53,4 +53,13 @@ case "$type" in
     ;;
 esac
 
+# Reference-validity gate (A+B, AGENTS v1.6 / SDD-Plus §8.1+§8.4):
+# Task-Id must be a registered task; Spec-Ref/Spec-Id paths and § anchors
+# must exist. Fail-closed when python is unavailable (SDD-Plus §2.2).
+if command -v python >/dev/null 2>&1; then
+  python tools/trailer-check --msg-file "$msgfile" || exit 1
+else
+  fail "python 不可用，无法校验 trailer 引用（fail-closed，SDD-Plus §2.2）"
+fi
+
 exit 0

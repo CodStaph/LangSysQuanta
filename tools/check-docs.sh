@@ -7,6 +7,9 @@
 #      tools/diag-extract --check exits 0 with INFO when 00 is absent)
 # Ten gates since TM-0 (2026-11-28): corpus-coverage joins as gate 10
 # (spec/test-matrix.md D-TM-1, dual-example assertion).
+# Eleven gates since the anchor round (2026-11-28, AGENTS v1.6):
+# surface-coverage joins as gate 11 (C: full tracked .ls corpus within the
+# frozen EBNF surface; shrink-only triage baseline inside the tool).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -24,3 +27,4 @@ python tools/sec-audit
 python tools/g0-scan
 python tools/red-timing
 python tools/corpus-coverage
+python tools/surface-coverage

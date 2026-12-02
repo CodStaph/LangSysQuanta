@@ -2,7 +2,7 @@
 
 > Layer 1 承载物（SDD-Plus §3.3 / §7）：本文件是 AI 编码会话的**唯一行为约束源**。
 
-| 版本 | v1.4 |
+| 版本 | v1.6 |
 |---|---|
 | 生效日期 | 2026-11-28 |
 | 修订权限 | 仓库所有者；修订走评审留痕（SDD-Plus §11.3） |
@@ -14,8 +14,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v1.4（v1.0 随 P0；v1.1 随 P1；v1.2 随 P2 补全门禁面；v1.3 随 G4-07 断言落地；v1.4 随 TM-0 双例门接入） |
-| 生效 | 2026-11-27 |
+| 版本 | v1.6（v1.0 随 P0；v1.1 随 P1；v1.2 随 P2 补全门禁面；v1.3 随 G4-07 断言落地；v1.4 随 TM-0 双例门接入；v1.5 随锚点门落地；v1.6 随 A–F 补洞轮落地） |
+| 生效 | 2026-11-28 |
 | 修订权限 | 仓库所有者；每次修订追加文末 Change Log（只增不减） |
 | 冲突基准 | SDD-Plus 开发规范（方法论层）；本文件为其在本仓库的执行实例 |
 
@@ -26,10 +26,19 @@
 3. **语料约定（反例优先）**：一个文件只测一个错误；`reject/*.ls` 首行必须为 `// EXPECT: <码>`；目录即注册、注册即执行——`tools/conformance-run` 全量 glob，写完未执行的语料不存在灰色地带。
 4. **文档纪律**：修改任何存量文档先在同目录建 `<name>.swp` 备份，更新确认无误后经所有者许可再删除；文档读写一律使用专用文件工具（禁 PowerShell 改写文本）；规范类文档修订在尾部追加 Change Log（只增不减，历史条目不得改动）。
 5. **AI 边界铁律**：发现 Spec 未覆盖场景必须停止并报告，由人决定是否扩展 Spec；禁止 AI 自行补全实现或静默偏离规格。
-6. **d303500 规则（黄金测试注册即执行）**：任何新增测试/语料必须在同一提交内被门禁命令实际执行；`tests/conformance/` 的执行面由 `conformance-run` 全量 glob 保证，`bootstrap/bls/tests/` 的执行面由 `bootstrap/ci/run-stage1.sh` 的测试循环保证（d303500：stage1_trait_calls 曾写完未入 CI 循环）。G4-07 提交构成机器断言已落地为 [`tools/red-timing`](tools/red-timing)：feat 提交触及实现面（`bootstrap/`、`tools/checker-spike/`、`tools/ls-sem/`、`spec/langSysQuanta.ebnf`、`spec/langSysQuanta.gbnf`）时必须同批携带负例语料（`tests/conformance/reject/`、`tests/conformance/checker-spike/reject/`、`bootstrap/bls/tests/reject/`），或以 `Corpus-Ref: <前置提交>` 引用语料先行提交（RED 先行时序）；自 baseline `b342dc3` 后增量强制，存量豁免见附表。
-7. **追溯主键（REQ 登记表）**：[`spec/REQ-registry.md`](spec/REQ-registry.md) 是「需求 ↔ AC ↔ 语料 ↔ 任务」的唯一登记索引，新诊断码/里程碑必须同步增改对应行；一致性由 [`tools/req-registry --check`](tools/req-registry) 机器校验，提交在 05 计划表登记依赖与关联 REQ，由 [`tools/dag-check`](tools/dag-check) 校验无环（SDD-Plus §4.3/§5.4）。
+6. **d303500 规则（黄金测试注册即执行）**：任何新增测试/语料必须在同一提交内被门禁命令实际执行；`tests/conformance/` 的执行面由 `conformance-run` 全量 glob 保证，`bootstrap/bls/tests/` 的执行面由 `bootstrap/ci/run-stage1.sh` 的测试循环保证（d303500：stage1_trait_calls 曾写完未入 CI 循环）。G4-07 提交构成机器断言已落地为 [`tools/red-timing`](tools/red-timing)：feat 提交触及实现面（`bootstrap/`、`tools/checker-spike/`、`tools/ls-sem/`、`spec/langSysQuanta.ebnf`、`spec/langSysQuanta.gbnf`）时必须同批携带负例语料（`tests/conformance/reject/`、`tests/conformance/checker-spike/reject/`、`bootstrap/bls/tests/reject/`），或以 `Corpus-Ref: <前置提交>` 引用语料先行提交（RED 先行时序）；自 baseline `b342dc3` 后增量强制，存量豁免见附表。**引用有效性**（A/B，v1.6）：`Task-Id` 必须属任务全集（04/05/06 计划表∪REQ 登记表∪「任务号」登记面；`tools/trailer-check` 机器校验，commit-msg hook 强制、fail-closed）；`Spec-Ref`/`Spec-Id` 中每个路径必须存在、每个 § 锚点必须可解析（同款工具校验）。
+7. **追溯主键（REQ 登记表）**：[`spec/REQ-registry.md`](spec/REQ-registry.md) 是「需求 ↔ AC ↔ 语料 ↔ 任务」的唯一登记索引，新诊断码/里程碑必须同步增改对应行；一致性由 [`tools/req-registry --check`](tools/req-registry) 机器校验，提交在 05 计划表登记依赖与关联 REQ，由 [`tools/dag-check`](tools/dag-check) 校验无环与悬空（SDD-Plus §4.3/§5.4）；计划表状态与证据锚的一致性由核心原则 10 的锚点差集门承载。
 8. **归因纪律**：缺陷修复留档必按 [`results/TEMPLATE.md`](results/TEMPLATE.md) 缺陷单模板三必填（归因 A/B/C、关联 AC、发现阶段）；A 类修复必须同批附回归语料（`// EXPECT:` 注解），否则提交拒绝（SDD-Plus §9.2 强制补回归）；里程碑指标快照由 [`tools/metrics`](tools/metrics) 自动采集（§10）。
 9. **澄清打标格式**：草稿期不确定项必须打标 `[NEEDS CLARIFICATION]`（半角方括号，行内紧邻不确定条款）；解决时删除标记并以决策队列条目替换；残留标记由 [`tools/g0-scan`](tools/g0-scan) 机器拦截（G0-02）；规则文本引用标记时必须加反引号以免误报。
+10. **计划层状态同步（锚点纪律，SDD-Plus §8.2/§8.4 延伸，2026-11-28）**：
+    1. 任务证据物（`results/<任务号>-*.md` 报告、tag、metrics 快照）入库的提交必须**同批**更新计划登记面（04/05/06 里程碑表、[`spec/REQ-registry.md`](spec/REQ-registry.md) 或 [`spec/freeze-manifest.md`](spec/freeze-manifest.md) 记录行）——完成行死锚、未开始行已有报告、报告未在册三类漂移由 [`tools/dag-check`](tools/dag-check) 锚点差集机器拦截（存量豁免基线内嵌于脚本，只减不增）；
+    2. 计划表「已完成」行必须携带可解析的证据锚（`results/` 路径；删除线条目豁免）；
+    3. 计划/评审叙述中的计数与状态断言必须携带**测量日期与来源命令**（或声明「以 <命令> 输出为准」），禁止无锚点数字；
+    4. 每个 S 阶段 Go/No-Go 前执行一次 00–06 ↔ git tag/提交/results 的全量一致性审计（R-42 类交付清单核对），结论写入收官评审记录（见 06 §5 收官前置核对）。
+11. **表面集完备性与会话收尾纪律（C/D，2026-11-28）**：
+    1. **全部 tracked `.ls` 语料必须在冻结 EBNF 可接受面内**（273 文件，[`tools/surface-coverage`](tools/surface-coverage) 第十一门；ls-sem 判定面超前于冻结语法的新形态须经分诊入只减不增基线并登记消化路径——SP1 完整解析器或 EBNF 演进）；
+    2. **AI 会话收尾不得自报完成**：须实跑 `python tools/session-gate`（十三项检查：十一门＋conformance＋诊断登记自洽＋`git status --porcelain` 干净性）；任一门红或工作树非空即会话未收尾；
+    3. **周巡检**（E）：`python tools/session-gate --patrol`（所有者手动或后续经调度工具周期触发——2026-11-28 定时任务创建经所有者取消，未部署），快照落 local-only `patrol/`；检出门禁红＝告警处置项，检出阶段收官事件（新 `results/*-review.md` 或新 tag）＝G5-08 全量审计触发；
 
 ## 3. AI 安全约束（红线，禁止降级）
 
@@ -44,11 +53,15 @@
 ### 4.1 本地门禁（每次文档 / 工具 / 语料改动后执行）
 
 ```bash
-bash tools/check-docs.sh          # 十门：doc-lint --strict + diag-extract --check + freeze-hash --check + grammar-coverage + req-registry --check + dag-check + sec-audit + g0-scan + red-timing + corpus-coverage
+bash tools/check-docs.sh          # 十一门：doc-lint --strict + diag-extract --check + freeze-hash --check + grammar-coverage + req-registry --check + dag-check + sec-audit + g0-scan + red-timing + corpus-coverage + surface-coverage
 python tools/conformance-run      # ls-sem 检查器门：accept 0 诊断 | reject 期望码 | pending 必须为空 | 计数与 README 比对
+python tools/session-gate         # 会话收尾门（原则 11）：十一门 + conformance + 登记 self-check + 工作树干净性
+python tools/session-gate --patrol # 周巡检（原则 11.3）：同上 + 快照落 patrol/ + 漂移/收官事件检测（不阻断）
+python tools/trailer-check --audit # 提交 trailer 引用存量审计（A/B）：历史 trailer 全量验证
+python tools/hollow-audit --auto   # F2 空洞引用批审材料（warn 级，人工仲裁；G5-08 辅助）
 python tools/diag-extract --selfcheck   # 不依赖 00 的三方一致性：语料 EXPECT 码 ⊆ 登记码（diagnostics.md + bls.md §5.1）
 python tools/req-registry --check # REQ 登记表 vs 四源同步 + 文件引用存在性（G1-03）
-python tools/dag-check            # 05 任务表依赖 DAG：无环 + 无悬空（G3-04；CI 无稿降级）
+python tools/dag-check            # 计划表（04/05/06）依赖 DAG＋锚点差集：无环/悬空、完成行证据锚、未开始行无报告、报告在册（G3-04＋SDD-Plus §8.2/§8.4；本地全量，CI 无稿降级）
 python tools/sec-audit            # G5-06：依赖零漂移断言（ADR-29）+ 密钥特征扫描
 python tools/g0-scan               # G0-02 澄清残留 + G0-04 模糊用语（表格行/编号条款行）
 python tools/red-timing             # G4-07 RED 时序：feat 实现提交必须含负例语料或 Corpus-Ref 前置引用
@@ -117,6 +130,9 @@ bash lean/check.sh                           # L3 Lean 机器检查（no sorry�
 | 存量提交豁免 | trailer 制度自本文件落地后的首个提交起强制；此前 243 条存量提交整体豁免，豁免于 2026-11-27 失效 | §8.1 第 4 条 |
 | G4-07 存量豁免 | RED 时序构成断言只管增量：baseline `b342dc3` 及此前提交整体豁免；其后 feat 实现提交由 [`tools/red-timing`](tools/red-timing) 机器强制（pre-push + CI 双拦截，CI 检出须 fetch-depth: 0） | §8.1 第 4 条 / §6 G4-07 |
 | L2 hooks | hooks 不随克隆传播：克隆后必须执行 `bash tools/install-hooks.sh`；CI 校验 hooks 三件套在库与语法（install-hooks.sh --check） | §7 第 2 条 |
+| 计划层状态同步 | 锚点差集三查（完成行证据锚存在／未开始行无报告／报告在册）由 [`tools/dag-check`](tools/dag-check) 机器校验；00–06 为 local-only，CI 检出降级跳过，门禁经 pre-push hook（Layer 2）本地强制——计划层门禁属本地纪律面 | §8.2/§8.4/§2.2 |
+| 会话收尾与周巡检 | `tools/session-gate`（收尾阻断）与 `--patrol`（巡检告警、快照落 `patrol/`）为 wrapper：仅调用已冻结在册的门禁＋git 状态快照，无独立判定逻辑，故不入 SCOPE；任一被调用门禁的变更仍经该门禁自身 SCOPE 条目冻结 | §2.2/§7/§8.4 |
+| F2 空洞引用批审 | `tools/hollow-audit` 产出的是**评审材料**（warn 级）：LLM/人工判定结论仅入 results/ 存档与 G5-08 抽检，禁止作为 block 门依据 | §2.4/§6 G5-08 |
 
 ---
 
@@ -131,5 +147,7 @@ bash lean/check.sh                           # L3 Lean 机器检查（no sorry�
 | v1.2 | 2026-11-27 | P2 整改：核心原则新增第 9 条（澄清打标格式）；命令表 4.1 补 sec-audit（G5-06 依赖零漂移＋密钥扫描）与 g0-scan（G0-02/G0-04）；附表补 G5-02 单人等价声明（单轮 QEMU＋确定性复跑）；门禁工具 SCOPE 名单改引 freeze-manifest 指纹块 |
 | v1.3 | 2026-11-27 | G4-07 落地：新增 [`tools/red-timing`](tools/red-timing) 提交构成断言（原声明裁剪项经追认转为实施；实现面/语料面/Corpus-Ref 协议见原则 6）；原则 2 硬编码 SCOPE 计数改为引用指纹块名单；命令表 4.1 的 check-docs.sh 枚举补全至九门；附表补 G4-07 存量豁免（baseline `b342dc3` 只管增量） |
 | v1.4 | 2026-11-28 | TM-0 落地：命令表 4.1 补 [`tools/corpus-coverage`](tools/corpus-coverage)（spec/test-matrix.md D-TM-1 双例规则，十门）；CI 同步接入；基线豁免快照（2026-11-28，只减不增） |
+| v1.5 | 2026-11-28 | 锚点门落地：新增核心原则 10（计划层状态同步四条：证据物同批登记／完成行证据锚／计数带测量日期与来源／阶段收官一致性审计）；`tools/dag-check` 扩展为 DAG＋锚点差集三查（解析面 05 → 04/05/06）；附表补计划层状态同步声明（CI 降级、pre-push 本地强制）；首跑拦截 05 的 S3-4 完成行死锚（报告未随声明落库） |
+| v1.6 | 2026-11-28 | A–F 补洞轮（任务号 AF-SDD）：原则 6 补引用有效性（Task-Id∈任务全集／Spec-Ref 路径+§锚点存在，[`tools/trailer-check`](tools/trailer-check) 接 commit-msg hook，fail-closed；P0/P1/P2-SDD 历史豁免只减不增）；新增核心原则 11（C 表面集完备性+D 会话收尾纪律+E 周巡检：`surface-coverage` 第十一门 273 tracked .ls⊆冻结 EBNF 面〔4 项真实形缺口入分诊基线：fn 头 requires×2/泛型逗号/尾表达式〕、`session-gate` 十三项收尾门、`--patrol` 快照入 patrol/——定时部署经所有者取消，巡检手动/调度可触发）；命令表补 session-gate/trailer-check --audit/hollow-audit --auto；附表补 wrapper 定位与 F2 warn 级声明；SCOPE 34→37（trailer-check/surface-coverage/hollow-audit）重冻结 |
 
 > AI生成

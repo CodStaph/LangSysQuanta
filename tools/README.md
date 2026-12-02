@@ -5,15 +5,25 @@
 | `doc-lint` | 文档一致性（§ 引用 / H-LS / 诊断码 / ADR / 链接 / 围栏） | 可用 |
 | `checker-spike/` | 最小检查器（档案 A/B/C + conformance 启发式） | 可用；W2 7/7 |
 | `ls-sem/` | L-Sys 语义检查器（Σ/H/Aliases* + 受限 surface parser/checker） | 可用；支持 Buffer/region、泛型约束、val/ref/effect/契约、arena 预算 |
-| `ebnf-parse` | EBNF v2.2 Earley 识别器 + `--gbnf` | 可用（tests/syntax） |
+| `ebnf-parse` | EBNF v2.3 Earley 识别器 + `--gbnf` | 可用（tests/syntax） |
 | `diag-extract` | 从 `00 §6.4` 生成/校验 `spec/diagnostics.md`（golden diff） | 可用 |
 | `freeze-hash` | L1 冻结清单指纹（`spec/freeze-manifest.md` 的 golden diff） | 可用 |
 | `check-docs.sh` | 本地文档门：`doc-lint` + `diag-extract` + `freeze-hash` | 可用 |
 | `conformance-run` | `tests/conformance/{accept,reject}` 的 ls-sem 检查器门 | 可用 |
+| `req-registry` | REQ 登记表（需求 ↔ AC ↔ 语料 ↔ 任务）四源同步＋文件引用存在性校验（G1-03） | 可用 |
+| `dag-check` | 计划表（04/05/06）依赖 DAG（无环＋无悬空，G3-04）＋锚点差集三查（完成行证据锚／未开始行无报告／报告在册，SDD-Plus §8.2/§8.4，AGENTS 原则 10） | 可用（本地全量；CI 无稿降级） |
+| `metrics` | 里程碑指标快照采集（SDD-Plus §10） | 可用 |
+| `sec-audit` | G5-06 依赖零漂移断言（ADR-29）＋密钥特征扫描 | 可用 |
+| `g0-scan` | G0-02 澄清残留＋G0-04 模糊用语扫描 | 可用 |
+| `red-timing` | G4-07 RED 时序：feat 实现提交必须携带负例语料或 Corpus-Ref 前置引用 | 可用（pre-push＋CI 双拦截；baseline `b342dc3`） |
 | `grammar-coverage` | L-Redex 分类表 vs core 语法（B3） | 可用 |
 | `bench-gs5` | G-S5 测量 harness（语料阶梯/编辑脚本 E1–E5/计时指标，[`spec/gs5-bench.md`](../spec/gs5-bench.md)） | 可用（阶段 0：harness 自证；首测待 SP1） |
 | `gs3-bench` | G-S3 修复成本微基准 harness（34 任务/修复循环/双求解器，[`spec/gs3-bench.md`](../spec/gs3-bench.md)） | 可用（阶段 0：stub 自证；真实模型 run 待授权） |
 | `corpus-coverage` | 双例规则机断＋UB 矩阵第二表（[`spec/test-matrix.md`](../spec/test-matrix.md) D-TM-1 / [`spec/gs1-bench.md`](../spec/gs1-bench.md) D-GS1-1） | 可用（check-docs.sh 第十门） |
+| `surface-coverage` | 全量 tracked `.ls` ⊆ 冻结 EBNF 可接受面（C；273 文件，含 modules/reject/dossiers/conformance） | 可用（check-docs.sh 第十一门；分诊基线只减不增） |
+| `trailer-check` | 提交 trailer 引用有效性（A/B：Task-Id∈任务全集；Spec-Ref/Spec-Id 路径+§锚点存在） | 可用（commit-msg hook 强制；`--audit` 存量审计） |
+| `session-gate` | 会话收尾门（D：十一门+conformance+登记自洽+工作树干净性）＋周巡检（E：`--patrol` 快照/漂移/收官事件） | 可用（patrol 快照落 local-only `patrol/`） |
+| `hollow-audit` | F2 空洞引用批审材料生成（warn 级，人工仲裁；G5-08 辅助） | 可用（`--since`/`--auto`） |
 | `unsafe-surface` | unsafe 原语**种类**计数器（类目表 v1，[`spec/gs1-bench.md`](../spec/gs1-bench.md) §5，D-GS1-2） | 可用（G-S2 度量；unknown 即 FAIL 强制登记） |
 
 ## doc-lint
@@ -26,7 +36,7 @@ python tools/doc-lint --strict   # warning 也失败（发版前用）
 检查范围：根目录 `*.md`、`spec/**/*.md`、`dossiers/**/*.md`、`results/**/*.md`、
 `tests/**/*.md`、`bootstrap/**/*.md`、`tools/**/*.md`。
 
-`MEMORY.md` 与 `00–05` 是 local-only：它们可以作为**定义来源**（`00`/`02`），
+`MEMORY.md` 与 `00–06` 是 local-only：它们可以作为**定义来源**（`00`/`02`），
 但不作为 **usage 来源**——它们里面的未定义码不会让 `doc-lint` 失败。
 
 规则：
@@ -134,6 +144,63 @@ python tools/corpus-coverage   # 第十门，已接 check-docs.sh
 变异器（D-TM-2）当前为 `.temp/corpus-mutate/spike.py`（不入库）；转正须走
 test-matrix.md Change Log。
 
+## dag-check
+
+两部分：04/05/06 计划表的**依赖 DAG**（无环＋无悬空，G3-04）与**锚点差集**
+（计划层状态 ↔ 证据一致性，SDD-Plus §8.2/§8.4，AGENTS 核心原则 10）：
+
+- **完成行死锚**：标记已完成/已落地/已满足的行引用的 `results/*.md` 必须存在
+ （含 `~~` 删除线的条目豁免）；
+- **状态滞后**：标记未开始/未做/⬜ 的行不得出现已有 `results/<任务>-*.md`
+  报告的任务号（「报告先行、表滞后」即拦截）；
+- **报告在册**：`results/` 中任务形报告必须可由登记面（04/05/06 计划表、
+  `spec/REQ-registry.md`、`spec/README.md`、`spec/freeze-manifest.md）追溯到；
+  存量豁免基线内嵌于脚本（2026-11-28 快照，只减不增）。
+
+Change Log 行（版本号开头）与删除线条目天然豁免——前者只增不减、
+按设计携带历史状态文本。
+
+```bash
+python tools/dag-check
+```
+
+04/05/06 为 local-only：CI 检出降级跳过（INFO 退出 0），
+完整校验由 pre-push hook 在本地执行。
+
+## surface-coverage
+
+C 措施（全量表面门，check-docs 第十一门）：**全部 tracked `.ls` 必须在冻结
+EBNF 可接受面内**。`tests/syntax/run.py` 只盖三组（00 §5 块、`bootstrap/bls/tests`
+顶层、`bootstrap/src` 顶层）；本门把不变量扩到全部 273 个 tracked 文件，包括
+`bootstrap/bls/tests/reject/`（76）、`bootstrap/src/modules/`（11，S3-2 模块化
+自编译真身）、`tests/conformance/`（35）、`dossiers/`（9）、ls-sem 夹具（3）。
+
+dossiers 组沿用 run.py 的测试性规范化（速记形态非缺口）；真实形缺口入脚本内
+只减不增分诊基线（2026-11-28 首押：fn 头 `requires` 契约子句×2、泛型逗号列表、
+尾表达式/mode 返回——ls-sem 判定面超前于 EBNF v2.3，待 SP1 或 EBNF 演进消化）。
+
+```bash
+python tools/surface-coverage
+```
+
+## trailer-check / session-gate / hollow-audit
+
+- **trailer-check**（A/B，L2）：`commit-msg` hook 对每个提交强校——Task-Id 必须
+  属任务全集（04/05/06 计划表∪REQ 登记表∪「任务号」登记面）；P0/P1/P2-SDD 三条
+  历史豁免内嵌只减不增）；Spec-Ref/Spec-Id 每个路径存在、每个 § 锚点可解析
+  （同文件→全局标题表，语义同 doc-lint）。fail-closed（python 缺失即拒提交）。
+  `--audit` 对历史 trailer 全量审计；`--universe` 打印任务全集。
+- **session-gate**（D/E）：`python tools/session-gate` 是会话收尾门——十三项检查
+  （十一门＋conformance-run＋diag-extract --selfcheck＋git 工作树干净性），任一红
+  即会话未收尾（不信任模型自报完成）；`--patrol` 周巡检模式——快照落
+  local-only `patrol/`，检测相邻快照间漂移与阶段收官事件（新 `results/*-review.md`
+  或新 tag→G5-08 全量审计提示），只告警不阻断；定时部署经所有者取消
+  （2026-11-28），手动或调度可触发。为纯 wrapper，不入冻结清单
+  （所调十一门各自在册）。
+- **hollow-audit**（F2）：`--since <rev>` / `--auto`（自上次收官评审后）收集窗口内
+  code 轨提交，生成含被引小节原文的批审 packet（`results/hollow-audit-<date>-packet.md`）
+  与 LLM 批审提示词；判定 covered/partial/hollow 仅供 warn 级抽检，禁止作 block 门。
+
 ## freeze-hash
 
 `spec/freeze-manifest.md` 记录 L1 冻结候选的 SHA-256（`spec/*` + conformance 说明 + 工具）。
@@ -144,7 +211,7 @@ python tools/freeze-hash --write   # 评审后重新生成
 python tools/freeze-hash           # 输出指纹块
 ```
 
-它不依赖 local-only 的 `00–05`，所以本地和 CI 都会跑。
+它不依赖 local-only 的 `00–06`，所以本地和 CI 都会跑。
 
 ## 本地文档门
 
@@ -154,7 +221,7 @@ python tools/freeze-hash           # 输出指纹块
 bash tools/check-docs.sh
 ```
 
-它等价于 `doc-lint --strict` + `diag-extract --check` + `freeze-hash --check`。
+它等价于 `doc-lint --strict` + `diag-extract --check` + `freeze-hash --check` + …（十一门，见脚本头注释）。
 CI 跑 `doc-lint` 和 `freeze-hash`；`diag-extract` 需要本地 `00`，在发布检出里会自动跳过。
 
 > AI生成

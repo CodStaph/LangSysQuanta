@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""hollow-audit: F2 batch-review harness for Spec-Ref coverage ("hollow
+reference" audit, SDD-Plus 2.4.4 / G5-08 assist; WARN-LEVEL, human-arbitrated).
+
+Collects the code-track commits in a review window and assembles a review
+packet: per commit - hash, subject, Task-Id, Spec-Ref, changed files grouped
+by face (implementation / corpus / docs), and the *text of the referenced
+spec sections* so a reviewer (or an LLM batch run) can judge:
+
+    covered | partial | hollow      + one-line rationale
+
+The harness only collects and formats; the judgement is out of scope by
+design (LLM output must never be a block gate - SDD-Plus 2.2/2.4). Verdicts
+are recorded in a sibling file results/hollow-audit-<date>.md at arbitration.
+
+Usage:
+  python tools/hollow-audit --since <rev>     # window: <rev>..HEAD
+  python tools/hollow-audit --auto            # window: since last *-review.md
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
+SPECREF_RE = re.compile(r"^Spec-Ref:[ \t]*(.+)$", re.M)
+TASKID_RE = re.compile(r"^Task-Id:[ \t]*(\S+)", re.M)
+SECTION_RE = re.compile(r"§(\d+(?:\.\d+)*)")
+IMPL_DIRS = ("bootstrap/", "tools/ls-sem", "tools/checker-spike")
+CORPUS_DIRS = ("tests/conformance", "tests/syntax", "bootstrap/bls/tests")
+
+PROMPT_TEMPLATE = """## 批审提示词（LLM 执行，warn 级）
+
+对上述每个 code 轨提交，对照其 Spec-Ref 引用的规范小节原文与提交内容，判定：
+
+- **covered**：变更实现的行为被所引小节条款完整覆盖；
+- **partial**：小节覆盖部分行为，其余行为由其他条款/文档覆盖（列出）；
+- **hollow**：引用与变更内容基本无关（空洞引用——挂可判定性缺陷）。
+
+输出格式（每提交一行 + 一句话依据）：`<hash> covered|partial|hollow :: <依据>`
+
+纪律（SDD-Plus §2.2/§2.4）：判定结果仅入 `results/hollow-audit-<date>.md`
+存档与 G5-08 抽检，不作为任何 block 门依据；LLM 误判由人工抽样复核，
+抽检比例 ≥ 1/3。
+"""
+
+
+def git_out(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace",
+                          cwd=ROOT).stdout or ""
+
+
+def section_text(path: str, nums: list[str], max_lines: int = 40) -> str:
+    p = ROOT / path
+    if not p.exists():
+        return f"({path}: file not found)"
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    wanted = set(nums)
+    out: list[str] = []
+    collecting = False
+    depth = 0
+    for line in lines:
+        m = re.match(r"^(#{2,3})\s+(\d+(?:\.\d+)*)", line)
+        if m:
+            num = m.group(2)
+            lvl = len(m.group(1))
+            if collecting:
+                if num in wanted or num.startswith(any_num(wanted)):
+                    pass
+                elif lvl <= depth:
+                    collecting = False
+            if num in wanted and not collecting:
+                collecting = True
+                depth = lvl
+                out.append(line)
+                continue
+        if collecting:
+            out.append(line)
+            if len(out) >= max_lines:
+                out.append("        …(截断)")
+                break
+    if not out:
+        # fall back: head of file
+        out = ["(锚点小节未定位，文件头 20 行)"] + lines[:20]
+    return "\n".join(out)
+
+
+def any_num(nums: set[str]) -> tuple[str, ...]:
+    return tuple(f"{n}." for n in nums)
+
+
+def window(mode_since: str | None, auto: bool) -> str:
+    if mode_since:
+        return mode_since
+    reviews = sorted(RESULTS.glob("*-review.md"))
+    if auto and reviews:
+        # commit hash recorded in the latest review file, if any
+        txt = reviews[-1].read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"\b([0-9a-f]{7,9})\b", txt)
+        if m:
+            return m.group(1)
+    # default: last 50 commits
+    hashes = git_out("log", "-n", "50", "--format=%h").split()
+    return hashes[-1] if hashes else "HEAD~50"
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    args = sys.argv[1:]
+    mode_since = None
+    auto = "--auto" in args
+    if "--since" in args:
+        idx = args.index("--since")
+        if idx + 1 < len(args):
+            mode_since = args[idx + 1]
+    baseline = window(mode_since, auto)
+
+    hashes = git_out("log", f"{baseline}..HEAD", "--format=%h").split()
+    commits = []
+    for h in hashes:
+        body = git_out("show", "-s", "--format=%B", h)
+        tid = TASKID_RE.search(body)
+        if not tid:
+            continue
+        files = [f.strip() for f in git_out("show", "--name-only", "--format=", h).splitlines() if f.strip()]
+        spec = SPECREF_RE.search(body)
+        commits.append((h, body.splitlines()[0] if body.splitlines() else "",
+                        tid.group(1),
+                        spec.group(1) if spec else "", files))
+
+    today = date.today().isoformat()
+    out_path = RESULTS / f"hollow-audit-{today}-packet.md"
+    head = git_out("rev-parse", "HEAD").strip()
+    lines = [
+        f"# hollow-audit packet · {today}（窗口 {baseline}..HEAD，{len(commits)} 个 code 轨提交）",
+        "",
+        f"commit：{head}（packet 生成时 HEAD）",
+        "",
+        "> F2 批审材料（tools/hollow-audit 生成；判定 warn 级、人工仲裁；",
+        "> 仲裁结论写入 `results/hollow-audit-{0}.md`，抽检比例 ≥ 1/3。）".format(today),
+        "",
+    ]
+    for h, subject, task, spec, files in commits:
+        impl = [f for f in files if f.startswith(IMPL_DIRS)]
+        corpus = [f for f in files if f.startswith(CORPUS_DIRS)]
+        docs = [f for f in files if f not in impl and f not in corpus]
+        lines += [
+            f"## {h} {subject}",
+            f"- Task-Id: `{task}` | Spec-Ref: {spec or '(none)'}",
+            f"- 变更面：impl {len(impl)} / corpus {len(corpus)} / docs {len(docs)}",
+        ]
+        if impl:
+            lines.append(f"  - impl: {', '.join(impl[:8])}{'…' if len(impl) > 8 else ''}")
+        if corpus:
+            lines.append(f"  - corpus: {', '.join(corpus[:8])}{'…' if len(corpus) > 8 else ''}")
+        for item in (spec or "").split(";"):
+            item = item.strip().strip("`")
+            toks = [t for t in item.split() if "/" in t or t.endswith(".md")]
+            nums = SECTION_RE.findall(item)
+            if toks:
+                lines.append(f"- 被引小节原文 `{toks[0]}{(' §' + ','.join(nums)) if nums else ''}`：")
+                lines.append("  ```")
+                body = section_text(toks[0].strip("`"), nums)
+                lines += ["  " + l for l in body.splitlines()]
+                lines.append("  ```")
+        lines.append("")
+    lines += [PROMPT_TEMPLATE]
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"hollow-audit: wrote {out_path.relative_to(ROOT)} "
+          f"({len(commits)} commit(s), window {baseline}..HEAD)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

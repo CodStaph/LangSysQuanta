@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""session-gate: AI-session close discipline + weekly patrol (D + E).
+
+Default (session close, AGENTS v1.6 / SDD-Plus §7 L2 discipline):
+  runs every machine gate, then asserts the working tree is clean
+  (`git status --porcelain`); a red gate or dirty tree means the session is
+  NOT finished. Never trusts a model's "I am done" - only commands.
+
+--patrol (weekly automation, run from a scheduled task):
+  same gates + git state + drift diff against the previous snapshot in
+  patrol/ (local-only witnesses, gitignored) + stage-exit detection (new
+  results/*-review.md or new tag since the last snapshot -> full audit hint).
+  Writes patrol/patrol-<utcstamp>.md; only alarms surface in stdout.
+
+Exit: 0 all green (patrol: green or alarm-only), 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PATROL_DIR = ROOT / "patrol"
+
+GATES = [
+    ("doc-lint", ["tools/doc-lint", "--strict"]),
+    ("diag-extract", ["tools/diag-extract", "--check"]),
+    ("freeze-hash", ["tools/freeze-hash", "--check"]),
+    ("grammar-coverage", ["tools/grammar-coverage"]),
+    ("req-registry", ["tools/req-registry", "--check"]),
+    ("dag-check", ["tools/dag-check"]),
+    ("sec-audit", ["tools/sec-audit"]),
+    ("g0-scan", ["tools/g0-scan"]),
+    ("red-timing", ["tools/red-timing"]),
+    ("corpus-coverage", ["tools/corpus-coverage"]),
+    ("surface-coverage", ["tools/surface-coverage"]),
+    ("conformance-run", ["tools/conformance-run"]),
+    ("diag-selfcheck", ["tools/diag-extract", "--selfcheck"]),
+]
+
+
+def run_gate(name: str, args: list[str]) -> tuple[bool, str]:
+    proc = subprocess.run([sys.executable] + args, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace",
+                          cwd=ROOT)
+    out = (proc.stdout or "") + (proc.stderr or "")
+    lines = [l for l in out.splitlines() if l.strip()]
+    return proc.returncode == 0, (lines[-1] if lines else "(no output)")
+
+
+def git_out(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace",
+                          cwd=ROOT).stdout or ""
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    patrol = "--patrol" in sys.argv
+    quiet = patrol  # patrol prints alarms only
+
+    results: list[tuple[str, bool, str]] = []
+    for name, args in GATES:
+        ok, tail = run_gate(name, args)
+        results.append((name, ok, tail))
+        if not quiet:
+            mark = "PASS" if ok else "FAIL"
+            print(f"[{mark}] {name}: {tail}")
+
+    head = git_out("rev-parse", "--short", "HEAD").strip()
+    dirty = git_out("status", "--porcelain").splitlines()
+    dirty = [d for d in dirty if d.strip()]
+    tags = set(git_out("tag", "--list").split())
+    reviews = {p.name for p in (ROOT / "results").glob("*-review.md")}
+
+    problems = [r for r in results if not r[1]]
+    if not quiet:
+        if dirty:
+            print(f"[WARN] git worktree not clean ({len(dirty)} path(s) - "
+                  f"session not finished; uncommitted or foreign changes):")
+            for d in dirty[:12]:
+                print(f"       {d}")
+
+    if patrol:
+        PATROL_DIR.mkdir(exist_ok=True)
+        prev_reviews: set[str] = set()
+        prev_tags: set[str] = set()
+        prev_snap = sorted(PATROL_DIR.glob("patrol-*.md"))
+        events: list[str] = []
+        if prev_snap:
+            prev = prev_snap[-1].read_text(encoding="utf-8")
+            prev_reviews = set(re.findall(r"^review: (.+)$", prev, re.M))
+            prev_tags = set(re.findall(r"^tag: (.+)$", prev, re.M))
+            dr = reviews - prev_reviews
+            dt = tags - prev_tags
+            if dr:
+                events.append("stage-review appeared: " + ", ".join(sorted(dr)))
+            if dt:
+                events.append("tag appeared: " + ", ".join(sorted(dt)))
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+        lines = [
+            f"# patrol snapshot {stamp} (UTC)",
+            f"head: {head}",
+        ]
+        lines += [f"gate {name}: {'green' if ok else 'RED'} :: {tail}"
+                  for name, ok, tail in results]
+        lines += [f"dirty: {len(dirty)}"]
+        for d in dirty[:40]:
+            lines.append(f"dirty-entry: {d}")
+        lines += [f"tag: {t}" for t in sorted(tags)]
+        lines += [f"review: {r}" for r in sorted(reviews)]
+        if events:
+            lines += [f"EVENT: {e}" for e in events]
+        snap = PATROL_DIR / f"patrol-{stamp}.md"
+        snap.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        print(f"session-gate/patrol: {len(results)} gates, "
+              f"{len(problems)} red, dirty {len(dirty)}, snapshot {snap.name}")
+        for name, ok, tail in problems:
+            print(f"ALARM  {name}: {tail}")
+        for e in events:
+            print(f"EVENT  {e}  -> run the full stage-exit audit "
+                  f"(G5-08: tools/dag-check + 00-06 vs tags/commits/results cross-check)")
+        return 0  # patrol never blocks; alarms are for the agent session
+
+    # session-close mode
+    if problems or dirty:
+        print(f"session-gate: NOT CLEAN ({len(problems)} gate(s) red, "
+              f"{len(dirty)} dirty path(s)) - session unfinished")
+        return 1
+    print(f"session-gate: ALL GREEN (head {head}) - session may close")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -43,6 +43,15 @@ END = "<!-- freeze-hash:end -->"
 # protocol + UB matrix), tools/unsafe-surface (primitive-kind counter)
 # and tests/gs1/README.md (Rust reference registry; the .rs reference
 # itself is compile-verified material, guarded by the registry prose).
+# 2026-11-28 AnchorGates (A-F round): added tools/trailer-check (L2 commit
+# trailer reference-validity gate), tools/surface-coverage (gate 11: full
+# tracked .ls corpus within the frozen EBNF surface) and
+# tools/hollow-audit (F2 batch-review harness; WARN-level assessment
+# script, same governance class as tools/metrics).
+# tools/session-gate is deliberately NOT in SCOPE: it is a pure wrapper
+# invoking only SCOPE gates plus git status / patrol snapshots - no
+# independent judgment logic; changing any wrapped gate is still frozen
+# through that gate's own SCOPE entry.
 SCOPE = [
     "spec/f0.md",
     "spec/semantics.md",
@@ -78,6 +87,9 @@ SCOPE = [
     "spec/gs1-bench.md",
     "tools/unsafe-surface",
     "tests/gs1/README.md",
+    "tools/trailer-check",
+    "tools/surface-coverage",
+    "tools/hollow-audit",
 ]
 
 HEADER = """# spec/freeze-manifest.md · L1 冻结清单
@@ -90,7 +102,7 @@ HEADER = """# spec/freeze-manifest.md · L1 冻结清单
 ## 1. 范围
 
 L1 规范冻结候选 = 下列文件的内容。**不包含**实现（`bootstrap/`、`tools/ls-sem`），
-也不包含 `00–05` 设计稿（local-only，不可复现）。
+也不包含 `00–06` 设计稿（local-only，不可复现）。
 
 ## 2. 指纹
 """

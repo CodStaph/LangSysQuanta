@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""trailer-check: commit trailer reference validity gate (L2 anchor gate).
+
+Enforces the *validity* (not just presence) of commit trailers, on top of the
+format checks in tools/hooks/commit-msg:
+  * Task-Id (code track: feat/fix/perf) must be a registered task - member of
+    the live task universe (04/05/06 plan tables + REQ-registry rows +
+    registered engineering pilots via the 「任务号」 marker) or the one-time
+    shrink-only baseline below (SDD-Plus §8.1/§8.4; G3-03 at commit time);
+  * every path mentioned in Spec-Ref / Spec-Id trailers must exist;
+  * every §N / §N.M anchor in a trailer item must resolve to a heading, in
+    the referenced file first, then the global heading table (same semantics
+    as tools/doc-lint).
+
+Usage:
+  python tools/trailer-check --msg-file F   # validate one commit message
+  python tools/trailer-check --audit        # validate every trailer commit
+  python tools/trailer-check --universe     # print task universe stats
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLANS = [
+    ROOT / "04-S-1-执行计划.md",
+    ROOT / "05-Bootstrap-实施计划.md",
+    ROOT / "06-S0prime-执行计划.md",
+]
+REGISTRY = ROOT / "spec" / "REQ-registry.md"
+# registered engineering pilots (「任务号 X」 marker) live in these faces
+PILOT_FACES = sorted((ROOT / "spec").glob("*.md")) + [
+    ROOT / "AGENTS.md",
+    ROOT / "tests" / "gs1" / "README.md",
+    ROOT / "tests" / "gs3" / "README.md",
+    ROOT / "tests" / "gs5" / "README.md",
+]
+
+TASK_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?:\.[0-9]+[a-z]?)?(?:-[A-Za-z0-9.]+)*$")
+SECTION_RE = re.compile(r"§(\d+(?:\.\d+)*)")
+
+# One-time baseline (2026-11-28): task ids used before this gate whose
+# registration lives outside the plan tables. SHRINK-ONLY: entries must be
+# removed once the id is registered on a live face; never add new ones.
+# (2026-11-28 first freeze) P0-SDD/P1-SDD/P2-SDD: completed SDD-remediation
+# track ids that exist only in commit history (audit-mode exemption); they are
+# closed - removing an entry is allowed once the id is registered on a live
+# face, adding new entries is not.
+BASELINE_TASKS: frozenset[str] = frozenset({
+    "P0-SDD",
+    "P1-SDD",
+    "P2-SDD",
+})
+
+MSG_TASK_RE = re.compile(r"^Task-Id:[ \t]*(\S+)", re.M)
+MSG_SPECREF_RE = re.compile(r"^Spec-Ref:[ \t]*(.+)$", re.M)
+MSG_SPECID_RE = re.compile(r"^Spec-Id:[ \t]*(.+)$", re.M)
+TYPE_RE = re.compile(r"^\S+ (feat|fix|perf|docs|chore|style|build|ci|test|refactor|revert)[(:]")
+
+
+def load_dagcheck():
+    from importlib.machinery import SourceFileLoader
+    path = ROOT / "tools" / "dag-check"
+    loader = SourceFileLoader("lsq_dagcheck", str(path))
+    spec = importlib.util.spec_from_loader("lsq_dagcheck", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+_dgc = load_dagcheck()
+
+
+def task_universe() -> set[str]:
+    universe: set[str] = set()
+
+    def keep(tok: str) -> bool:
+        return any(c.isdigit() for c in tok) and bool(TASK_RE.fullmatch(tok)) and len(tok) >= 2
+
+    for plan in PLANS:
+        if not plan.exists():
+            continue
+        text = plan.read_text(encoding="utf-8")
+        edges, _d, _t = _dgc.parse(text)
+        universe |= {n for n in edges if keep(n)}
+        for row in _dgc.table_rows(text):
+            for tok in _dgc.expand(_dgc.TOKEN_RE.findall(row[0])):
+                if keep(tok):
+                    universe.add(tok)
+            # dependency column tokens are also valid tasks
+            for cell in row[1:]:
+                for tok in _dgc.expand(_dgc.TOKEN_RE.findall(cell)):
+                    if keep(tok):
+                        universe.add(tok)
+    # W0..W8 style single-letter ids carry no digit filter hit - add explicit
+    for m in re.finditer(r"\b([WM]\d+)\b", "\n".join(
+            p.read_text(encoding="utf-8") for p in PLANS if p.exists())):
+        universe.add(m.group(1))
+    if REGISTRY.exists():
+        for line in REGISTRY.read_text(encoding="utf-8").splitlines():
+            if line.startswith("|") and "REQ-" in line:
+                for tok in _dgc.TOKEN_RE.findall(line):
+                    if keep(tok):
+                        universe.add(tok)
+    for face in PILOT_FACES:
+        if not face.exists():
+            continue
+        for m in re.finditer(r"任务号[：:`（(\s]*([A-Za-z][A-Za-z0-9\-]*)", face.read_text(encoding="utf-8")):
+            tok = m.group(1).rstrip("。，）)")
+            if TASK_RE.fullmatch(tok):
+                universe.add(tok)
+    return universe
+
+
+_global_headings: set[str] | None = None
+
+
+def global_headings() -> set[str]:
+    global _global_headings
+    if _global_headings is None:
+        ids: set[str] = set()
+        globs = ["*.md", "spec/**/*.md", "results/*.md", "tools/**/*.md",
+                 "dossiers/**/*.md", "tests/**/*.md", "bootstrap/**/*.md"]
+        for g in globs:
+            for p in ROOT.glob(g):
+                if p.is_file():
+                    ids |= _dgc_headings(p.read_text(encoding="utf-8", errors="replace"))
+        _global_headings = ids
+    return _global_headings
+
+
+def _dgc_headings(text: str) -> set[str]:
+    ids: set[str] = set()
+    for line in text.splitlines():
+        m = re.match(r"^##\s+(\d+)\.", line)
+        if m:
+            ids.add(m.group(1))
+        m = re.match(r"^###\s+(\d+(?:\.\d+)*)", line)
+        if m:
+            ids.add(m.group(2) if False else m.group(1))
+    return ids
+
+
+def validate_refs(ref_value: str, errors: list[str], label: str) -> None:
+    """Every path must exist; every § anchor must resolve (own file, then global)."""
+    for item in ref_value.split(";"):
+        item = item.strip().strip("`")
+        if not item:
+            continue
+        tokens = item.split()
+        path_token = None
+        for t in tokens:
+            t0 = t.strip("`").rstrip(",;。")
+            if ("/" in t0 or t0.endswith(".md") or t0.endswith(".ls") or t0.endswith(".ebnf")) \
+                    and "§" not in t0 and not t0.startswith("§"):
+                path_token = t0
+                break
+        local: set[str] = set()
+        if path_token:
+            p = ROOT / path_token
+            if not p.exists():
+                errors.append(f"{label}: path not found: {path_token}")
+                continue
+            local = _dgc_headings(p.read_text(encoding="utf-8", errors="replace"))
+        for num in SECTION_RE.findall(item):
+            if num not in local and num not in global_headings():
+                errors.append(f"{label}: section §{num} not found "
+                              f"({f'file {path_token}, ' if path_token else ''}global)")
+
+
+def check_message(msg: str, universe: set[str]) -> list[str]:
+    errors: list[str] = []
+    m = TYPE_RE.match(msg)
+    track = m.group(1) if m else None
+    task_m = MSG_TASK_RE.search(msg)
+    if track in ("feat", "fix", "perf"):
+        if task_m:
+            taskid = task_m.group(1)
+            if taskid not in universe and taskid not in BASELINE_TASKS:
+                errors.append(f"Task-Id: '{taskid}' is not a registered task "
+                              f"(plan tables / REQ-registry / 任务号 faces; baseline is shrink-only)")
+        elif track:  # format layer already enforces presence; here defend alone
+            errors.append("code track: Task-Id trailer missing")
+        spec_m = MSG_SPECREF_RE.search(msg)
+        if spec_m:
+            validate_refs(spec_m.group(1), errors, "Spec-Ref")
+    elif track == "docs":
+        spec_m = MSG_SPECID_RE.search(msg)
+        if spec_m:
+            validate_refs(spec_m.group(1), errors, "Spec-Id")
+    # Spec-Ref may also appear on docs track occasionally - validate if present
+    spec_m2 = MSG_SPECREF_RE.search(msg)
+    if track == "docs" and spec_m2:
+        validate_refs(spec_m2.group(1), errors, "Spec-Ref")
+    return errors
+
+
+def git_log_messages() -> list[tuple[str, str]]:
+    out = subprocess.run(["git", "log", "--format=%h%x1f%B%x1e"],
+                         capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", cwd=ROOT).stdout
+    items = []
+    for chunk in out.split("\x1e"):
+        if "\x1f" not in chunk:
+            continue
+        h, body = chunk.split("\x1f", 1)
+        items.append((h.strip(), body))
+    return items
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    args = sys.argv[1:]
+
+    if args and args[0] == "--universe":
+        u = task_universe()
+        print(f"trailer-check: universe={len(u)} ids (+baseline {len(BASELINE_TASKS)})")
+        for probe in ["GS1-0", "GS3-0", "GS5-0", "TM-0", "S3-1", "S3-2", "S3-3",
+                      "S3-4", "R2.6-F", "B5-7", "W8", "M1c-0a", "SP1", "SP7", "B0.3d"]:
+            where = "live" if probe in u else ("baseline" if probe in BASELINE_TASKS else "MISSING")
+            print(f"  {probe:10s} {where}")
+        return 0
+
+    universe = task_universe()
+
+    if args and args[0] == "--audit":
+        msgs = git_log_messages()
+        total = bad = 0
+        for h, body in msgs:
+            if not (MSG_TASK_RE.search(body) or MSG_SPECREF_RE.search(body)
+                    or MSG_SPECID_RE.search(body)):
+                continue
+            total += 1
+            for e in check_message(body, universe):
+                bad += 1
+                print(f"ERROR   trailer-check: {h}: {e}")
+        print(f"trailer-check: audit {total} trailer commit(s), {bad} error(s)")
+        if bad:
+            print("trailer-check: FAIL")
+            return 1
+        print("trailer-check: PASS (audit)")
+        return 0
+
+    if args and args[0] == "--msg-file":
+        msgfile = args[1] if len(args) > 1 else ""
+        if not msgfile or not Path(msgfile).exists():
+            print("trailer-check: FAIL missing message file")
+            return 1
+        errors = check_message(
+            Path(msgfile).read_text(encoding="utf-8", errors="replace").lstrip("\ufeff"),
+            universe)
+        for e in errors:
+            print(f"ERROR   trailer-check: {e}")
+        if errors:
+            print(f"trailer-check: FAIL ({len(errors)} error(s))")
+            return 1
+        print("trailer-check: PASS (trailers reference registered tasks and existing sections)")
+        return 0
+
+    print("usage: trailer-check --msg-file F | --audit | --universe")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

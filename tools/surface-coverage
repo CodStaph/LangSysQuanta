@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""surface-coverage: full tracked-corpus surface gate (C, AGENTS v1.6 / L3).
+
+The frozen EBNF is the only syntax authority.  tests/syntax/run.py gates three
+groups (00 §5 blocks, bootstrap/bls/tests/*.ls top level, bootstrap/src/*.ls
+top level); this gate extends the invariant to **every tracked .ls file**:
+
+    tracked .ls inventory  ⊆  accepted surface of tools/ebnf-parse
+
+Groups outside the legacy gate (bootstrap/bls/tests/reject, tests/conformance,
+dossiers, tools/ls-sem fixtures, bootstrap/src/modules, …) are parsed as-is;
+the 00 §5 group keeps the test-only normalization of tests/syntax/run.py.
+
+Failures are triaged in SURFACE_BASELINE below (shrink-only, same governance
+as every other baseline): a file listed there is a *known* surface gap, to be
+closed by EBNF evolution (02 ADR / 04 §9) or corpus fix, never extended.
+
+Usage: python tools/surface-coverage
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Known surface gaps (shrink-only; first freeze 2026-11-28). These are
+# forms accepted by the ls-sem adjudication face but ahead of the frozen
+# EBNF v2.3 grammar - to be closed by the full parser (06 SP1) or an EBNF
+# evolution (02 ADR / 04 §9 + refreeze), never by adding new entries:
+#   * fn-header `requires` contract clause (dossiers/slab, combined corpus)
+#   * multi-type-param generic list (ls-sem fixture)
+#   * tail/mode-return expression form (accept-mode-return-owned)
+SURFACE_BASELINE: frozenset[str] = frozenset({
+    "dossiers/slab/accept.ls",
+    "tests/conformance/accept/accept-mode-return-owned.ls",
+    "tests/conformance/accept/combined-region-borrow-contract.ls",
+    "tools/ls-sem/tests/fixtures/regions_generics_alloc.ls",
+})
+
+
+def git_ls(pattern: str) -> list[str]:
+    out = subprocess.run(["git", "ls-files", pattern], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace",
+                         cwd=ROOT).stdout
+    return [l.strip() for l in out.splitlines() if l.strip()]
+
+
+def normalize_00(src: str) -> str:
+    """Same test-only normalization as tests/syntax/run.py (reused verbatim)."""
+    from importlib.machinery import SourceFileLoader
+    import importlib.util
+    loader = SourceFileLoader("lsq_synrun", str(ROOT / "tests" / "syntax" / "run.py"))
+    spec = importlib.util.spec_from_loader("lsq_synrun", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod.normalize_00(src)
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+    tracked = git_ls("*.ls")
+    if not tracked:
+        print("surface-coverage: INFO: no tracked .ls corpus; skip")
+        return 0
+
+    legacy_groups = {
+        "00-s5": [p for p in tracked if p.startswith("tests/syntax/00-s5/")],
+        "bls-top": [p for p in tracked
+                    if re.fullmatch(r"bootstrap/bls/tests/[^/]+\.ls", p)],
+        "src-top": [p for p in tracked
+                    if re.fullmatch(r"bootstrap/src/[^/]+\.ls", p)],
+    }
+    legacy = {p for g in legacy_groups.values() for p in g}
+    extended = [p for p in tracked if p not in legacy]
+
+    # run the recognizer; for the normalized group map .temp targets back to
+    # their repo-relative source paths so baselines compare on stable keys.
+    def parse(pairs: list[tuple[str, str]]) -> list[str]:
+        srcs = [s for s, _t in pairs]
+        tgts = [t for _s, t in pairs]
+        if not tgts:
+            return []
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "ebnf-parse")] + tgts,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=ROOT)
+        tgt2src = {str(Path(t).resolve()): s for s, t in pairs if Path(t).exists()}
+        bad = []
+        for m in re.finditer(r"FAIL\s+(\S+):", proc.stdout + proc.stderr):
+            hit = m.group(1).strip().rstrip(":")  # FAIL <path>: at token ...
+            rp = Path(hit)
+            try:
+                rp_resolved = str(rp.resolve())
+            except OSError:
+                rp_resolved = hit
+            bad.append(tgt2src.get(rp_resolved, hit))
+        return bad
+
+    tmp = ROOT / ".temp" / "surface-norm"
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    # 00 §5 blocks carry test-only shorthand (normalized by the legacy gate);
+    # dossier samples derive from the same §5 exemplar forms and need the
+    # same normalization (verified 2026-11-28: views/accept passes after it).
+    norm_sources = list(legacy_groups["00-s5"]) + [
+        p for p in extended if p.startswith("dossiers/")]
+    norm_pairs: list[tuple[str, str]] = []
+    for p in norm_sources:
+        # disambiguate same-named samples across directories (dossiers/*/accept.ls)
+        dst = tmp / f"{Path(p).parent.name}--{Path(p).name}"
+        dst.write_text(normalize_00((ROOT / p).read_text(encoding="utf-8")),
+                       encoding="utf-8")
+        norm_pairs.append((p, str(dst)))
+
+    asis_pairs = [(p, p) for p in extended if not p.startswith("dossiers/")]
+    bad = sorted(set(parse(norm_pairs)) | set(parse(asis_pairs)))
+
+    base_hits = [p for p in bad if p in SURFACE_BASELINE]
+    new = [p for p in bad if p not in SURFACE_BASELINE]
+
+    print(f"surface-coverage: {len(tracked)} tracked .ls "
+          f"(legacy gate {len(legacy)} + extended {len(extended)}); "
+          f"failures {len(bad)} (baseline {len(base_hits)}, new {len(new)})")
+    for p in new:
+        print(f"ERROR   surface-coverage: {p} not accepted by frozen EBNF "
+              f"(surface beyond grammar: fix corpus, evolve EBNF via 02 ADR, "
+              f"or triage into baseline once)")
+    if new:
+        print(f"surface-coverage: FAIL ({len(new)} file(s))")
+        return 1
+    if bad:
+        print(f"surface-coverage: PASS ({len(bad)} known baseline gap(s), shrink-only)")
+    else:
+        print("surface-coverage: PASS (full tracked corpus within frozen EBNF surface)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

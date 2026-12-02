@@ -1,18 +1,35 @@
 #!/usr/bin/env python3
-"""dag-check: milestone-table dependency DAG validation (SDD-Plus §5.4 / G3-04).
+"""dag-check: plan-table DAG + anchor-diff validation (SDD-Plus §5.4 / §8.2 / §8.4 / G3-04).
 
-Parses every table in 05-Bootstrap-实施计划.md whose header row contains a
-「依赖」column. For each such table:
-  * nodes  = task tokens extracted from the row's first column
-             (ranges like `B5-1…B5-7` / `B3-1…B3-5` are expanded);
-  * edges  = each token in the 依赖 column -> each node of that row.
+Part 1 - dependency DAG (04/05/06):
+  Parses every table whose header row carries a 「依赖」 column. For each
+  such table:
+    * nodes  = task tokens extracted from the row's first column
+               (ranges like `B5-1…B5-7` / `B3-1…B3-5` are expanded);
+    * edges  = each token in the 依赖 column -> each node of that row.
+  Errors (exit 1):
+    * a 依赖 token references an unknown task (dangling reference);
+    * the dependency graph has a cycle.
 
-Errors (exit 1):
-  * a 依赖 token references an unknown task (dangling reference);
-  * the dependency graph has a cycle.
+Part 2 - anchor-diff (plan-layer status <-> evidence consistency,
+enforcing SDD-Plus §8.2 same-batch sync + §8.4 registration diff on the
+plan tables; carrier: AGENTS.md core principle 10):
+    A. dead anchor - a row carrying a completion marker
+       (已完成/已落地/已满足/已实现/✅) must not reference a missing
+       `results/*.md` path (rows containing strikethrough `~~` are skipped);
+    B. stale status - a row carrying a not-started marker
+       (未开始/未做/⬜/❌) must not name a task that already has a
+       `results/<task>*.md` report (status left stale by a partial update);
+    C. orphan report - every task-shaped `results/<X>*.md` report must be
+       reachable from a registration face (plan tables 04/05/06,
+       spec/REQ-registry.md, spec/README.md, spec/freeze-manifest.md).
+       Legacy stragglers are baselined in BASELINE_ORPHANS below; the
+       baseline is shrink-only - a new unregistered report is an error.
 
-05 is a local-only design draft: when absent (CI checkout) the check
-exits 0 with an INFO line - same degradation as tools/diag-extract --check.
+04/05/06 are local-only design drafts: when all are absent (CI checkout)
+the check exits 0 with an INFO line - same degradation as
+tools/diag-extract --check. Local runs enforce the full check via the
+pre-push hook (Layer 2).
 
 Usage: python tools/dag-check
 """
@@ -24,10 +41,42 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PLAN = ROOT / "05-Bootstrap-实施计划.md"
+PLANS = [
+    ROOT / "04-S-1-执行计划.md",
+    ROOT / "05-Bootstrap-实施计划.md",
+    ROOT / "06-S0prime-执行计划.md",
+]
+REGISTRY_FILES = [
+    ROOT / "spec" / "REQ-registry.md",
+    ROOT / "spec" / "README.md",
+    ROOT / "spec" / "freeze-manifest.md",
+]
+RESULTS_DIR = ROOT / "results"
 
 TOKEN_RE = re.compile(r"\b[A-Z][A-Za-z0-9]*(?:\.[0-9]+[a-z]?)?(?:-[A-Za-z0-9.]+)*\b")
 CELL_SPLIT = re.compile(r"[、,，/\s]+")
+
+DONE_RE = re.compile(r"已完成|已落地|已满足|已实现|✅")
+TODO_RE = re.compile(r"未开始|未做|⬜|❌")
+PATH_RE = re.compile(r"`(results/[A-Za-z0-9_./-]+\.md)`")
+
+# 2026-11-28 baseline: legacy reports with no mention on any registration
+# face. Shrink-only: an entry may be removed once its report is registered,
+# never added. New task-shaped reports outside this set are errors.
+BASELINE_ORPHANS: frozenset[str] = frozenset({
+    "B0.3-plan",            # 2026-10-22 design notes, not a task report
+    "B0.3a-slice-at",
+    "B0.3b-plan",
+    "S1-semantic-freeze",   # S-1 freeze evidence, indexed by results/s1-review.md
+    "T4b-mmio",             # A-line models, indexed by results/A-line-summary.md
+    "T4b-provenance",
+    "T4c-ffi",
+    "T4d-stack",
+    "T4e-races",
+})
+
+
+CL_ROW_RE = re.compile(r"^v?\d+(\.\d+)+$")
 
 
 def expand(tokens: list[str]) -> set[str]:
@@ -123,27 +172,114 @@ def has_cycle(edges: dict[str, set[str]]) -> list[str]:
     return []
 
 
+def table_rows(text: str) -> list[list[str]]:
+    """All markdown table rows (headers and separators excluded)."""
+    rows: list[list[str]] = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and not all(set(c) <= set("-: ") for c in cells):
+            rows.append(cells)
+    return rows
+
+
 def main() -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    if not PLAN.exists():
-        print("dag-check: INFO: 05 plan draft not published; DAG check skipped")
+    texts: dict[Path, str] = {}
+    for p in PLANS:
+        if p.exists():
+            texts[p] = p.read_text(encoding="utf-8")
+    if not texts:
+        print("dag-check: INFO: plan drafts (04/05/06) not published; DAG + anchor checks skipped")
         return 0
-    edges, dangling, tables = parse(PLAN.read_text(encoding="utf-8"))
+
+    # ---- Part 1: dependency DAG across the plan docs -----------------------
+    edges: dict[str, set[str]] = {}
+    tables = 0
+    for text in texts.values():
+        e, _d, t = parse(text)
+        tables += t
+        for n, deps in e.items():
+            edges.setdefault(n, set()).update(deps)
+    nodes = set(edges)
+    dangling = {d for deps in edges.values() for d in deps if d not in nodes}
     errors = [f"dangling dependency reference: {d}" for d in sorted(dangling)]
     cycle = has_cycle(edges)
     if cycle:
         errors.append("dependency cycle: " + " -> ".join(cycle))
-    print(f"dag-check: {tables} table(s), {len(edges)} task nodes, "
-          f"{sum(len(v) for v in edges.values())} edges")
+
+    # ---- Part 2: anchor-diff (status <-> evidence) -------------------------
+    all_rows: list[list[str]] = []
+    for text in texts.values():
+        all_rows.extend(table_rows(text))
+    plan_corpus = "\n".join(texts.values())
+
+    # task universe = DAG nodes + digit-bearing first-cell tokens
+    universe = set(nodes)
+    for cells in all_rows:
+        for tok in expand(TOKEN_RE.findall(cells[0])):
+            if any(ch.isdigit() for ch in tok):
+                universe.add(tok)
+
+    report_stems = {p.stem for p in RESULTS_DIR.glob("*.md")}
+
+    done_rows = 0
+    for cells in all_rows:
+        row = " | ".join(cells)
+        if "~~" in row:
+            continue  # struck deliverables stay excluded
+        if CL_ROW_RE.match(cells[0]):
+            # Change Log rows quote historical status text by design
+            # (append-only); they are never status claims.
+            continue
+        if DONE_RE.search(row):
+            done_rows += 1
+            for rel in PATH_RE.findall(row):
+                if not (ROOT / rel).exists():
+                    errors.append(f"dead evidence anchor (row marked complete): {rel}")
+        if TODO_RE.search(row):
+            for tok in sorted(set(TOKEN_RE.findall(row)) & universe):
+                if any(s == tok or s.startswith(tok + "-") for s in report_stems):
+                    errors.append(
+                        f"stale status: row marked not-started but a report exists for task {tok}"
+                    )
+
+    registry_corpus = plan_corpus
+    for p in REGISTRY_FILES:
+        if p.exists():
+            registry_corpus += "\n" + p.read_text(encoding="utf-8")
+    orphans: list[str] = []
+    baseline_used: list[str] = []
+    for stem in sorted(report_stems):
+        if not (stem[:1].isupper() and any(ch.isdigit() for ch in stem)):
+            continue  # not task-shaped (notes, timestamps, TEMPLATE, ...)
+        if any(stem == n or stem.startswith(n + "-") for n in universe):
+            continue
+        if stem in registry_corpus:
+            continue
+        if stem in BASELINE_ORPHANS:
+            baseline_used.append(stem)
+            continue
+        orphans.append(stem)
+    errors.extend(f"unregistered report (add it to a plan table / REQ-registry / "
+                  f"spec README / freeze-manifest, or extend no further): {s}" for s in orphans)
+
+    n_docs = len(texts)
+    print(f"dag-check: {tables} table(s), {len(nodes)} task nodes, "
+          f"{sum(len(v) for v in edges.values())} edges ({n_docs} plan doc(s))")
+    print(f"dag-check: anchor-diff: {done_rows} completed row(s) checked, "
+          f"{len(report_stems)} report(s) in results/, "
+          f"baseline-exempt {len(baseline_used)}, unregistered {len(orphans)}")
     for e in errors:
         print(f"ERROR   dag-check: {e}")
     if errors:
         print(f"dag-check: FAIL ({len(errors)} error(s))")
         return 1
-    print("dag-check: PASS (no cycles, no dangling references)")
+    print("dag-check: PASS (no cycles, no dangling references; anchor-diff clean)")
     return 0
 
 
