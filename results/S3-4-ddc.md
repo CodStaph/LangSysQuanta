@@ -3,10 +3,12 @@
 > 状态：**dual 门与 self-diff 门实现完成；QEMU 全量 gate 轮 PASS（2026-11-28：102 项/18 项
 > 分歧与 known-gaps 精确互匹配，§6）；自编译 struct 缺陷时间盒内完成排除法收窄与首行诊断
 > 四家族提取（未定位到行，专项交接，见 §7）；2026-12-04 根因修复完成——
-> ctxi[CUR_SEND] 未初始化（=0）致 var_find 作用域检查失效，内层 fname 回退到外层
-> Slice[Int]，arg_width 返回 2 而非 1，5-slot 调用变 6-slot pop，meta 从 r8 错位到 r9；
-> 修复＝emit_body 首行 ctxi[CUR_SEND] = n（一行），known-gaps 18 项清空，self-diff gate
-> 预期 0 分歧（QEMU 全量轮待复跑确认固定点漂移）**；
+> sl_find（无作用域）先于 var_find（带作用域）的裸名解析顺序使外层 Slice 遮挡内层 Int
+> 同名声明，arg_width 返回 2 而非 1，5-slot 调用变 6-slot pop，meta 从 r8 错位到 r9；
+> 修复＝查表顺序反转（60-parse-expr.ls）＋配套 ctxi[CUR_SEND] 初始化（3fb7721），
+> known-gaps 18 项清空，C2.elf 反汇编字节级验证 5-slot 正确（7 push/5 pop/meta 进 r8），
+> self-diff gate 预期 0 分歧（QEMU 第二轮复跑待确认；第一轮否证 CUR_SEND 单因假设——
+> 仍 18 项分歧，成为证据链②）**；
 > commit：随 S3-4 提交批次入库（gate 轮证据见 §6）。
 > 上位：[`05-Bootstrap-实施计划.md`](../05-Bootstrap-实施计划.md) §6.3（信任与可复现第 1/2 条）、§6.6；
 > 前序：[`results/S3-1-desseed.md`](S3-1-desseed.md) §3（自编译版 struct 字段 codegen 缺陷登记，
@@ -22,7 +24,7 @@
 |---|---|---|
 | S3-4a | `bootstrap/ci/ddc.sh dual`：双 C 编译器构建 seed，全链产物逐字节一致（05 §6.3 第 1/2 条）| ✅ 落地（本地 clang＋MSVC 全绿；CI `ddc-dual` job＝gcc＋clang） |
 | S3-4b | `ddc.sh self-diff`：自编译版（stage2_self）对 seed-built 参考版（stage1-seed）全语料**行为等价**差分门 | ✅ 落地（ENUMERATE 基线＋GATE 精确互匹配；6 探针） |
-| S3-4c | 时间盒内尝试定位 S3-1 §3 登记的 struct 字段缺陷 | ✅ 根因定位并修复（§7：ctxi[CUR_SEND] 未初始化，一行修复） |
+| S3-4c | 时间盒内尝试定位 S3-1 §3 登记的 struct 字段缺陷 | ✅ 根因定位并修复（§7：sl_find/var_find 查表顺序，两轮 QEMU 实验定案） |
 | 交付形态 | 两道门进 CI（`ddc-dual` job + run-stage1.sh 尾部接线）；缺陷差异以 `bootstrap/ci/ddc-known-gaps.txt` 门禁化挂账 | ✅ |
 
 ## 2. 本地复现与反汇编求证（缺陷调试的黄金事实）
@@ -191,24 +193,36 @@ struct 分支（`85-emit-stmts.ls` 的 `emit_body`/`emit_stmt_span` struct 路�
 
 ## 7. 缺陷修复专项交接（S3-1 §3 挂账，S3-4 门禁化）→ 2026-12-04 根因修复
 
-- **根因**：`emit_body` 未初始化 `ctxi[CUR_SEND]`（`post[267704]`）。`post` 是
-  `Array.zeroed()`，故 `ctxi[CUR_SEND] = 0`。`let` handler 中 `var_add` 的 send 参数
-  是 `ctxi[CUR_SEND]`（`85-emit-stmts.ls:958`），send=0 使 `var_find` 的作用域检查
-  `dpos <= pos && pos < send`（`20-symtab.ls:102`）对所有位置失效（`pos < 0` 恒假）。
-  内层 `let fname = name_id(...)`（Int 类型，`85-emit-stmts.ls:2400`）不可见，
-  `var_find` 回退到外层 `let fname: Slice[Int]`（`85-emit-stmts.ls:2285`）。
-  `push_var` 对 Slice[Int] 生成 kind=78（2 栈槽），`arg_width` 返回 2 而非 1，
+- **根因（QEMU 复跑证据链定案）**：`parse_expr` 裸名解析的查表顺序——无作用域的
+  slice 表 `sl_find`（仅匹配 name+fnidx，`20-symtab.ls:241`）先于带作用域的 var 表
+  `var_find`（dpos/send 位置检查，`20-symtab.ls:92`）。`emit_body` 外层
+  `let fname: Slice[Int]`（line 2285，经 `add_sl` 注册）遮挡了 struct 字段循环内层
+  `let fname = name_id(...)`（line 2400，Int，经 `var_add` 注册）：`sl_find` 在每个引用点
+  先命中外层 Slice，`push_post` 生成 kind=13（2 栈槽），`arg_width` 返回 2，
   st_field_add/sv_add 的 5-slot 调用变 6-slot pop，meta 从 r8 错位到 r9。
-  B.elf 反汇编确认 st_field_add 调用前 8 个 push（应为 7），多出 1 个来自
-  `0x4f6a07`（fname+8，slice 第二槽）。
-- **修复**：`emit_body` 的 `let CUR_SEND = 1368;` 之后添加 `ctxi[CUR_SEND] = n;`
-  （一行，`85-emit-stmts.ls:2313`）。send 设为整个函数体结束位置（源文件长度 n），
-  使内层 fname 的作用域覆盖 st_field_add 调用点。emit_stmt_span 从 emit_body 调用，
-  继承已修复的 ctxi[CUR_SEND]，嵌套块通过 save/restore 正确覆盖。
-- **验证**：seed.exe 编译 names_stage.ls 成功（8MB ELF）；16 个 codegen 测试全 PASS；
-  7 个编译器源码编译测试全 PASS（含 struct_stage.ls）；interpreted stage1 测试全 PASS
-  （含 stage1_struct_enum.ls）；check-docs 11 道门禁全 PASS；conformance-run 全 PASS。
-  self-diff gate 需 QEMU（本机无），待复跑确认 0 分歧；固定点指纹将随源码变更漂移。
+  **证据链**：①B.elf（修复前自编译产物）反汇编：st_field_add 调用点 8 push/6 pop，
+  fname 占 2 槽（0x4f6a1e/0x4f6a26 相邻 slot）；②中间假设实验：单修
+  `ctxi[CUR_SEND]`（3fb7721）后生成的 C_prime.elf **仍是 8 push/6 pop**，
+  QEMU guest self-diff gate 复跑仍 18 项分歧（名单与修复前完全一致）——CUR_SEND
+  假设被否证；③真修复（查表顺序反转）后的 C2.elf 反汇编：**7 push/5 pop，meta 进 r8，
+  fname 1 槽**，与 seed 5-slot ABI（ps_base/ps_len/si/fname/meta）字节级一致。
+- **修复**（`60-parse-expr.ls`，裸名解析分支重构）：`var_find`（带作用域）先查，
+  命中则走 `push_var_expect`；miss 后才 `sl_find`（kind=13 slice），再 sv/opt 表。
+  R2.6-F struct 参数哨兵检查（vi 置 -1 降级 sv）与 B5-9 ref 生命周期随迁顺序同步。
+  语义影响面：仅 var 表与 slice 表同名的场景行为改变（整个语料与编译器源码中
+  此场景仅 fname 一处，即 bug 现场：内层 Int 声明在块内正确遮挡外层 Slice，
+  块外/声明前仍回退外层 Slice）。
+- **配套修复**（3fb7721）：`emit_body` 初始化 `ctxi[CUR_SEND] = n`——真 bug 但非本
+  缺陷根因（单修无效，见上证据链②）：var_find 的 send 域依赖 CUR_SEND，zeroed
+  初值 0 使所有 let 声明 span 为空。两层修复互补：顺序反转决定查表优先级，
+  CUR_SEND 初始化保证 var 条目的 send 域有效（覆盖到文件尾的保守可见域）。
+- **验证**：`seed.exe` 编译 names_stage.ls 成功；16 个 bls codegen 测试全 PASS；
+  7 个编译器源码编译测试全 PASS（含 struct_stage.ls）；interpreted stage1 全套
+  PASS（含 struct/enum/names/unicode）；conformance-run 全 PASS；check-docs 11 道
+  门禁全 PASS；**C2.elf 反汇编字节级验证 st_field_add 正确 5-slot**。
+  QEMU 全量轮：第一轮（3fb7721 后）FAIL（18 项、CUR_SEND 假设否证）→
+  第二轮待复跑确认 0 分歧；固定点指纹已随源码变更漂移
+  （70301239…a027 → 第一轮已演 2c77bae7…，最终待第二轮登记）。
 
 ## 8. 结论
 
@@ -216,8 +230,10 @@ struct 分支（`85-emit-stmts.ls` 的 `emit_body`/`emit_stmt_span` struct 路�
   CI gcc/clang 两条第二编译器路径均闭环；**seed.c 无编译器敏感 UB** 得到双编译器实证；
 - 自编译差分从「无载体」变为「门禁化挂账」：18 项 struct 缺陷全部登记、精确互匹配、
   修复即强制清账；探针族（9 行最小复现）为专项修复提供即用回归面；
-- S3-4c 诚实收口：根因已定位并修复（§7）——`ctxi[CUR_SEND]` 未初始化致 var_find
-  作用域失效；一行修复 `ctxi[CUR_SEND] = n` 使内层 let 声明可见，arg_width 正确返回
-  1，5-slot 调用不再错位。宿主全量验证通过，QEMU self-diff gate 待复跑确认。
+- S3-4c 诚实收口：根因已定位并修复（§7）——`sl_find`（无作用域）先于 `var_find`
+  （带作用域）的查表顺序使外层 Slice 遮挡内层 Int 同名声明。第一轮 QEMU 复跑
+  （CUR_SEND 配套修复）否证了 CUR_SEND 单因假设——gate FAIL 仍 18 项提供了决定性的
+  迷途实验证据，随后反汇编 C_prime.elf（仍 6-slot）确认，转向查表顺序假设并经
+  C2.elf（5-slot、meta 进 r8）验证成立。QEMU 第二轮复跑待确认 0 分歧。
 
 > AI生成

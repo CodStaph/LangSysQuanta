@@ -927,25 +927,34 @@ fn parse_expr(src: Slice[U8], st: Slice[Int], post: Slice[Int]) -> Int {
                 let stri = str_find(post, name, st[4]);
                 if stri >= 0 { push_post(post, st, 19, stri); set_ty(post, st, 3); }
                 else {
-                    let si = sl_find(post, name, st[4]);
-                    if si >= 0 {
-                        push_post(post, st, 13, si);
-                        set_ty(post, st, slice_ty((post[66402 + si * 2] >> 31) & 15));
-                    }
-                    else {
-                        let vi = var_find(post, name, st[4], st[0]);
-                        // R2.6-F: a by-value struct parameter is registered in
-                        // both the var and the sv tables (type stays 0 in the
-                        // var table); prefer the sv entry so a bare name still
-                        // means the struct address, not a scalar load.
-                        if (vi >= 0 && (post[50004 + vi * 4] & 255) == 0 && sv_find(post, name, st[4]) >= 0) { vi = 0 - 1; }
-                        if vi >= 0 {
-                            push_var_expect(post, st, vi);
-                            // B5-9: a bare ref read carries its lifetime, so array
-                            // element / field stores can check it.
-                            let vty2 = post[110000 + st[2] - 1];
-                            if vty2 >= 11 && vty2 <= 15 { post[135802] = post[136000 + vi]; }
-                        } else {
+                    // Fix: consult the scope-aware var table BEFORE the
+                    // scope-agnostic slice table. sl_find matches on name+fn
+                    // only, so for an inner `let fname = <Int expr>` that
+                    // shadows an outer `let fname: Slice[Int]` (emit_body's
+                    // struct-field loop), the old var-after-sl order resolved
+                    // the bare name to the outer Slice entry (kind=13), making
+                    // arg_width return 2 and turning 5-slot calls into 6-slot
+                    // pops (meta shifted r8 -> r9). Only both-tables-hit sites
+                    // change behavior; elsewhere the order is equivalent.
+                    let vi = var_find(post, name, st[4], st[0]);
+                    // R2.6-F: a by-value struct parameter is registered in
+                    // both the var and the sv tables (type stays 0 in the
+                    // var table); prefer the sv entry so a bare name still
+                    // means the struct address, not a scalar load.
+                    if (vi >= 0 && (post[50004 + vi * 4] & 255) == 0 && sv_find(post, name, st[4]) >= 0) { vi = 0 - 1; }
+                    if vi >= 0 {
+                        push_var_expect(post, st, vi);
+                        // B5-9: a bare ref read carries its lifetime, so array
+                        // element / field stores can check it.
+                        let vty2 = post[110000 + st[2] - 1];
+                        if vty2 >= 11 && vty2 <= 15 { post[135802] = post[136000 + vi]; }
+                    } else {
+                        let si = sl_find(post, name, st[4]);
+                        if si >= 0 {
+                            push_post(post, st, 13, si);
+                            set_ty(post, st, slice_ty((post[66402 + si * 2] >> 31) & 15));
+                        }
+                        else {
                             // B7: a bare struct value pushes its runtime address
                             // (method-call ABI operand).
                             let svi4 = sv_find(post, name, st[4]);

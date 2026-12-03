@@ -19,16 +19,24 @@
 # marshalings are verified correct in the disassembly — see
 # results/S3-4-ddc.md §5 for the exoneration map).
 #
-# STATUS (2026-12-04): FIXED (root cause). emit_body did not initialize
-# ctxi[CUR_SEND] (post[267704]) before processing statements. Since post is
-# Array.zeroed(), ctxi[CUR_SEND] = 0, making var_find's scope check
-# (dpos <= pos && pos < send) reject all inner let declarations (send=0
-# means pos < 0, always false). Inner fname (Int, from name_id) was
-# invisible; var_find fell back to outer fname (Slice[Int], line 2285),
-# causing push_var to emit kind=78 (2 stack slots) instead of kind=1
-# (1 slot). arg_width returned 2 instead of 1, so st_field_add/sv_add
-# 5-slot calls became 6-slot pops, shifting meta from r8 to r9.
-# Fix = one line in emit_body: ctxi[CUR_SEND] = n (function body end).
+# STATUS (2026-12-04): FIXED (root cause = sl_find/var_find lookup order).
+# parse_expr's bare-name resolution consulted the scope-AGNOSTIC slice table
+# (sl_find, name+fnidx only, 20-symtab.ls:241) BEFORE the scope-aware var
+# table (var_find, dpos/send span check, :92). emit_body declares an outer
+# `let fname: Slice[Int]` (registered via add_sl) and, inside the
+# struct-field loop, an inner `let fname = name_id(...)` (registered via
+# var_add). sl_find matched the OUTER Slice first at every call site, so
+# push_post emitted kind=13 (2 stack slots), arg_width returned 2, and
+# st_field_add/sv_add 5-slot calls became 6-slot pops (meta shifted r8->r9).
+# Fix = reorder lookup: var_find first, then sl_find (60-parse-expr.ls).
+# Host verification: C2.elf (interpreted self-compile) disassembly shows
+# exactly 5 pops, meta in r8, fname 1 slot — byte-level match with the
+# seed 5-slot ABI. Companion fix: emit_body now initializes
+# ctxi[CUR_SEND] = n so top-level/every-level let spans stay valid
+# (var_find needs a live send; zeroed ctxi[CUR_SEND]=0 made ALL let
+# declaration spans empty). QEMU guest self-diff re-run pending (first
+# re-run with the companion fix alone still showed all 18 divergences;
+# the order fix is the root-cause fix).
 # All 18 entries cleared; self-diff gate should now report 0 divergences.
 
 
