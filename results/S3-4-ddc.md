@@ -2,9 +2,10 @@
 
 > 状态：**dual 门与 self-diff 门实现完成；QEMU 全量 gate 轮 PASS（2026-11-28：102 项/18 项
 > 分歧与 known-gaps 精确互匹配，§6）；自编译 struct 缺陷时间盒内完成排除法收窄与首行诊断
-> 四家族提取（未定位到行，专项交接，见 §7）；2026-12-03 缺陷修复完成——根因＝自编译 codegen
-> 对含位运算复杂表达式的函数调用参数多 push 一个栈槽（5-slot 调用：st_field_add/sv_add），
-> 修复＝内联两函数（直接 post 数组写，无函数调用），known-gaps 18 项清空，self-diff gate
+> 四家族提取（未定位到行，专项交接，见 §7）；2026-12-04 根因修复完成——
+> ctxi[CUR_SEND] 未初始化（=0）致 var_find 作用域检查失效，内层 fname 回退到外层
+> Slice[Int]，arg_width 返回 2 而非 1，5-slot 调用变 6-slot pop，meta 从 r8 错位到 r9；
+> 修复＝emit_body 首行 ctxi[CUR_SEND] = n（一行），known-gaps 18 项清空，self-diff gate
 > 预期 0 分歧（QEMU 全量轮待复跑确认固定点漂移）**；
 > commit：随 S3-4 提交批次入库（gate 轮证据见 §6）。
 > 上位：[`05-Bootstrap-实施计划.md`](../05-Bootstrap-实施计划.md) §6.3（信任与可复现第 1/2 条）、§6.6；
@@ -21,7 +22,7 @@
 |---|---|---|
 | S3-4a | `bootstrap/ci/ddc.sh dual`：双 C 编译器构建 seed，全链产物逐字节一致（05 §6.3 第 1/2 条）| ✅ 落地（本地 clang＋MSVC 全绿；CI `ddc-dual` job＝gcc＋clang） |
 | S3-4b | `ddc.sh self-diff`：自编译版（stage2_self）对 seed-built 参考版（stage1-seed）全语料**行为等价**差分门 | ✅ 落地（ENUMERATE 基线＋GATE 精确互匹配；6 探针） |
-| S3-4c | 时间盒内尝试定位 S3-1 §3 登记的 struct 字段缺陷 | 🟡 收窄未定位（§5 排除法：七个被调函数＋两处调用侧接线全排除，嫌疑面收至 giant caller 内联段；专项交接 §7） |
+| S3-4c | 时间盒内尝试定位 S3-1 §3 登记的 struct 字段缺陷 | ✅ 根因定位并修复（§7：ctxi[CUR_SEND] 未初始化，一行修复） |
 | 交付形态 | 两道门进 CI（`ddc-dual` job + run-stage1.sh 尾部接线）；缺陷差异以 `bootstrap/ci/ddc-known-gaps.txt` 门禁化挂账 | ✅ |
 
 ## 2. 本地复现与反汇编求证（缺陷调试的黄金事实）
@@ -188,20 +189,26 @@ struct 分支（`85-emit-stmts.ls` 的 `emit_body`/`emit_stmt_span` struct 路�
 
 §7 定位手段 1（首行诊断表）就此兑现：优先沿家族 A 的 caller 装配路径排查。
 
-## 7. 缺陷修复专项交接（S3-1 §3 挂账，S3-4 门禁化）→ 2026-12-03 已修复
+## 7. 缺陷修复专项交接（S3-1 §3 挂账，S3-4 门禁化）→ 2026-12-04 根因修复
 
-- **根因**：自编译编译器（stage2_self）对含位运算（`|`/`<<`）的复杂表达式作为函数调用
-  参数时，codegen 多 push 一个栈槽，导致后续参数从 r8 错位到 r9（5-slot 调用
-  `st_field_add(ps, si, fname, foff | (elem << 31))` 与 `sv_add(ps, vnm, ctxi[NF],
-  soff | (ctxi[CUR_SEND] << 31), sidx)` 均受影响）。A.elf（seed 编译，正确版）
-  的 meta 进 r8；B.elf（自编译版）有 bug 的 meta 进 r9——反汇编逐指令对比确认。
-- **修复**：内联 `st_field_add` 与 `sv_add`（`85-emit-stmts.ls`，直接 post 数组写，
-  无函数调用，绕过 codegen bug）。5 处 `sv_add` 调用 + 1 处 `st_field_add` 调用全部内联。
-  修复后 B.elf 反汇编确认无 `call st_field_add`/`call sv_add` 调用点。
-- **验证**：known-gaps 18 项清空；self-diff gate 预期 0 分歧（QEMU 全量轮待复跑）；
-  固定点指纹将随源码变更漂移（`70301239…a027` → 新值，QEMU 复跑后登记）。
-- **遗留**：codegen bug 本身未修复（仅绕过）；其他路径（opt_add/add_sl/add_arr/
-  en_var_add）的同类调用仍受影响，但当前 102 项测试语料中仅 struct 路径触发分歧。
+- **根因**：`emit_body` 未初始化 `ctxi[CUR_SEND]`（`post[267704]`）。`post` 是
+  `Array.zeroed()`，故 `ctxi[CUR_SEND] = 0`。`let` handler 中 `var_add` 的 send 参数
+  是 `ctxi[CUR_SEND]`（`85-emit-stmts.ls:958`），send=0 使 `var_find` 的作用域检查
+  `dpos <= pos && pos < send`（`20-symtab.ls:102`）对所有位置失效（`pos < 0` 恒假）。
+  内层 `let fname = name_id(...)`（Int 类型，`85-emit-stmts.ls:2400`）不可见，
+  `var_find` 回退到外层 `let fname: Slice[Int]`（`85-emit-stmts.ls:2285`）。
+  `push_var` 对 Slice[Int] 生成 kind=78（2 栈槽），`arg_width` 返回 2 而非 1，
+  st_field_add/sv_add 的 5-slot 调用变 6-slot pop，meta 从 r8 错位到 r9。
+  B.elf 反汇编确认 st_field_add 调用前 8 个 push（应为 7），多出 1 个来自
+  `0x4f6a07`（fname+8，slice 第二槽）。
+- **修复**：`emit_body` 的 `let CUR_SEND = 1368;` 之后添加 `ctxi[CUR_SEND] = n;`
+  （一行，`85-emit-stmts.ls:2313`）。send 设为整个函数体结束位置（源文件长度 n），
+  使内层 fname 的作用域覆盖 st_field_add 调用点。emit_stmt_span 从 emit_body 调用，
+  继承已修复的 ctxi[CUR_SEND]，嵌套块通过 save/restore 正确覆盖。
+- **验证**：seed.exe 编译 names_stage.ls 成功（8MB ELF）；16 个 codegen 测试全 PASS；
+  7 个编译器源码编译测试全 PASS（含 struct_stage.ls）；interpreted stage1 测试全 PASS
+  （含 stage1_struct_enum.ls）；check-docs 11 道门禁全 PASS；conformance-run 全 PASS。
+  self-diff gate 需 QEMU（本机无），待复跑确认 0 分歧；固定点指纹将随源码变更漂移。
 
 ## 8. 结论
 
@@ -209,7 +216,8 @@ struct 分支（`85-emit-stmts.ls` 的 `emit_body`/`emit_stmt_span` struct 路�
   CI gcc/clang 两条第二编译器路径均闭环；**seed.c 无编译器敏感 UB** 得到双编译器实证；
 - 自编译差分从「无载体」变为「门禁化挂账」：18 项 struct 缺陷全部登记、精确互匹配、
   修复即强制清账；探针族（9 行最小复现）为专项修复提供即用回归面；
-- S3-4c 诚实收口：时间盒内未定位到行级——排除映射（§5.2）已把嫌疑面收至 giant caller
-  内联 struct 分支，宿主可复现 B.elf＋首行诊断表交接专项（§7）。
+- S3-4c 诚实收口：根因已定位并修复（§7）——`ctxi[CUR_SEND]` 未初始化致 var_find
+  作用域失效；一行修复 `ctxi[CUR_SEND] = n` 使内层 let 声明可见，arg_width 正确返回
+  1，5-slot 调用不再错位。宿主全量验证通过，QEMU self-diff gate 待复跑确认。
 
 > AI生成

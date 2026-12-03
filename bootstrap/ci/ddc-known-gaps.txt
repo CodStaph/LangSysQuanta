@@ -19,12 +19,17 @@
 # marshalings are verified correct in the disassembly — see
 # results/S3-4-ddc.md §5 for the exoneration map).
 #
-# STATUS (2026-12-03): FIXED. Root cause = self-compile codegen pushes an
-# extra stack slot for function-call arguments that are complex expressions
-# (bitwise OR / shift), shifting subsequent args from r8→r9 (5-slot calls:
-# st_field_add, sv_add). Fix = inline st_field_add and sv_add in
-# 85-emit-stmts.ls (direct post-array writes, no function call). All 18
-# entries cleared; self-diff gate should now report 0 divergences.
+# STATUS (2026-12-04): FIXED (root cause). emit_body did not initialize
+# ctxi[CUR_SEND] (post[267704]) before processing statements. Since post is
+# Array.zeroed(), ctxi[CUR_SEND] = 0, making var_find's scope check
+# (dpos <= pos && pos < send) reject all inner let declarations (send=0
+# means pos < 0, always false). Inner fname (Int, from name_id) was
+# invisible; var_find fell back to outer fname (Slice[Int], line 2285),
+# causing push_var to emit kind=78 (2 stack slots) instead of kind=1
+# (1 slot). arg_width returned 2 instead of 1, so st_field_add/sv_add
+# 5-slot calls became 6-slot pops, shifting meta from r8 to r9.
+# Fix = one line in emit_body: ctxi[CUR_SEND] = n (function body end).
+# All 18 entries cleared; self-diff gate should now report 0 divergences.
 
 
 AI生成

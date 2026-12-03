@@ -870,14 +870,7 @@ fn emit_stmt_span(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
                     }
                     let groff = ctxi[DLEN];
                     ctxi[DLEN] = ctxi[DLEN] + gsz;
-                    // Inline sv_add to avoid self-compile codegen bug (5-slot call).
-                    let sv_packed = groff | (ctxi[CUR_SEND] << 31);
-                    let sv_c = ps[6400];
-                    ps[6401 + sv_c * 4] = vnm;
-                    ps[6402 + sv_c * 4] = ctxi[NF];
-                    ps[6403 + sv_c * 4] = sv_packed;
-                    ps[6404 + sv_c * 4] = gsidx;
-                    ps[6400] = sv_c + 1;
+                    sv_add(ps, vnm, ctxi[NF], groff | (ctxi[CUR_SEND] << 31), gsidx);
                     emit_expr(c, cs, ps);   // call; rax = return address
                     // copy gsz/8 fields from [rax + w8] to [groff + w8]
                     let w8 = 0;
@@ -1576,27 +1569,13 @@ fn emit_stmt_span(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
                 let gsz = inst_nvariants(ps, ii) * 8;
                 let soff = ctxi[DLEN];
                 ctxi[DLEN] = ctxi[DLEN] + gsz;
-                // Inline sv_add to avoid self-compile codegen bug (5-slot call).
-                let sv_packed = soff | (ctxi[CUR_SEND] << 31);
-                let sv_c = ps[6400];
-                ps[6401 + sv_c * 4] = vnm;
-                ps[6402 + sv_c * 4] = ctxi[NF];
-                ps[6403 + sv_c * 4] = sv_packed;
-                ps[6404 + sv_c * 4] = 70 + ii;
-                ps[6400] = sv_c + 1;
+                sv_add(ps, vnm, ctxi[NF], soff | (ctxi[CUR_SEND] << 31), 70 + ii);
                 if expect_char(srcs, st, 59, n) == 0 { write("struct: expected ;\n"); return 4; }
             } else if si >= 0 {
                 let sz = st_size(ps, si);
                 let soff = ctxi[DLEN];
                 ctxi[DLEN] = ctxi[DLEN] + sz;
-                // Inline sv_add to avoid self-compile codegen bug (5-slot call).
-                let sv_packed = soff | (ctxi[CUR_SEND] << 31);
-                let sv_c = ps[6400];
-                ps[6401 + sv_c * 4] = vnm;
-                ps[6402 + sv_c * 4] = ctxi[NF];
-                ps[6403 + sv_c * 4] = sv_packed;
-                ps[6404 + sv_c * 4] = si;
-                ps[6400] = sv_c + 1;
+                sv_add(ps, vnm, ctxi[NF], soff | (ctxi[CUR_SEND] << 31), si);
                 if expect_char(srcs, st, 59, n) == 0 { write("struct: expected ;\n"); return 4; }
             } else {
                 write("struct: unknown type\n");
@@ -1676,14 +1655,7 @@ fn emit_stmt_span(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
                             // B5-12: struct payload binding (one slot per field).
                             let ssz2 = st_size(ps, ty - 30);
                             boff = ctxi[DLEN]; ctxi[DLEN] = ctxi[DLEN] + ssz2;
-                            // Inline sv_add to avoid self-compile codegen bug (5-slot call).
-                            let sv_packed = boff | (ctxi[CUR_SEND] << 31);
-                            let sv_c = ps[6400];
-                            ps[6401 + sv_c * 4] = bname;
-                            ps[6402 + sv_c * 4] = ctxi[NF];
-                            ps[6403 + sv_c * 4] = sv_packed;
-                            ps[6404 + sv_c * 4] = ty - 30;
-                            ps[6400] = sv_c + 1;
+                            sv_add(ps, bname, ctxi[NF], boff | (ctxi[CUR_SEND] << 31), ty - 30);
                         } else {
                             let bvi = var_find(ps, bname, ctxi[NF], st[0]);
                             if bvi >= 0 {
@@ -2333,6 +2305,12 @@ fn emit_body(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
     let HAVE_RET = 1220;
     let RDEPTH = 1287;
     let CUR_SEND = 1368;
+    // Fix: initialize ctxi[CUR_SEND] to the function body end so that
+    // var_find's scope check (dpos <= pos && pos < send) covers top-level
+    // let declarations (e.g. struct field fname). Without this, send=0 makes
+    // inner let declarations invisible, causing var_find to fall back to
+    // outer same-named variables (e.g. fname: Slice[Int] instead of Int).
+    ctxi[CUR_SEND] = n;
     // membuf layout: src [0,655360), code [655360,2228224), data [2228224,2293760).
     let srcs: Slice[U8] = slice_at(mem, 0, n);
     let c: Slice[U8] = slice_at(mem, 655360, 1572864);
@@ -2448,14 +2426,7 @@ fn emit_body(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
                         elem = 8;
                     }
                     if foff > 2147483647 { write("struct: field offset exceeds 31 bits\n"); return 4; }
-                    // Inline st_field_add to avoid self-compile codegen bug
-                    // (5-slot call: extra push shifts meta from r8 to r9).
-                    let fmeta = foff | (elem << 31);
-                    let sbase = 5121 + si * 18;
-                    let fncnt = ps[sbase + 1];
-                    ps[sbase + 2 + fncnt * 2] = fname;
-                    ps[sbase + 3 + fncnt * 2] = fmeta;
-                    ps[sbase + 1] = fncnt + 1;
+                    st_field_add(ps, si, fname, foff | (elem << 31));
                     if elem >= 11 { foff = foff + 8; }
                     else { foff = foff + elem; }
                     skip(srcs, st, n);
@@ -3028,14 +2999,7 @@ fn emit_body(mem: Slice[U8], ps: Slice[Int], n: Int) -> Int {
                                 svix = pe - 30;
                             }
                             ctxi[DLEN] = off + ssz3;
-                            // Inline sv_add to avoid self-compile codegen bug (5-slot call).
-                            let sv_packed = off | (n << 31);
-                            let sv_c = ps[6400];
-                            ps[6401 + sv_c * 4] = pid;
-                            ps[6402 + sv_c * 4] = ctxi[NF];
-                            ps[6403 + sv_c * 4] = sv_packed;
-                            ps[6404 + sv_c * 4] = svix;
-                            ps[6400] = sv_c + 1;
+                            sv_add(ps, pid, ctxi[NF], off | (n << 31), svix);
                             let w3 = 0;
                             while w3 < ssz3 / 8 {
                                 if reg < 4 {
