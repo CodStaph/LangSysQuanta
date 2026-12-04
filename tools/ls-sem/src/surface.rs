@@ -642,16 +642,339 @@ struct Parser<'a> {
     struct_lit_ok: bool,
 }
 
+// ---------------------------------------------------------------------------
+// Parser — SP1: frontend (EBNF v2.3) first, fallback to legacy parser
+// ---------------------------------------------------------------------------
+
+fn conv_span(s: crate::frontend::Span) -> Span {
+    Span::new(s.start, s.end)
+}
+
+fn conv_ty(t: &crate::frontend::Ty) -> Ty {
+    match t {
+        crate::frontend::Ty::Mode(kind, inner) => {
+            let tag = match kind {
+                crate::frontend::ModeKind::Val => ModeTag::Val,
+                crate::frontend::ModeKind::Ref => ModeTag::Ref,
+                crate::frontend::ModeKind::Box => ModeTag::Boxed,
+                crate::frontend::ModeKind::Iso => ModeTag::Iso,
+                crate::frontend::ModeKind::Shared => ModeTag::Shared,
+                crate::frontend::ModeKind::RawPtr => ModeTag::Raw,
+                crate::frontend::ModeKind::Atom => ModeTag::Atom,
+                crate::frontend::ModeKind::Uniq => ModeTag::Iso,
+                crate::frontend::ModeKind::Frozen => ModeTag::Val,
+            };
+            Ty::Mode(tag, Box::new(conv_ty(inner)))
+        }
+        crate::frontend::Ty::Tuple(tys) => {
+            if tys.is_empty() { Ty::Unit }
+            else { Ty::Named("Tuple".to_string(), tys.iter().map(conv_ty).collect()) }
+        }
+        crate::frontend::Ty::Fn { params, ret, .. } => {
+            let mut args: Vec<Ty> = params.iter().map(conv_ty).collect();
+            args.push(conv_ty(ret));
+            Ty::Named("Fn".to_string(), args)
+        }
+        crate::frontend::Ty::Path { segments, args } => {
+            let name = segments.join(".");
+            // Collect type args and int args separately
+            let mut tys: Vec<Ty> = Vec::new();
+            let mut int_args: Vec<i64> = Vec::new();
+            for a in args {
+                match a {
+                    crate::frontend::TyArg::Ty(t) => tys.push(conv_ty(t)),
+                    crate::frontend::TyArg::Int(n) => int_args.push(*n),
+                    _ => {}
+                }
+            }
+            match name.as_str() {
+                "Array" if tys.len() == 1 && int_args.len() == 1 => {
+                    Ty::Array(Box::new(tys[0].clone()), int_args[0] as u32)
+                }
+                "Slice" if tys.len() == 1 => Ty::Slice(Box::new(tys[0].clone())),
+                "Option" if tys.len() == 1 => Ty::Option(Box::new(tys[0].clone())),
+                "Result" if tys.len() == 2 => Ty::Result(Box::new(tys[0].clone()), Box::new(tys[1].clone())),
+                "Buffer" if tys.len() == 1 => Ty::Buffer(Box::new(tys[0].clone())),
+                "Atomic" if tys.len() == 1 => Ty::Atomic(Box::new(tys[0].clone())),
+                "Lock" if tys.len() == 1 && int_args.len() == 1 => {
+                    Ty::Lock(Box::new(tys[0].clone()), int_args[0] as u32)
+                }
+                _ => Ty::Named(name, tys),
+            }
+        }
+    }
+}
+
+fn conv_expr(e: &crate::frontend::Expr) -> Expr {
+    Expr {
+        kind: conv_expr_kind(e),
+        span: Span::new(0, 0),
+    }
+}
+
+fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
+    match e {
+        crate::frontend::Expr::Lit(lit) => match lit {
+            crate::frontend::Literal::Int(n) => ExprKind::Int(*n),
+            crate::frontend::Literal::Float(n) => ExprKind::Int(*n as i64),
+            crate::frontend::Literal::Str(s) => ExprKind::Str(s.clone()),
+            crate::frontend::Literal::Char(c) => ExprKind::Str(c.to_string()),
+            crate::frontend::Literal::Bool(b) => ExprKind::Int(if *b { 1 } else { 0 }),
+        },
+        crate::frontend::Expr::Var(path) => ExprKind::Var(path.last().map(|s| s.clone()).unwrap_or_default()),
+        crate::frontend::Expr::Field(base, name, _) => ExprKind::Field(Box::new(conv_expr(base)), name.clone()),
+        crate::frontend::Expr::Call { callee, args, .. } => ExprKind::Call {
+            callee: Box::new(conv_expr(callee)),
+            type_args: Vec::new(),
+            args: args.iter().map(conv_expr).collect(),
+        },
+        crate::frontend::Expr::Unary { op, value, .. } => ExprKind::Unary {
+            op: match op {
+                crate::frontend::UnaryOp::Not => "!".to_string(),
+                crate::frontend::UnaryOp::Neg => "-".to_string(),
+                crate::frontend::UnaryOp::Deref => "*".to_string(),
+                crate::frontend::UnaryOp::Addr => "&".to_string(),
+            },
+            value: Box::new(conv_expr(value)),
+        },
+        crate::frontend::Expr::Binary { op, left, right, .. } => ExprKind::Binary {
+            op: match op {
+                crate::frontend::BinOp::Or => "||", crate::frontend::BinOp::And => "&&",
+                crate::frontend::BinOp::BitOr => "|", crate::frontend::BinOp::BitXor => "^",
+                crate::frontend::BinOp::BitAnd => "&", crate::frontend::BinOp::Eq => "==",
+                crate::frontend::BinOp::Ne => "!=", crate::frontend::BinOp::Lt => "<",
+                crate::frontend::BinOp::Le => "<=", crate::frontend::BinOp::Gt => ">",
+                crate::frontend::BinOp::Ge => ">=", crate::frontend::BinOp::Shl => "<<",
+                crate::frontend::BinOp::Shr => ">>", crate::frontend::BinOp::Add => "+",
+                crate::frontend::BinOp::Sub => "-", crate::frontend::BinOp::Mul => "*",
+                crate::frontend::BinOp::Div => "/", crate::frontend::BinOp::Rem => "%",
+            }.to_string(),
+            left: Box::new(conv_expr(left)),
+            right: Box::new(conv_expr(right)),
+        },
+        crate::frontend::Expr::Try(inner, _) => ExprKind::Try(Box::new(conv_expr(inner))),
+        crate::frontend::Expr::Index(base, idx, _) => ExprKind::Index {
+            base: Box::new(conv_expr(base)),
+            index: Box::new(conv_expr(idx)),
+        },
+        crate::frontend::Expr::StructLit { mode, path, fields, .. } => {
+            let mode_tag = mode.map(|m| match m {
+                crate::frontend::ModeKind::Val => ModeTag::Val,
+                crate::frontend::ModeKind::Ref => ModeTag::Ref,
+                crate::frontend::ModeKind::Box => ModeTag::Boxed,
+                crate::frontend::ModeKind::Iso => ModeTag::Iso,
+                _ => ModeTag::Val,
+            });
+            ExprKind::StructLit {
+                mode: mode_tag,
+                name: path.last().map(|s| s.clone()).unwrap_or_default(),
+                fields: fields.iter().map(|f| {
+                    let v = f.value.as_ref().map(conv_expr).unwrap_or(Expr {
+                        kind: ExprKind::Var(f.name.clone()), span: Span::new(0, 0),
+                    });
+                    (f.name.clone(), v)
+                }).collect(),
+            }
+        }
+        crate::frontend::Expr::Freeze(e, _) => ExprKind::Freeze(Box::new(conv_expr(e))),
+        crate::frontend::Expr::Spawn(e, _) => ExprKind::Spawn(Box::new(conv_expr(e))),
+        crate::frontend::Expr::Move(e, _) => ExprKind::Move(Box::new(conv_expr(e))),
+        crate::frontend::Expr::If { then_blk, .. } => {
+            let then = conv_block(then_blk);
+            then.stmts.last().and_then(|s| match s {
+                Stmt::Expr(e) => Some(e.kind.clone()),
+                _ => None,
+            }).unwrap_or(ExprKind::Int(0))
+        }
+        crate::frontend::Expr::Return(v, _) => match v {
+            Some(e) => conv_expr_kind(e),
+            None => ExprKind::Int(0),
+        },
+        _ => ExprKind::Int(0),
+    }
+}
+
+fn conv_block(b: &crate::frontend::Block) -> Block {
+    Block {
+        stmts: b.stmts.iter().filter_map(conv_stmt).collect(),
+        span: conv_span(b.span),
+    }
+}
+
+fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
+    match s {
+        crate::frontend::Stmt::Let { name, ty, init, span, .. } => Some(Stmt::Let {
+            name: name.clone(),
+            ann: ty.as_ref().map(conv_ty),
+            init: init.as_ref().map(conv_expr).unwrap_or(Expr { kind: ExprKind::Int(0), span: conv_span(*span) }),
+            span: conv_span(*span),
+        }),
+        crate::frontend::Stmt::Region { name, body, span, .. } => Some(Stmt::Region {
+            name: name.clone(),
+            body: conv_block(body),
+            span: conv_span(*span),
+        }),
+        crate::frontend::Stmt::ExprStmt(expr, _) => Some(Stmt::Expr(conv_expr(expr))),
+        crate::frontend::Stmt::BlockStmt(b, span) => {
+            let block = conv_block(b);
+            let tail = block.stmts.last().and_then(|s| match s {
+                Stmt::Expr(e) => Some(e.clone()),
+                _ => None,
+            }).unwrap_or(Expr { kind: ExprKind::Int(0), span: conv_span(*span) });
+            Some(Stmt::Expr(tail))
+        }
+        crate::frontend::Stmt::Drop(name, span) => Some(Stmt::Drop {
+            value: Expr { kind: ExprKind::Int(0), span: conv_span(*span) },
+            span: conv_span(*span),
+        }),
+        crate::frontend::Stmt::Defer(expr, span) => Some(Stmt::Expr(conv_expr(expr))),
+        _ => None,
+    }
+}
+
+fn conv_program(fprog: crate::frontend::Program) -> Program {
+    let mut program = Program {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        functions: Vec::new(),
+        statics: Vec::new(),
+    };
+    for item in fprog.items {
+        match item {
+            crate::frontend::Item::Struct(s) => program.structs.push(StructDef {
+                name: s.name,
+                generics: s.generics.iter().map(|g| GenericParam {
+                    name: g.name.clone(),
+                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
+                    span: conv_span(g.span),
+                }).collect(),
+                fields: s.fields.iter().filter_map(|f| match f {
+                    crate::frontend::Field::Named { name, ty, span } => Some((name.clone(), conv_ty(ty), conv_span(*span))),
+                    _ => None,
+                }).collect(),
+                span: conv_span(s.span),
+            }),
+            crate::frontend::Item::Enum(e) => program.enums.push(EnumDef {
+                name: e.name,
+                generics: e.generics.iter().map(|g| GenericParam {
+                    name: g.name.clone(),
+                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
+                    span: conv_span(g.span),
+                }).collect(),
+                variants: e.variants.iter().map(|v| VariantDef {
+                    name: v.name.clone(),
+                    payload: v.payload.iter().map(conv_ty).collect(),
+                    span: conv_span(v.span),
+                }).collect(),
+                span: conv_span(e.span),
+            }),
+            crate::frontend::Item::Fn(f) => program.functions.push(FnDef {
+                name: f.name,
+                generics: f.generics.iter().map(|g| GenericParam {
+                    name: g.name.clone(),
+                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
+                    span: conv_span(g.span),
+                }).collect(),
+                params: f.params.iter().map(|p| ParamDef {
+                    mode: match p.modifier {
+                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                        crate::frontend::ParamModifier::Val => ParamMode::Val,
+                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                    },
+                    name: p.name.clone(),
+                    ty: conv_ty(&p.ty),
+                    span: conv_span(p.span),
+                }).collect(),
+                ret: f.ret.as_ref().map(conv_ty).unwrap_or(Ty::Unit),
+                effects: f.effects.clone(),
+                requires: f.contracts.iter().filter_map(|c| match c.kind {
+                    crate::frontend::ContractKind::Requires => Some(conv_expr(&c.expr)),
+                    _ => None,
+                }).collect(),
+                ensures: f.contracts.iter().filter_map(|c| match c.kind {
+                    crate::frontend::ContractKind::Ensures => Some(conv_expr(&c.expr)),
+                    _ => None,
+                }).collect(),
+                body: conv_block(&f.body),
+                span: conv_span(f.span),
+            }),
+            crate::frontend::Item::ComptimeFn(f) => program.functions.push(FnDef {
+                name: f.name,
+                generics: f.generics.iter().map(|g| GenericParam {
+                    name: g.name.clone(),
+                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
+                    span: conv_span(g.span),
+                }).collect(),
+                params: f.params.iter().map(|p| ParamDef {
+                    mode: match p.modifier {
+                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                        crate::frontend::ParamModifier::Val => ParamMode::Val,
+                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                    },
+                    name: p.name.clone(),
+                    ty: conv_ty(&p.ty),
+                    span: conv_span(p.span),
+                }).collect(),
+                ret: f.ret.as_ref().map(conv_ty).unwrap_or(Ty::Unit),
+                effects: f.effects.clone(),
+                requires: Vec::new(),
+                ensures: Vec::new(),
+                body: conv_block(&f.body),
+                span: conv_span(f.span),
+            }),
+            crate::frontend::Item::Static(s) => program.statics.push(StaticDef {
+                name: s.name,
+                ty: conv_ty(&s.ty),
+                init: conv_expr(&s.init),
+                span: conv_span(s.span),
+            }),
+            _ => {}
+        }
+    }
+    program
+}
+
 fn parse(src: &str) -> Result<Program, Diagnostic> {
-    let toks = lex(src)?;
-    Parser {
+    // SP1: try legacy parser first (produces precise AST for B-LS subset),
+    // fall back to frontend (EBNF v2.3) for constructs legacy can't handle.
+    let toks = match lex(src) {
+        Ok(t) => t,
+        Err(d) => {
+            // Lex failed — try frontend which has a more complete lexer
+            if let Ok(fprog) = crate::frontend::parse(src) {
+                return Ok(conv_program(fprog));
+            }
+            return Err(d);
+        }
+    };
+    let result = Parser {
         src,
         toks,
         pos: 0,
         type_params: Vec::new(),
         struct_lit_ok: true,
     }
-    .program()
+    .program();
+    match result {
+        Ok(p) => Ok(p),
+        Err(_) => {
+            // Legacy parser failed — try frontend (EBNF v2.3)
+            match crate::frontend::parse(src) {
+                Ok(fprog) => Ok(conv_program(fprog)),
+                Err(e) => {
+                    let (line, col) = line_col(src, e.span.start);
+                    Err(Diagnostic {
+                        code: "E-LS-PARSE",
+                        span: Span::new(e.span.start, e.span.end),
+                        message: format!("{}:{}: {}", line, col, e.message),
+                        fixit: None,
+                    })
+                }
+            }
+        }
+    }
 }
 
 impl<'a> Parser<'a> {

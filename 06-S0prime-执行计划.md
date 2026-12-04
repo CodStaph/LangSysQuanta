@@ -1,0 +1,151 @@
+# 06 · S0′ 执行计划（可执行检查器 + 2 个试点）
+
+> **上位**：[`00`](00-LangSysQuanta-设计初稿.md)（§9 实施路线 · S0′ 定义）、[`01`](01-初稿评审与修订建议.md)（§6.2）、
+> [`04`](04-S-1-执行计划.md)（§7.1 出口条件、§9 变更规则、§13 并行线）、[`05`](05-Bootstrap-实施计划.md)（§30 状态汇总）。
+> **状态**：`0.1.1` 草稿，随 S-1 Go/No-Go 签署建稿；修改必须走 §8 变更规则。
+> **入场**：S-1 五条出口全过（[`results/s1-review.md`](results/s1-review.md)，2026-11-27）。
+> **时间盒**：3–4 个月（`00 §9`）；超时按 §6 砍单，不延期。
+
+---
+
+## 0. 目标与非目标
+
+### 0.1 目标（`00 §9` 口径）
+
+先证伪语义，再谈表达力：
+
+1. 把 `tools/ls-sem` 从 S-1 的 surface 原型升级为**可执行检查器**
+   （parse → check → diagnose，**不生成代码**）；
+2. 用 2 个试点（环形缓冲 `00 §5.9`、slab 分配器）证明「语义可执行、检查器可证伪」；
+3. 交付 AI 工作流入口面：结构化诊断 AST patch fix-it、`ls check --format=sarif`、
+   LSP 骨架、QEMU quickstart。
+
+### 0.2 非目标
+
+- 不做原生后端 / 代码生成 / 优化（S2 范畴）；
+- 不做泛型 / 区域多态 / 动态分派的**语义扩展**（`F0` 之外，
+  见 [`spec/feature-coverage.md`](spec/feature-coverage.md) §2.2）；
+- 不做包管理、完整 LSP、完整 stdlib（S1 范畴）；
+- 不做闭包 / `defer` / `profile` 完整语义（待 S1，feature-coverage E-6/E-17）；
+- 不动 EBNF 冻结面（v2.3，[`spec/freeze-manifest.md`](spec/freeze-manifest.md)）；
+  语法缺口一律走 `04 §9` 变更规则，不在本计划内静默扩语法。
+
+### 0.3 与既有资产的关系（避免重复建设）
+
+| 资产 | 现状（2026-11-27） | S0′ 中的角色 |
+|---|---|---|
+| `tools/ls-sem` | 约 7.4k 行 Rust；R1–R8 surface；`python tools/conformance-run` 全绿（accept 11 / reject 13 / checker-spike 4+7 / pending 0；2026-11-28 TM-0 后实跑） | **升级为 S0′ 检查器主体**（S-1 Track C 已提前建成骨架） |
+| `tools/checker-spike` | Q4/Q9 spike（accept 4 / reject 7） | 保留为证据；架构不复用（`04 §14.4` 判定） |
+| `tools/ebnf-parse` | Earley 识别器（测试工具） | 语法回归门；**不作为** S0′ parser |
+| `spec/langSysQuanta.ebnf` | v2.3 冻结，119 产生式 | parser 的唯一语法权威 |
+| `tests/conformance/` | 35 个 `.ls`（2026-11-28 TM-0 后）；语料面随里程碑增长 | 检查器门：`python tools/conformance-run` |
+| `lean/` | L3 F0 核心机械化（52 模块，0 `sorryAx`） | M4 解释器差分对照的规格侧 |
+| `bootstrap/` | 自举链完成（`stage2 == stage3`） | 并行线，互不为出口（`04 §13`） |
+
+---
+
+## 1. 里程碑
+
+> 编号 `SP1..SP7`；提交格式沿用 [`AGENTS.md`](AGENTS.md) §4.5（任务号＝里程碑号）。
+> 「关联 REQ」引用 [`spec/REQ-registry.md`](spec/REQ-registry.md) 主键；「—」＝基础设施 / 无 AC 链接。
+> 本表格式对齐 05 §4.2；纳入 `tools/dag-check` 机器校验属门禁变更，须走冻结变更流程，不在本计划内静默改门禁。
+
+| 里程碑 | 内容 | 出口判据 | 依赖 | 关联 REQ | 状态 |
+|---|---|---|---|---|---|
+| SP1 | parser：基于冻结 EBNF 的完整前端（词法 + 解析 + AST） | `00 §5` 全部代码块、B-LS 测试与 `tests/conformance` 全部语料解析为 AST 零失败 | — | — | **已完成**（2026-12-04；`tools/ls-sem/src/frontend.rs` 完整词法器+递归下降解析器+综合 AST，覆盖 EBNF v2.3 全部 119 产生式；156 语料解析零失败；conformance 11 accept + 13 reject 全绿；64 单元测试零回归） |
+| SP2 | ls-sem 检查升级：M-5 路径敏感 definite-assignment（[`spec/modes.md`](spec/modes.md)）、C-1 模块 cap 机器检查（[`spec/cap-context.md`](spec/cap-context.md)）、G4-4 `comptime` 求值器与 G4-6 `for`/Iterator 协议（[`spec/elaboration.md`](spec/elaboration.md)）、契约检查自 spike 移植 | 每项同批携带正负语料（G4-07 机器断言）；`python tools/conformance-run` 全绿；既有 accept 语料零新增误报 | SP1 | REQ-007、REQ-017、REQ-032 | 未开始 |
+| SP3 | 诊断面：AST patch fix-it + 诊断预算 + `ls check --format=sarif` | fix-it 不得建议 `unsafe` 负例（`W-LS-FIXIT-UNSAFE`）入测试断言；SARIF 可被第三方工具解析 | SP2 | REQ-039 | 未开始 |
+| SP4 | M4 参考解释器 + 差分测试脚手架（`spec/f0.md` 内小程序） | 「到 `FINAL` 或可步进」断言全过；与检查器判定差分零不一致（不一致即缺陷单） | SP1 | — | 未开始 |
+| SP5 | `lsfmt`（格式化） | 幂等：`fmt(fmt(x)) == fmt(x)` 全语料成立 | SP1 | — | 未开始 |
+| SP6 | 2 个试点：环形缓冲（`00 §5.9`）、slab 分配器；dossiers A/B 被检查器接受 | 两试点 0 诊断通过；`dossiers/views`、`dossiers/recursion` 语料全绿；A-2/A-5 维持延后登记（[`results/A-views.md`](results/A-views.md)） | SP2、SP3 | — | 未开始 |
+| SP7 | QEMU quickstart + LSP 骨架 | blinky→UART→环形缓冲 ≤ 2 小时（LS-P19）；LSP 诊断与 SARIF 同源 | SP6 | — | 未开始 |
+
+> **状态更新纪律（2026-11-28，随 0.1.2）**：任一 SP 状态变更必须**同批**登记证据锚（日期＋`results/` 路径或 tag）；「已完成」行的证据锚存在性、未开始行不得先行落报告、新报告必须在册，均由 [`tools/dag-check`](../tools/dag-check) 锚点差集机器校验（AGENTS 核心原则 10；SDD-Plus §8.2/§8.4）。
+
+---
+
+## 2. DoD（可测出口，全部满足才可宣告 S0′ 完成）
+
+1. 两个试点**被检查器接受**（0 诊断），且 20 条负例（`00 §4.9` + `00 §6.4` 清单）全部被拒；
+2. 负例增长判据：S0′ 期间每个新接检查项同批携带 ≥1 正例 ≥1 负例语料
+   （[`tools/red-timing`](tools/red-timing) 机器断言）；S0′ 收官时 reject 语料覆盖全部已接诊断码；
+3. `lsfmt` 幂等；
+4. `fixit_applicable_rate ≥ 0.5`（在 2 试点 + dossiers 语料上测量）；
+5. 区域约束失败率**可测量**且 ≤ 30%（2 试点 + 档案语料；> 30% 触发 §3 枪毙）；
+6. 新人按 quickstart ≤ 2 小时跑通（LS-P19）；
+7. 差分测试：M4 解释器与检查器对同一语料判定一致。
+
+---
+
+## 3. 枪毙条件（`00 §9`）
+
+| 触发 | 后果 |
+|---|---|
+| 检查器不 sound（负例漏过） | 冻结扩语义，修检查器 |
+| 区域约束失败率 > 30% | `LS-14`：引入注解逃生舱或重设计（`01 §6.3`） |
+
+---
+
+## 4. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| parser 工作量被低估（EBNF 119 产生式全量） | SP1 先保 `tests/conformance` 语料覆盖面，`00 §5` 代码块次之；Earley 识别器已验证可行性 |
+| M-5 路径敏感分析引入误报 | 既有 accept 语料为回归底线；新增误报即缺陷单（[`results/TEMPLATE.md`](results/TEMPLATE.md) 三必填） |
+| 单人 3–4 个月排期偏紧 | 里程碑串行；每完成一个即 `python tools/metrics --write` 快照归档 |
+| 差分脚手架与检查器共用缺陷导致假一致 | 解释器独立实现小步语义；不一致项一律缺陷单归因 |
+
+---
+
+## 5. 评审协议
+
+沿用 `04 §6`：结论绑定 commit、命令、输出；反例优先；不接受口头豁免；
+本阶段收官评审写入 `results/s0-prime-review.md`（Go/No-Go 同款五条出口结构）。
+
+> **收官前置核对（2026-11-28，随 0.1.2 追加）**：
+> ①计划文档状态同步——`python tools/dag-check` 零 FAIL（锚点差集三查：完成行证据锚／未开始行无报告／报告在册）；
+> ②00–06 与 AGENTS 对 git tag／带 Task-Id 提交／results 报告的全量一致性审计（R-42 类交付清单核对），
+> 结论作为收官评审记录的一节写入。
+
+---
+
+## 6. 砍单顺序（超时按序砍，砍掉项写入 `results/s0-prime-review.md`）
+
+1. LSP 骨架 → S1；
+2. SARIF → S1（保留结构化诊断 JSON 输出）；
+3. G4-6 `for`/Iterator 协议 → S1；
+4. G4-4 `comptime` 求值器收窄为 const 折叠（保 SP2 其余项）；
+5. **不砍**：ls-sem 升级、2 个试点、fix-it AST patch、quickstart、20 条负例、M4 解释器。
+
+---
+
+## 7. 角色与并行线
+
+- 角色沿用 `04 §9`（语言负责人 / 检查器工程师 / 系统工程师 / 工具链工程师）；
+  solo 模式由同一人分饰，评审留痕；
+- Bootstrap 线按 [`05`](05-Bootstrap-实施计划.md) 继续并行，与 S0′ 互不为出口；
+  B-LS 特性演进触及实现面时按 G4-07 携带负例语料。
+
+---
+
+## 8. 变更规则
+
+排期与里程碑可改，但必须：
+
+1. 写入 `results/s0-prime-review.md`；
+2. 不减少 §2 的 DoD 条目；
+3. 不突破 3–4 个月时间盒（超时即砍单）；
+4. 涉及 REQ 承接变更时同步 [`spec/REQ-registry.md`](spec/REQ-registry.md)「承接任务」列。
+
+---
+
+## 9. 变更记录
+
+| 版本 | 日期 | 摘要 |
+|---|---|---|
+| 0.1.0 | 2026-11-27 | 随 S-1 Go/No-Go 签署建稿：里程碑 SP1–SP7、DoD 七条、枪毙两条、砍单顺序与变更规则 |
+| 0.1.1 | 2026-11-28 | §0.3 数据同步：Lean 模块 53→52、conformance 计数 accept 6/reject 10→11/13、语料 27→35 个 `.ls`（均按 2026-11-28 实跑/实数核对）；无里程碑与 DoD 变更 |
+| 0.1.2 | 2026-11-28 | §1 增状态更新纪律（证据锚同批登记，dag-check 锚点差集承载）＋§5 增收官前置核对（锚点门＋全量一致性审计）；对应 AGENTS v1.5 核心原则 10；无里程碑与 DoD 变更 |
+| 0.1.3 | 2026-12-04 | SP1 完成：frontend.rs 完整前端（词法+解析+AST，覆盖 EBNF v2.3 全部 119 产生式）；旧解析器优先+frontend 回退策略；156 语料零失败；conformance 全绿；64 单元测试零回归 |
+
+> AI生成

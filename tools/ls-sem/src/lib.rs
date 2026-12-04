@@ -6,6 +6,7 @@
 pub mod abi;
 pub mod arena;
 pub mod cap_context;
+pub mod frontend;
 pub mod runtime;
 pub mod state;
 pub mod surface;
@@ -14,6 +15,7 @@ pub mod target;
 pub use abi::{check_signature, layout, map_scalar, CType, LSysType};
 pub use arena::{AllocError, Allocation, Arena, ArenaReport};
 pub use cap_context::{CapDiagnostic, Capability, Knobs, Module, ModuleTree};
+pub use frontend::{parse as fe_parse, parse_source as fe_parse_source, Program as FProgram, Item as FItem};
 pub use runtime::{RuntimeArena, RuntimeBuffer, RuntimeError, RuntimeSlice};
 pub use state::{
     demo_bad, selftest, AliasOccurrence, Bid, Binding, Borrow, Buffer, BufferFull, DemoResult,
