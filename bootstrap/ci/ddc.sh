@@ -212,22 +212,28 @@ self_diff() {
     }
   done < /tmp/ddc-selfdiff/divergent.txt
   # every listed gap must still diverge (stale entries must be removed).
-  # Two shell pitfalls fixed here:
+  # Three shell pitfalls fixed here:
   #   1. an empty allowlist makes `grep -v` exit 1 (every line filtered);
   #      under `set -o pipefail` that killed ddc.sh silently right after
-  #      "0 divergent" — the grep now runs under `|| true` in a process
-  #      substitution so an empty list is a valid state.
-  #   2. `exit 1` inside a piped `while` only exits the subshell, so the
+  #      "0 divergent" — the grep now runs under `|| true` so an empty
+  #      list is a valid state.
+  #   2. the filtered list goes through a temp file, NOT a process
+  #      substitution: the QEMU guest initramfs has no /dev/fd link, and
+  #      `done < <(...)` died with "/dev/fd/63: No such file or directory".
+  #   3. `exit 1` inside a piped `while` only exits the subshell, so the
   #      stale failure could never fail the gate; the loop now sets a flag
   #      checked after the loop.
-  local stale=0
+  local stale=0 gaps_filtered
+  gaps_filtered="$(mktemp)"
+  grep -v -e '^\s*#' -e '^\s*$' -e '^AI生成\s*$' "$GAPS" 2>/dev/null > "$gaps_filtered" || true
   while IFS= read -r t; do
     [ -n "$t" ] || continue
     grep -qx "$t" /tmp/ddc-selfdiff/divergent.txt || {
       echo "self-diff: FAIL - stale known-gap (no longer diverges): $t" >&2
       stale=1
     }
-  done < <(grep -v -e '^\s*#' -e '^\s*$' -e '^AI生成\s*$' "$GAPS" 2>/dev/null || true)
+  done < "$gaps_filtered"
+  rm -f "$gaps_filtered"
   [ "$stale" -eq 0 ] || exit 1
   echo "PASS self-diff: divergences match known-gaps exactly ($ndiv)"
 }
