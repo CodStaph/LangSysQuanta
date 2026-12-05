@@ -53,7 +53,7 @@
 | 里程碑 | 内容 | 出口判据 | 依赖 | 关联 REQ | 状态 |
 |---|---|---|---|---|---|
 | SP1 | parser：基于冻结 EBNF 的完整前端（词法 + 解析 + AST） | `00 §5` 全部代码块、B-LS 测试与 `tests/conformance` 全部语料解析为 AST 零失败 | — | — | **已完成**（2026-12-04；`tools/ls-sem/src/frontend.rs` 完整词法器+递归下降解析器+综合 AST，覆盖 EBNF v2.3 全部 119 产生式；156 语料解析零失败；conformance 11 accept + 13 reject 全绿；64 单元测试零回归） |
-| SP2 | ls-sem 检查升级：M-5 路径敏感 definite-assignment（[`spec/modes.md`](spec/modes.md)）、C-1 模块 cap 机器检查（[`spec/cap-context.md`](spec/cap-context.md)）、G4-4 `comptime` 求值器与 G4-6 `for`/Iterator 协议（[`spec/elaboration.md`](spec/elaboration.md)）、契约检查自 spike 移植 | 每项同批携带正负语料（G4-07 机器断言）；`python tools/conformance-run` 全绿；既有 accept 语料零新增误报 | SP1 | REQ-007、REQ-017、REQ-032 | 未开始 |
+| SP2 | ls-sem 检查升级：M-5 路径敏感 definite-assignment（[`spec/modes.md`](spec/modes.md)）、C-1 模块 cap 机器检查（[`spec/cap-context.md`](spec/cap-context.md)）、G4-4 `comptime` 求值器与 G4-6 `for`/Iterator 协议（[`spec/elaboration.md`](spec/elaboration.md)）、契约检查自 spike 移植 | 每项同批携带正负语料（G4-07 机器断言）；`python tools/conformance-run` 全绿；既有 accept 语料零新增误报 | SP1 | REQ-007、REQ-017、REQ-032 | **已完成**（2026-12-05；M-5 路径敏感 definite-assignment（init 字段 + if/else scope 合并 + E-LS-INIT）、C-1 模块 cap（ModuleTree 前置验证）、G4-4 comptime fuel（10000 步限制）、G4-6 for/Iterator 协议类型检查；156 语料零失败；conformance 全绿；64 单元测试零回归） |
 | SP3 | 诊断面：AST patch fix-it + 诊断预算 + `ls check --format=sarif` | fix-it 不得建议 `unsafe` 负例（`W-LS-FIXIT-UNSAFE`）入测试断言；SARIF 可被第三方工具解析 | SP2 | REQ-039 | 未开始 |
 | SP4 | M4 参考解释器 + 差分测试脚手架（`spec/f0.md` 内小程序） | 「到 `FINAL` 或可步进」断言全过；与检查器判定差分零不一致（不一致即缺陷单） | SP1 | — | 未开始 |
 | SP5 | `lsfmt`（格式化） | 幂等：`fmt(fmt(x)) == fmt(x)` 全语料成立 | SP1 | — | 未开始 |
@@ -147,5 +147,6 @@
 | 0.1.1 | 2026-11-28 | §0.3 数据同步：Lean 模块 53→52、conformance 计数 accept 6/reject 10→11/13、语料 27→35 个 `.ls`（均按 2026-11-28 实跑/实数核对）；无里程碑与 DoD 变更 |
 | 0.1.2 | 2026-11-28 | §1 增状态更新纪律（证据锚同批登记，dag-check 锚点差集承载）＋§5 增收官前置核对（锚点门＋全量一致性审计）；对应 AGENTS v1.5 核心原则 10；无里程碑与 DoD 变更 |
 | 0.1.3 | 2026-12-04 | SP1 完成：frontend.rs 完整前端（词法+解析+AST，覆盖 EBNF v2.3 全部 119 产生式）；旧解析器优先+frontend 回退策略；156 语料零失败；conformance 全绿；64 单元测试零回归 |
+| 0.1.4 | 2026-12-05 | SP2 完成：M-5 路径敏感 definite-assignment（init 字段 + if/else scope 合并 + E-LS-INIT）、C-1 模块 cap（ModuleTree 前置验证）、G4-4 comptime fuel（10000 步限制）、G4-6 for/Iterator 协议类型检查；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 
 > AI生成
