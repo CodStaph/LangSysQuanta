@@ -1,0 +1,15 @@
+[package]
+name = "ls-lsp"
+version = "0.1.0"
+edition = "2021"
+description = "L-Sys Language Server (LSP skeleton — diagnostics shared with SARIF)"
+license = "MIT"
+
+[dependencies]
+ls-sem = { path = "../ls-sem" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "ls-lsp"
+path = "src/main.rs"

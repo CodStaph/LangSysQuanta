@@ -1156,6 +1156,7 @@ impl Formatter {
                 match s.as_str() {
                     "||" | "&&" | "|" | "^" | "&" | "==" | "!=" | "<" | "<=" | ">" | ">="
                     | "<<" | ">>" | "+" | "-" | "*" | "/" | "%" => Some(s.clone()),
+                    "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" => Some(s.clone()),
                     _ => None,
                 }
             } else {
@@ -1163,9 +1164,14 @@ impl Formatter {
             };
             if let Some(op) = op {
                 self.bump();
-                self.output.push(' ');
-                self.output.push_str(&op);
-                self.output.push(' ');
+                if op == "=" {
+                    // Assignment: no space before =
+                    self.output.push_str(" = ");
+                } else {
+                    self.output.push(' ');
+                    self.output.push_str(&op);
+                    self.output.push(' ');
+                }
                 self.format_unary();
             } else {
                 break;

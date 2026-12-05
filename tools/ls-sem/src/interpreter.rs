@@ -621,6 +621,7 @@ impl Interpreter {
 
 fn convert_lit(lit: &frontend::Literal) -> Value {
     match lit {
+        frontend::Literal::Unit => Value::Unit,
         frontend::Literal::Int(n) => Value::Int(*n),
         frontend::Literal::Float(n) => Value::Int(*n as i64),
         frontend::Literal::Str(s) => Value::Str(s.clone()),
