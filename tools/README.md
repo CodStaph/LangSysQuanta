@@ -10,7 +10,7 @@
 | `freeze-hash` | L1 冻结清单指纹（`spec/freeze-manifest.md` 的 golden diff） | 可用 |
 | `check-docs.sh` | 本地文档门：`doc-lint` + `diag-extract` + `freeze-hash` | 可用 |
 | `conformance-run` | `tests/conformance/{accept,reject}` 的 ls-sem 检查器门 | 可用 |
-| `fmt-idem` | 06 DoD 第 3 条语料幂等门：156 语料（bls 顶层 118 + 00-s5 14 + accept 11 + spike 4 + dossiers 9）全过 `lsfmt --idem`（幂等 + token 保留双断言）；语料计数漂移即 FAIL | 可用（SP5 收口，2026-12-06） |
+| `fmt-idem` | 06 DoD 第 3 条语料幂等门：157 语料（bls 顶层 118 + 00-s5 14 + accept 12 + spike 4 + dossiers 9）全过 `lsfmt --idem`（幂等 + token 保留双断言）；语料计数漂移即 FAIL | 可用（SP5 收口，2026-12-06；G4-6 语料 +1 后计数 156→157） |
 | `req-registry` | REQ 登记表（需求 ↔ AC ↔ 语料 ↔ 任务）四源同步＋文件引用存在性校验（G1-03） | 可用 |
 | `dag-check` | 计划表（04/05/06）依赖 DAG（无环＋无悬空，G3-04）＋锚点差集三查（完成行证据锚／未开始行无报告／报告在册，SDD-Plus §8.2/§8.4，AGENTS 原则 10） | 可用（本地全量；CI 无稿降级） |
 | `metrics` | 里程碑指标快照采集（SDD-Plus §10） | 可用 |
@@ -97,8 +97,9 @@ python tools/fmt-idem
 ```
 
 语料面 = `bootstrap/bls/tests/*.ls`（顶层 118）+ `tests/syntax/00-s5/*.ls`（14）+
-`tests/conformance/accept/*.ls`（11）+ `tests/conformance/checker-spike/accept/*.ls`（4）+
-`dossiers/**/*.ls`（9），共 156；计数漂移即 FAIL（更新须与语料变更同批提交）。
+`tests/conformance/accept/*.ls`（12）+ `tests/conformance/checker-spike/accept/*.ls`（4）+
+`dossiers/**/*.ls`（9），共 157；计数漂移即 FAIL（更新须与语料变更同批提交）。
+（SP5 收口时为 156；2026-12-06 G4-6 E-LS-FOR 正例入 accept 后 156→157。）
 
 ## bench-gs5
 

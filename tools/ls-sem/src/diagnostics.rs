@@ -246,9 +246,11 @@ pub fn selftest() -> Result<(), String> {
         return Err("truncated should be true when total > max".into());
     }
 
-    // SARIF output
+    // SARIF output — fixture uses a REGISTERED code (E-LS-INIT); an invented
+    // code string here would be picked up by tools/corpus-coverage's source
+    // scan as a fake "implementation surface" code.
     let diags = vec![Diagnostic {
-        code: "E-LS-TEST",
+        code: "E-LS-INIT",
         span: Span::new(0, 0),
         message: "test diagnostic".to_string(),
         fixit: Some("copy the value".to_string()),
@@ -257,7 +259,7 @@ pub fn selftest() -> Result<(), String> {
     if !sarif.contains("\"version\":\"2.1.0\"") {
         return Err("SARIF missing version".into());
     }
-    if !sarif.contains("E-LS-TEST") {
+    if !sarif.contains("E-LS-INIT") {
         return Err("SARIF missing ruleId".into());
     }
     if !sarif.contains("ls-sem") {

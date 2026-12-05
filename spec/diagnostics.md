@@ -34,6 +34,7 @@
 | `E-LS-PROV` | provenance 契约不满足 | Enforced(unsafe) | 补契约/`Witness` |
 | `E-LS-IRQ` | 中断域/锁 rank 违反 | Enforced | 调整 rank/移出 ISR |
 | `E-LS-MATCH` | `match` 不穷尽 / 模式类型不符 | Enforced | 补分支/改模式 |
+| `E-LS-FOR` | `for` 的 iterable 非 `Range`/`Slice`/`Iterator`（G4-6 迭代协议） | Enforced | 换迭代协议对象/改索引遍历 |
 | `E-LS-ARITY` | 调用实参个数/类型位置不匹配 | Enforced（片段） | 修正实参/签名 |
 | `E-LS-DUP` | 重复定义：函数/字段/变体同名 | Enforced（片段） | 改名/合并 |
 | `E-LS-BUFFER-CAP` | `Buffer[T]` 超出静态容量 | Enforced（片段） | 扩容 / `push` 前检查 `len < cap` |
@@ -74,4 +75,6 @@
 - 本地检查：`python tools/diag-extract --check`（golden diff）；
   重新生成：`python tools/diag-extract --write`。
 - 发布/CI 检出没有 `00`，`--check` 输出 INFO 并退出 0：无法比较，不是失败。
-- 抽取范围：`00 §6.4` 的整张表（41 个码位）；B-LS 专属码另计。
+- 抽取范围：`00 §6.4` 的整张表（42 个码位）；B-LS 专属码另计。
+
+> AI生成

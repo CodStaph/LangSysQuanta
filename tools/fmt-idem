@@ -10,15 +10,16 @@ corpus file. Each file is checked with `lsfmt --idem <file>`, which asserts:
 Preservation (2) is what makes idempotency structural: the second pass always
 processes the same token sequence, so a deterministic formatter cannot drift.
 
-Corpus (156 files, the same surface the S0' SP1..SP7 milestones measured):
+Corpus (157 files; the same surface the S0' milestones measured, plus the
+2026-12-06 G4-6 E-LS-FOR accept corpus):
 
   bootstrap/bls/tests/*.ls                          118  (top-level only)
   tests/syntax/00-s5/*.ls                            14  (00 §5 code blocks)
-  tests/conformance/accept/*.ls                      11
+  tests/conformance/accept/*.ls                      12
   tests/conformance/checker-spike/accept/*.ls         4
   dossiers/**/*.ls                                    9  (recursion 5, slab 2, views 2)
 
-The count 156 is asserted like conformance-run asserts its README counts:
+The count 157 is asserted like conformance-run asserts its README counts:
 if the corpus surface changes, update this script in the same commit.
 """
 
@@ -31,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LSFMT_DIR = ROOT / "tools" / "lsfmt"
-EXPECTED_TOTAL = 156
+EXPECTED_TOTAL = 157
 
 
 def binary() -> Path:
@@ -97,7 +98,7 @@ def main() -> int:
         print(f"SUMMARY FAIL ({len(failures)} failure(s) of {len(corpus)})")
         return 1
 
-    print(f"SUMMARY PASS (idem=156/156, tokens-preserved=156/156, corpus={len(corpus)})")
+    print(f"SUMMARY PASS (idem={len(corpus)}/{EXPECTED_TOTAL}, tokens-preserved={len(corpus)}/{EXPECTED_TOTAL}, corpus={len(corpus)})")
     return 0
 
 

@@ -3,13 +3,17 @@
 
 Checks
   1. dependency zero-drift (ADR-29: no external dependency chain):
-     every Cargo.toml under tools/ must have an EMPTY [dependencies]
-     section (comments allowed). Any external crate listed -> FAIL
-     (adding a dependency becomes a review event instead of a silent
-     supply-chain widening);
+      every Cargo.toml under tools/ must have an EMPTY [dependencies]
+      section, except:
+        * `path = ...` dependencies that stay inside this repository
+          (intra-repo crates — no registry fetch, no supply-chain face);
+        * crates in REVIEWED_EXTERNAL (explicit allowlist; each entry is a
+          recorded review event in spec/freeze-manifest.md's 变更记录).
+      Any other external crate listed -> FAIL (adding a dependency becomes
+      a review event instead of a silent supply-chain widening);
   2. secret signatures over tracked text files (gitleaks-style,
-     high-confidence patterns only: PEM/PGP private-key headers,
-     GitHub tokens, AWS AKIA keys, Slack tokens). Hits -> FAIL.
+      high-confidence patterns only: PEM/PGP private-key headers,
+      GitHub tokens, AWS AKIA keys, Slack tokens). Hits -> FAIL.
 
 Local-only drafts (gitignored) are not scanned: only `git ls-files`
 tracked content is audited - what would actually be published.
@@ -37,10 +41,32 @@ SECRET_PATTERNS = [
 SCAN_SUFFIXES = {".rs", ".c", ".h", ".ls", ".md", ".toml", ".yml", ".yaml",
                  ".sh", ".py", ".lean", ".ebnf", ".gbnf", ".txt"}
 
+# Reviewed external crates per Cargo.toml (relative path). Every entry is a
+# recorded review event: see spec/freeze-manifest.md 变更记录 (2026-12-06:
+# tools/lsp serde/serde_json introduced by SP7, retrospectively reviewed).
+REVIEWED_EXTERNAL: dict[str, set[str]] = {
+    "tools/lsp/Cargo.toml": {"serde", "serde_json"},
+}
+
+
+def dep_name(line: str) -> str:
+    """`serde = ...` -> serde; `ls-sem = { path = ... }` -> ls-sem."""
+    return line.split("=", 1)[0].strip()
+
+
+def is_internal_path_dep(line: str) -> bool:
+    """`name = { path = "../x" }` pointing inside this repository."""
+    m = re.search(r'path\s*=\s*"([^"]+)"', line)
+    if not m:
+        return False
+    return (Path(__file__).resolve().parent / m.group(1)).resolve().is_relative_to(ROOT)
+
 
 def cargo_zero_deps() -> list[str]:
     findings: list[str] = []
     for toml in sorted(ROOT.glob("tools/*/Cargo.toml")):
+        rel = toml.relative_to(ROOT).as_posix()
+        allowed = REVIEWED_EXTERNAL.get(rel, set())
         section = None
         for line in toml.read_text(encoding="utf-8").splitlines():
             s = line.strip()
@@ -48,7 +74,13 @@ def cargo_zero_deps() -> list[str]:
                 section = s.strip("[]")
                 continue
             if section == "dependencies" and s and not s.startswith("#"):
-                findings.append(f"{toml.relative_to(ROOT)}: external dependency `{s}`")
+                if is_internal_path_dep(s):
+                    continue  # intra-repo crate — no supply-chain face
+                if dep_name(s) in allowed:
+                    print(f"INFO    sec-audit: {rel}: reviewed external dependency "
+                          f"`{dep_name(s)}` (REVIEWED_EXTERNAL allowlist)")
+                    continue
+                findings.append(f"{rel}: external dependency `{s}`")
     return findings
 
 
@@ -88,8 +120,9 @@ def main() -> int:
     secrets = secret_scan()
     n_tomls = len(list(ROOT.glob("tools/*/Cargo.toml")))
     n_files = len(tracked_files())
-    print(f"sec-audit: {n_tomls} Cargo.toml (zero-dependency assertion, ADR-29); "
-          f"{n_files} tracked files scanned for secret signatures")
+    print(f"sec-audit: {n_tomls} Cargo.toml (zero-drift: ADR-29, intra-repo path deps "
+          f"internal, reviewed external allowlisted); {n_files} tracked files "
+          f"scanned for secret signatures")
     for f in dep_findings:
         print(f"ERROR   sec-audit: {f}")
     for f in secrets:
@@ -97,7 +130,7 @@ def main() -> int:
     if dep_findings or secrets:
         print(f"sec-audit: FAIL ({len(dep_findings)} dep + {len(secrets)} secret)")
         return 1
-    print("sec-audit: PASS (no external dependencies, no secret signatures)")
+    print("sec-audit: PASS (no unreviewed external dependencies, no secret signatures)")
     return 0
 
 

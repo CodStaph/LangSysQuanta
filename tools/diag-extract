@@ -129,7 +129,16 @@ def render(rows: list[str], codes: list[str]) -> str:
 
 
 def normalize(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # AIGC watermark tolerance: the agent runtime appends a trailing
+    # "> AI生成" line to files after the tools write them. `--write`
+    # output stays canonical (no mark), and comparison strips the mark
+    # so a platform-injected trailer cannot break the golden diff.
+    # CI is unaffected (it skips 00-less checkouts entirely).
+    mark = "\n\n> AI生成\n"
+    if text.endswith(mark):
+        text = text[: -len(mark)] + "\n"
+    return text
 
 
 def registered_codes() -> tuple[set[str], set[str]]:

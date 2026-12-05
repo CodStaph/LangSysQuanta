@@ -84,6 +84,8 @@ POSITIVE_MAP: dict[str, list[str]] = {
         "accept/combined-spawn-iso-atomic.ls",
     ],
     "E-LS-IRQ": ["accept/accept-irq-rank-order.ls"],
+    # G4-6 (2026-12-06): for/Iterator protocol boundary-inner positive
+    "E-LS-FOR": ["accept/accept-g4-6-for-slice-iterable.ls"],
     "E-LS-MODE": ["accept/accept-mode-return-owned.ls"],
     "E-LS-MOVE": ["accept/accept-move-use-target.ls"],
     "E-LS-REGION-ESCAPE": [
