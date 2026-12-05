@@ -20,6 +20,7 @@ fn usage() {
            ls-sem caps                  run a Q2 module-cap demo\n\
            ls-sem check <file.ls> [--arena-budget N] [--max-diagnostics N] [--format text|sarif]\n\
                                      parse and semantically check the L-Sys subset\n\
+           ls-sem interp <file.ls>              run the F0 reference interpreter\n\
            ls-sem --help"
     );
 }
@@ -47,13 +48,14 @@ fn main() -> ExitCode {
                 ("q6", ls_sem::abi::selftest as fn() -> Result<(), String>),
                 ("q7", ls_sem::target::selftest as fn() -> Result<(), String>),
                 ("diag", ls_sem::diagnostics::selftest),
+                ("interp", ls_sem::interpreter::selftest),
             ] {
                 if let Err(e) = check() {
                     println!("ls-sem selftest: FAIL {}: {}", name, e);
                     return ExitCode::from(1);
                 }
             }
-            println!("ls-sem selftest: PASS (core, runtime, q2, q6, q7, diag)");
+            println!("ls-sem selftest: PASS (core, runtime, q2, q6, q7, diag, interp)");
             ExitCode::SUCCESS
         }
         "demo" => {
@@ -251,6 +253,43 @@ fn main() -> ExitCode {
             } else {
                 println!("RESULT REJECT ({} diagnostic(s))", report.diagnostics.len());
                 ExitCode::from(1)
+            }
+        }
+        "interp" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("ls-sem interp: missing file");
+                return ExitCode::from(2);
+            };
+            let path = PathBuf::from(path);
+            let src = match fs::read_to_string(&path) {
+                Ok(src) => src,
+                Err(e) => {
+                    eprintln!("ls-sem interp: cannot read {}: {}", path.display(), e);
+                    return ExitCode::from(2);
+                }
+            };
+            let program = match ls_sem::frontend::parse(&src) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("ls-sem interp: parse error: {}", e.message);
+                    return ExitCode::from(1);
+                }
+            };
+            let mut interp = ls_sem::interpreter::Interpreter::new();
+            let result = interp.run(&program);
+            match result {
+                ls_sem::interpreter::InterpResult::Value(v) => {
+                    println!("RESULT ACCEPT: {}", v);
+                    ExitCode::SUCCESS
+                }
+                ls_sem::interpreter::InterpResult::Trap(e) => {
+                    println!("RESULT TRAP: {}", e);
+                    ExitCode::from(1)
+                }
+                ls_sem::interpreter::InterpResult::Diverge => {
+                    println!("RESULT DIVERGE (step limit exceeded)");
+                    ExitCode::from(1)
+                }
             }
         }
         other => {

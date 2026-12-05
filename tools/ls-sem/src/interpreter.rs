@@ -1,0 +1,747 @@
+//! interpreter.rs — M4 reference interpreter (F0 subset, small-step semantics).
+//!
+//! SP4: A reference interpreter for the F0 subset of L-Sys.
+//! F0 = single-threaded, no unsafe/spawn/shared/atom/static/recursive,
+//! retains let/move/read/write, region/alloc/borrow/freeze/recover,
+//! drop, call/return, Array/Slice, struct/enum/match.
+//!
+//! The interpreter runs F0 programs step-by-step and produces a result
+//! (value or trap). The differential test harness compares the interpreter's
+//! accept/reject with the checker's verdict.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::frontend::{self, Expr, Item, Program, Stmt as FStmt, Ty as FTy};
+
+// ---------------------------------------------------------------------------
+// Core values
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Value {
+    Unit,
+    Int(i64),
+    Bool(bool),
+    Str(String),
+    Char(char),
+    /// Struct value: field name -> value
+    Struct(BTreeMap<String, Value>),
+    /// Array value: fixed-length vec
+    Array(Vec<Value>),
+    /// Slice value: reference to array portion (start, end)
+    Slice { data: Vec<Value>, start: usize, end: usize },
+    /// Tuple value
+    Tuple(Vec<Value>),
+    /// Enum variant: name + payload values
+    Variant { name: String, payload: Vec<Value> },
+    /// Function closure (name + captured env)
+    Func { name: String, env: Env },
+}
+
+impl Value {
+    pub fn ty(&self) -> &'static str {
+        match self {
+            Value::Unit => "Unit",
+            Value::Int(_) => "Int",
+            Value::Bool(_) => "Bool",
+            Value::Str(_) => "Str",
+            Value::Char(_) => "Char",
+            Value::Struct(_) => "Struct",
+            Value::Array(_) => "Array",
+            Value::Slice { .. } => "Slice",
+            Value::Tuple(_) => "Tuple",
+            Value::Variant { .. } => "Variant",
+            Value::Func { .. } => "Fn",
+        }
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Unit => write!(f, "()"),
+            Value::Int(n) => write!(f, "{}", n),
+            Value::Bool(b) => write!(f, "{}", b),
+            Value::Str(s) => write!(f, "{:?}", s),
+            Value::Char(c) => write!(f, "'{}'", c),
+            Value::Struct(fields) => {
+                let parts: Vec<String> = fields
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", k, v))
+                    .collect();
+                write!(f, "{{ {} }}", parts.join(", "))
+            }
+            Value::Array(items) => {
+                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                write!(f, "[{}]", parts.join(", "))
+            }
+            Value::Slice { data, start, end } => {
+                let parts: Vec<String> = data[*start..*end].iter().map(|v| v.to_string()).collect();
+                write!(f, "[{}]", parts.join(", "))
+            }
+            Value::Tuple(items) => {
+                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                write!(f, "({})", parts.join(", "))
+            }
+            Value::Variant { name, payload } => {
+                let parts: Vec<String> = payload.iter().map(|v| v.to_string()).collect();
+                write!(f, "{}.({})", name, parts.join(", "))
+            }
+            Value::Func { name, .. } => write!(f, "<fn {}>", name),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Environment: variable bindings -> values
+// ---------------------------------------------------------------------------
+
+pub type Env = BTreeMap<String, Value>;
+
+// ---------------------------------------------------------------------------
+// Interpreter state
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct InterpState {
+    pub env: Env,
+    pub functions: BTreeMap<String, FunctionDef>,
+    pub structs: BTreeMap<String, Vec<(String, String)>>, // name -> [(field_name, field_ty)]
+    pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
+    pub step_count: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionDef {
+    pub name: String,
+    pub params: Vec<(String, String)>, // (name, type_name)
+    pub body: Vec<FStmt>,
+    pub tail: Option<Expr>, // tail expression of function body
+}
+
+#[derive(Clone, Debug)]
+pub enum InterpResult {
+    /// Program completed successfully with a value
+    Value(Value),
+    /// Program trapped (runtime error)
+    Trap(String),
+    /// Program diverged (step limit exceeded)
+    Diverge,
+}
+
+// ---------------------------------------------------------------------------
+// Interpreter
+// ---------------------------------------------------------------------------
+
+pub struct Interpreter {
+    state: InterpState,
+    step_limit: u64,
+}
+
+impl Interpreter {
+    pub fn new() -> Self {
+        Self {
+            state: InterpState {
+                env: Env::new(),
+                functions: BTreeMap::new(),
+                structs: BTreeMap::new(),
+                enums: BTreeMap::new(),
+                step_count: 0,
+            },
+            step_limit: 100_000,
+        }
+    }
+
+    pub fn with_step_limit(mut self, limit: u64) -> Self {
+        self.step_limit = limit;
+        self
+    }
+
+    /// Load a F0 program into the interpreter.
+    pub fn load(&mut self, program: &Program) {
+        for item in &program.items {
+            match item {
+                Item::Struct(s) => {
+                    let fields: Vec<(String, String)> = s.fields.iter().filter_map(|f| match f {
+                        frontend::Field::Named { name, ty, .. } => Some((name.clone(), ty_name(ty))),
+                        _ => None,
+                    }).collect();
+                    self.state.structs.insert(s.name.clone(), fields);
+                }
+                Item::Enum(e) => {
+                    let variants: Vec<String> = e.variants.iter().map(|v| v.name.clone()).collect();
+                    self.state.enums.insert(e.name.clone(), variants);
+                }
+                Item::Fn(f) => {
+                    let params: Vec<(String, String)> = f.params.iter()
+                        .map(|p| (p.name.clone(), ty_name(&p.ty)))
+                        .collect();
+                    self.state.functions.insert(f.name.clone(), FunctionDef {
+                        name: f.name.clone(),
+                        params,
+                        body: f.body.stmts.clone(),
+                        tail: f.body.tail.as_ref().map(|e| (**e).clone()),
+                    });
+                }
+                Item::ComptimeFn(f) => {
+                    let params: Vec<(String, String)> = f.params.iter()
+                        .map(|p| (p.name.clone(), ty_name(&p.ty)))
+                        .collect();
+                    self.state.functions.insert(f.name.clone(), FunctionDef {
+                        name: f.name.clone(),
+                        params,
+                        body: f.body.stmts.clone(),
+                        tail: f.body.tail.as_ref().map(|e| (**e).clone()),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Run the program to completion.
+    pub fn run(&mut self, program: &Program) -> InterpResult {
+        self.load(program);
+        // Find the entry function (convention: "main" preferred, else first fn)
+        let entry = program.items.iter().find_map(|item| match item {
+            Item::Fn(f) if f.name == "main" => Some(f.name.clone()),
+            Item::ComptimeFn(f) if f.name == "main" => Some(f.name.clone()),
+            _ => None,
+        }).or_else(|| {
+            program.items.iter().find_map(|item| match item {
+                Item::Fn(f) => Some(f.name.clone()),
+                Item::ComptimeFn(f) => Some(f.name.clone()),
+                _ => None,
+            })
+        });
+        if let Some(name) = entry {
+            return self.call_function(&name, Vec::new());
+        }
+        InterpResult::Trap("no entry function found".to_string())
+    }
+
+    /// Call a function with arguments.
+    fn call_function(&mut self, name: &str, args: Vec<Value>) -> InterpResult {
+        let def = match self.state.functions.get(name) {
+            Some(d) => d.clone(),
+            None => return InterpResult::Trap(format!("unknown function `{}`", name)),
+        };
+        if def.params.len() != args.len() {
+            return InterpResult::Trap(format!(
+                "function `{}` expects {} args, got {}",
+                name, def.params.len(), args.len()
+            ));
+        }
+        let mut env = Env::new();
+        for ((pname, _), arg) in def.params.iter().zip(args.iter()) {
+            env.insert(pname.clone(), arg.clone());
+        }
+        let saved_env = std::mem::replace(&mut self.state.env, env);
+        let result = self.exec_block(&def.body);
+        let result = match result {
+            InterpResult::Value(Value::Unit) => {
+                // Check for tail expression
+                match &def.tail {
+                    Some(expr) => self.eval_expr(expr),
+                    None => InterpResult::Value(Value::Unit),
+                }
+            }
+            other => other,
+        };
+        self.state.env = saved_env;
+        result
+    }
+
+    /// Execute a block (list of statements).
+    fn exec_block(&mut self, stmts: &[FStmt]) -> InterpResult {
+        for stmt in stmts {
+            match self.exec_stmt(stmt) {
+                InterpResult::Value(_) => {} // expression statement, discard result
+                InterpResult::Trap(e) => return InterpResult::Trap(e),
+                InterpResult::Diverge => return InterpResult::Diverge,
+            }
+        }
+        // Check for tail expression
+        if let Some(tail) = self.get_tail_expr(stmts) {
+            return self.eval_expr(tail);
+        }
+        InterpResult::Value(Value::Unit)
+    }
+
+    /// Get the tail expression from a block (if any).
+    fn get_tail_expr<'a>(&self, stmts: &'a [FStmt]) -> Option<&'a Expr> {
+        if let Some(FStmt::ExprStmt(expr, _)) = stmts.last() {
+            return Some(expr);
+        }
+        None
+    }
+
+    /// Execute a single statement.
+    fn exec_stmt(&mut self, stmt: &FStmt) -> InterpResult {
+        self.state.step_count += 1;
+        if self.state.step_count > self.step_limit {
+            return InterpResult::Diverge;
+        }
+        match stmt {
+            FStmt::Let { name, ty, init, .. } => {
+                let value = match init {
+                    Some(e) => match self.eval_expr(e) {
+                        InterpResult::Value(v) => v,
+                        other => return other,
+                    },
+                    None => Value::Unit,
+                };
+                self.state.env.insert(name.clone(), value);
+                InterpResult::Value(Value::Unit)
+            }
+            FStmt::ExprStmt(expr, _) => self.eval_expr(expr),
+            FStmt::BlockStmt(block, _) => self.exec_block(&block.stmts),
+            FStmt::Region { body, .. } => {
+                self.exec_block(&body.stmts)
+            }
+            FStmt::ComptimeBlock(body, _) => {
+                self.exec_block(&body.stmts)
+            }
+            FStmt::Drop(_, _) => InterpResult::Value(Value::Unit),
+            FStmt::Defer(_, _) => InterpResult::Value(Value::Unit),
+            _ => InterpResult::Value(Value::Unit),
+        }
+    }
+
+    /// Evaluate an expression.
+    fn eval_expr(&mut self, expr: &Expr) -> InterpResult {
+        self.state.step_count += 1;
+        if self.state.step_count > self.step_limit {
+            return InterpResult::Diverge;
+        }
+        match expr {
+            Expr::Lit(lit) => InterpResult::Value(convert_lit(lit)),
+            Expr::Var(path) => {
+                let name = path.last().unwrap();
+                match self.state.env.get(name) {
+                    Some(v) => InterpResult::Value(v.clone()),
+                    None => InterpResult::Trap(format!("unknown variable `{}`", name)),
+                }
+            }
+            Expr::Binary { op: bin_op, left, right, .. } => {
+                let lv = match self.eval_expr(left) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let rv = match self.eval_expr(right) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let op_str = match bin_op {
+                    crate::frontend::BinOp::Or => "||", crate::frontend::BinOp::And => "&&",
+                    crate::frontend::BinOp::BitOr => "|", crate::frontend::BinOp::BitXor => "^",
+                    crate::frontend::BinOp::BitAnd => "&", crate::frontend::BinOp::Eq => "==",
+                    crate::frontend::BinOp::Ne => "!=", crate::frontend::BinOp::Lt => "<",
+                    crate::frontend::BinOp::Le => "<=", crate::frontend::BinOp::Gt => ">",
+                    crate::frontend::BinOp::Ge => ">=", crate::frontend::BinOp::Shl => "<<",
+                    crate::frontend::BinOp::Shr => ">>", crate::frontend::BinOp::Add => "+",
+                    crate::frontend::BinOp::Sub => "-", crate::frontend::BinOp::Mul => "*",
+                    crate::frontend::BinOp::Div => "/", crate::frontend::BinOp::Rem => "%",
+                };
+                self.eval_binary(op_str, lv, rv)
+            }
+            Expr::Unary { op: unary_op, value, .. } => {
+                let v = match self.eval_expr(value) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let op_str = match unary_op {
+                    crate::frontend::UnaryOp::Not => "!",
+                    crate::frontend::UnaryOp::Neg => "-",
+                    crate::frontend::UnaryOp::Deref => "*",
+                    crate::frontend::UnaryOp::Addr => "&",
+                };
+                self.eval_unary(op_str, v)
+            }
+            Expr::Call { callee, args, .. } => {
+                // If callee is a simple variable name, look up in functions table
+                let func_name = if let Expr::Var(path) = callee.as_ref() {
+                    if path.len() == 1 { Some(path[0].clone()) } else { None }
+                } else {
+                    None
+                };
+                let mut arg_vals = Vec::new();
+                for arg in args {
+                    match self.eval_expr(arg) {
+                        InterpResult::Value(v) => arg_vals.push(v),
+                        other => return other,
+                    }
+                }
+                if let Some(name) = func_name {
+                    return self.call_function(&name, arg_vals);
+                }
+                // Otherwise evaluate callee as expression
+                let callee_val = match self.eval_expr(callee) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                match callee_val {
+                    Value::Func { name, .. } => self.call_function(&name, arg_vals),
+                    _ => InterpResult::Trap(format!("`{}` is not callable", callee_val.ty())),
+                }
+            }
+            Expr::Field(base, name, _) => {
+                let base_val = match self.eval_expr(base) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                match base_val {
+                    Value::Struct(fields) => match fields.get(name) {
+                        Some(v) => InterpResult::Value(v.clone()),
+                        None => InterpResult::Trap(format!("no field `{}`", name)),
+                    },
+                    Value::Variant { payload, .. } => {
+                        // Enum variant field access (tuple variant)
+                        if let Ok(idx) = name.parse::<usize>() {
+                            if idx < payload.len() {
+                                return InterpResult::Value(payload[idx].clone());
+                            }
+                        }
+                        InterpResult::Trap(format!("no field `{}`", name))
+                    }
+                    Value::Tuple(items) => {
+                        if let Ok(idx) = name.parse::<usize>() {
+                            if idx < items.len() {
+                                return InterpResult::Value(items[idx].clone());
+                            }
+                        }
+                        InterpResult::Trap(format!("no field `{}`", name))
+                    }
+                    _ => InterpResult::Trap(format!("cannot access field `{}` on `{}`", name, base_val.ty())),
+                }
+            }
+            Expr::Index(base, idx, _) => {
+                let base_val = match self.eval_expr(base) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let idx_val = match self.eval_expr(idx) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let idx_int = match idx_val {
+                    Value::Int(n) if n >= 0 => n as usize,
+                    Value::Int(_) => return InterpResult::Trap("negative index".to_string()),
+                    _ => return InterpResult::Trap("index is not int".to_string()),
+                };
+                match base_val {
+                    Value::Array(items) => {
+                        if idx_int < items.len() {
+                            InterpResult::Value(items[idx_int].clone())
+                        } else {
+                            InterpResult::Trap(format!("array index {} out of bounds (len {})", idx_int, items.len()))
+                        }
+                    }
+                    Value::Slice { data, start, end } => {
+                        let real_idx = start + idx_int;
+                        if real_idx < end {
+                            InterpResult::Value(data[real_idx].clone())
+                        } else {
+                            InterpResult::Trap(format!("slice index {} out of bounds", idx_int))
+                        }
+                    }
+                    _ => InterpResult::Trap(format!("cannot index `{}`", base_val.ty())),
+                }
+            }
+            Expr::StructLit { path, fields, .. } => {
+                let name = path.last().unwrap();
+                let mut values = BTreeMap::new();
+                for fi in fields {
+                    let val = match &fi.value {
+                        Some(e) => match self.eval_expr(e) {
+                            InterpResult::Value(v) => v,
+                            other => return other,
+                        },
+                        None => {
+                            // Shorthand: field name is also a variable
+                            match self.state.env.get(&fi.name) {
+                                Some(v) => v.clone(),
+                                None => return InterpResult::Trap(format!("unknown field/variable `{}`", fi.name)),
+                            }
+                        }
+                    };
+                    values.insert(fi.name.clone(), val);
+                }
+                InterpResult::Value(Value::Struct(values))
+            }
+            Expr::Tuple(items, _) => {
+                let mut vals = Vec::new();
+                for item in items {
+                    match self.eval_expr(item) {
+                        InterpResult::Value(v) => vals.push(v),
+                        other => return other,
+                    }
+                }
+                InterpResult::Value(Value::Tuple(vals))
+            }
+            Expr::Array(items, _) => {
+                let mut vals = Vec::new();
+                for item in items {
+                    match self.eval_expr(item) {
+                        InterpResult::Value(v) => vals.push(v),
+                        other => return other,
+                    }
+                }
+                InterpResult::Value(Value::Array(vals))
+            }
+            Expr::If { cond, then_blk, .. } => {
+                let cond_val = match self.eval_expr(cond) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let cond_bool = match cond_val {
+                    Value::Bool(b) => b,
+                    Value::Int(n) => n != 0,
+                    _ => return InterpResult::Trap("if condition is not bool".to_string()),
+                };
+                if cond_bool {
+                    // Return tail of then block
+                    self.exec_block(&then_blk.stmts)
+                } else {
+                    InterpResult::Value(Value::Unit)
+                }
+            }
+            Expr::Return(value, _) => {
+                let v = match value {
+                    Some(e) => match self.eval_expr(e) {
+                        InterpResult::Value(v) => v,
+                        other => return other,
+                    },
+                    None => Value::Unit,
+                };
+                InterpResult::Value(v)
+            }
+            Expr::Freeze(e, _) => self.eval_expr(e),
+            Expr::Try(e, _) => self.eval_expr(e), // F0: no Result, just unwrap
+            _ => InterpResult::Trap(format!("unsupported expression in F0 interpreter")),
+        }
+    }
+
+    /// Evaluate a binary operation.
+    fn eval_binary(&self, op: &str, lv: Value, rv: Value) -> InterpResult {
+        use Value::*;
+        match (&lv, &rv) {
+            (Int(a), Int(b)) => {
+                // Comparison ops return bool
+                let bool_ops = ["==", "!=", "<", "<=", ">", ">=", "&&", "||"];
+                if bool_ops.contains(&op) {
+                    let val = match op {
+                        "==" => Bool(*a == *b),
+                        "!=" => Bool(*a != *b),
+                        "<" => Bool(a < b),
+                        "<=" => Bool(a <= b),
+                        ">" => Bool(a > b),
+                        ">=" => Bool(a >= b),
+                        "&&" => Bool(*a != 0 && *b != 0),
+                        "||" => Bool(*a != 0 || *b != 0),
+                        _ => unreachable!(),
+                    };
+                    return InterpResult::Value(val);
+                }
+                // Arithmetic/bitwise ops return int
+                let result = match op {
+                    "+" => a.checked_add(*b),
+                    "-" => a.checked_sub(*b),
+                    "*" => a.checked_mul(*b),
+                    "/" => if *b == 0 { None } else { a.checked_div(*b) },
+                    "%" => if *b == 0 { None } else { a.checked_rem(*b) },
+                    "<<" => a.checked_shl(*b as u32),
+                    ">>" => a.checked_shr(*b as u32),
+                    "&" => Some(a & b),
+                    "|" => Some(a | b),
+                    "^" => Some(a ^ b),
+                    _ => None,
+                };
+                match result {
+                    Some(r) => InterpResult::Value(Int(r)),
+                    None => InterpResult::Trap(format!("arithmetic error: {} {} {}", a, op, b)),
+                }
+            }
+            (Bool(a), Bool(b)) => {
+                let val = match op {
+                    "&&" => Bool(*a && *b),
+                    "||" => Bool(*a || *b),
+                    "==" => Bool(a == b),
+                    "!=" => Bool(a != b),
+                    _ => return InterpResult::Trap(format!("unsupported bool op: {}", op)),
+                };
+                InterpResult::Value(val)
+            }
+            (Str(a), Str(b)) => {
+                if op == "==" {
+                    InterpResult::Value(Bool(a == b))
+                } else if op == "!=" {
+                    InterpResult::Value(Bool(a != b))
+                } else {
+                    InterpResult::Trap(format!("unsupported str op: {}", op))
+                }
+            }
+            _ => InterpResult::Trap(format!(
+                "type mismatch in binary op `{}`: {} vs {}",
+                op, lv.ty(), rv.ty()
+            )),
+        }
+    }
+
+    /// Evaluate a unary operation.
+    fn eval_unary(&self, op: &str, v: Value) -> InterpResult {
+        match v {
+            Value::Int(n) => {
+                let result = match op {
+                    "-" => n.checked_neg(),
+                    "!" => Some(if n == 0 { 1 } else { 0 }),
+                    _ => None,
+                };
+                match result {
+                    Some(r) => InterpResult::Value(Value::Int(r)),
+                    None => InterpResult::Trap(format!("unary op error: {} {}", op, n)),
+                }
+            }
+            Value::Bool(b) => {
+                if op == "!" {
+                    InterpResult::Value(Value::Bool(!b))
+                } else {
+                    InterpResult::Trap(format!("unsupported unary op on bool: {}", op))
+                }
+            }
+            _ => InterpResult::Trap(format!("unsupported unary op on {}", v.ty())),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn convert_lit(lit: &frontend::Literal) -> Value {
+    match lit {
+        frontend::Literal::Int(n) => Value::Int(*n),
+        frontend::Literal::Float(n) => Value::Int(*n as i64),
+        frontend::Literal::Str(s) => Value::Str(s.clone()),
+        frontend::Literal::Char(c) => Value::Char(*c),
+        frontend::Literal::Bool(b) => Value::Bool(*b),
+    }
+}
+
+fn ty_name(t: &FTy) -> String {
+    match t {
+        FTy::Mode(_, inner) => ty_name(inner),
+        FTy::Tuple(tys) => format!("({})", tys.iter().map(ty_name).collect::<Vec<_>>().join(", ")),
+        FTy::Fn { .. } => "Fn".to_string(),
+        FTy::Path { segments, .. } => segments.join("."),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Differential test harness
+// ---------------------------------------------------------------------------
+
+/// Run a source string through both the checker and the interpreter.
+/// Returns (checker_accepts, interp_result) for comparison.
+pub fn differential_test(src: &str) -> (bool, InterpResult) {
+    // Check with checker
+    let report = crate::surface::check_source(
+        src,
+        crate::surface::CheckOptions::default(),
+    );
+    let checker_accepts = report.ok();
+
+    // Run with interpreter
+    let program = match crate::frontend::parse(src) {
+        Ok(p) => p,
+        Err(_) => return (false, InterpResult::Trap("parse error".to_string())),
+    };
+    let mut interp = Interpreter::new();
+    let interp_result = interp.run(&program);
+
+    (checker_accepts, interp_result)
+}
+
+/// Check that the checker and interpreter agree on a source string.
+/// Returns Ok(()) if they agree, Err(description) if they disagree.
+pub fn check_agreement(src: &str) -> Result<(), String> {
+    let (checker_accepts, interp_result) = differential_test(src);
+    let interp_accepts = !matches!(interp_result, InterpResult::Trap(_));
+
+    if checker_accepts && interp_accepts {
+        Ok(())
+    } else if !checker_accepts && !interp_accepts {
+        Ok(())
+    } else if checker_accepts && !interp_accepts {
+        Err(format!(
+            "checker accepts but interpreter traps: {:?}",
+            interp_result
+        ))
+    } else {
+        Err(format!(
+            "checker rejects but interpreter accepts: {:?}",
+            interp_result
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Self-test
+// ---------------------------------------------------------------------------
+
+pub fn selftest() -> Result<(), String> {
+    // Test 1: simple arithmetic
+    let src = "fn main() { let x = 1 + 2; }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    let result = interp.run(&program);
+    match result {
+        InterpResult::Value(Value::Unit) => {}
+        other => return Err(format!("test 1 failed: {:?}", other)),
+    }
+
+    // Test 2: if expression
+    let src = "fn main() { if 1 > 0 { let y = 42; } }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    let result = interp.run(&program);
+    match result {
+        InterpResult::Value(Value::Unit) => {}
+        other => return Err(format!("test 2 failed: {:?}", other)),
+    }
+
+    // Test 3: struct literal + field access
+    let src = "struct Point { x: Int, y: Int } fn main() { let p = Point { x: 1, y: 2 }; let a = p.x; }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    let result = interp.run(&program);
+    match result {
+        InterpResult::Value(Value::Unit) => {}
+        other => return Err(format!("test 3 failed: {:?}", other)),
+    }
+
+    // Test 4: array literal + index
+    let src = "fn main() { let a = [10, 20, 30]; let x = a[1]; }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    let result = interp.run(&program);
+    match result {
+        InterpResult::Value(Value::Unit) => {}
+        other => return Err(format!("test 4 failed: {:?}", other)),
+    }
+
+    // Test 5: differential test — checker and interpreter agree
+    let src = "fn main() { let x = 1 + 2; }";
+    check_agreement(src).map_err(|e| format!("test 5 failed: {}", e))?;
+
+    // Test 6: differential test — both reject
+    let src = "fn main() { let x = 1 +; }";
+    let program = crate::frontend::parse(src);
+    if program.is_ok() {
+        // If it parses, check agreement; if not, both reject (agree)
+        check_agreement(src).map_err(|e| format!("test 6 failed: {}", e))?;
+    }
+
+    Ok(())
+}

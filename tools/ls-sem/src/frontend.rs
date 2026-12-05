@@ -752,6 +752,16 @@ pub enum Stmt {
     Static(StaticDef),
 }
 
+impl Stmt {
+    /// Extract the expression from an ExprStmt, if this is one.
+    pub fn expr_stmt_expr(self) -> Expr {
+        match self {
+            Stmt::ExprStmt(expr, _) => expr,
+            _ => unreachable!(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LetModifier {
     None,
@@ -2044,22 +2054,13 @@ impl<'a> Parser<'a> {
         while !self.at_punct("}") && !matches!(self.peek().kind, TokKind::Eof) {
             block.stmts.push(self.parse_stmt()?);
         }
-        // Tail expression (v2: block allows tail expr)
-        if !self.at_punct("}") {
-            // The last stmt was not terminated with ;, so it's a tail expression
-            // Actually, we need to check: if the last stmt was an ExprStmt without ;
-            // or a block_expr without ;, it's the tail expression.
-            // The parser handles this by checking if we see a stmt that's a block_expr
-            // without trailing ;.
-            // For simplicity, if we're not at "}", the last parsed stmt might be a tail expr.
-            // But our parse_stmt always expects ; for expr_stmt. Let's handle this differently.
-            // Actually, the EBNF says: block = "{" { stmt } [expr] "}"
-            // So after parsing all stmts (each ending with ; or being a block_stmt),
-            // we check if there's an expr before "}".
-            // But our parse_stmt for expr_stmt requires ";". So we need to handle
-            // the tail expression specially.
-            // Let's re-think: after the while loop, if not at "}", try to parse an expr.
-            block.tail = Some(Box::new(self.parse_expr()?));
+        // Tail expression: if the last stmt is an ExprStmt without ;, extract it
+        if let Some(Stmt::ExprStmt(expr, _)) = block.stmts.last() {
+            // Check if this was a tail expression (no ; was consumed)
+            // We detect this by checking if the stmt's span end is at or near the }
+            // Actually, simpler: if we're at "}" and the last stmt is ExprStmt, it's the tail
+            let expr = block.stmts.pop().unwrap().expr_stmt_expr();
+            block.tail = Some(Box::new(expr));
         }
         self.expect_punct("}")?;
         block.span = Span::new(start, self.peek().span.start);
@@ -2133,10 +2134,16 @@ impl<'a> Parser<'a> {
             ));
         }
 
-        // expr stmt: expr ;
+        // expr stmt: expr ; (or expr as tail expression without ;)
         let expr = self.parse_expr()?;
-        self.expect_punct(";")?;
-        Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start)))
+        if self.at_punct(";") {
+            self.bump();
+            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start)))
+        } else {
+            // No semicolon: this is a tail expression candidate
+            // Return as ExprStmt without ;, parse_block will extract it as tail
+            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start)))
+        }
     }
 
     fn parse_let_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -2997,9 +3004,9 @@ impl<'a> Parser<'a> {
             }
             // Not a struct literal, restore position
             self.pos = save_pos;
-            // Parse as path (variable)
-            let path = self.parse_path()?;
-            return Ok(Expr::Var(path));
+            // Parse as single identifier (variable); parse_postfix handles .field
+            let name = self.parse_ident()?;
+            return Ok(Expr::Var(vec![name]));
         }
 
         // Parenthesized expression

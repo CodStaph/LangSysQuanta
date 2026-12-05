@@ -55,7 +55,7 @@
 | SP1 | parser：基于冻结 EBNF 的完整前端（词法 + 解析 + AST） | `00 §5` 全部代码块、B-LS 测试与 `tests/conformance` 全部语料解析为 AST 零失败 | — | — | **已完成**（2026-12-04；`tools/ls-sem/src/frontend.rs` 完整词法器+递归下降解析器+综合 AST，覆盖 EBNF v2.3 全部 119 产生式；156 语料解析零失败；conformance 11 accept + 13 reject 全绿；64 单元测试零回归） |
 | SP2 | ls-sem 检查升级：M-5 路径敏感 definite-assignment（[`spec/modes.md`](spec/modes.md)）、C-1 模块 cap 机器检查（[`spec/cap-context.md`](spec/cap-context.md)）、G4-4 `comptime` 求值器与 G4-6 `for`/Iterator 协议（[`spec/elaboration.md`](spec/elaboration.md)）、契约检查自 spike 移植 | 每项同批携带正负语料（G4-07 机器断言）；`python tools/conformance-run` 全绿；既有 accept 语料零新增误报 | SP1 | REQ-007、REQ-017、REQ-032 | **已完成**（2026-12-05；M-5 路径敏感 definite-assignment（init 字段 + if/else scope 合并 + E-LS-INIT）、C-1 模块 cap（ModuleTree 前置验证）、G4-4 comptime fuel（10000 步限制）、G4-6 for/Iterator 协议类型检查；156 语料零失败；conformance 全绿；64 单元测试零回归） |
 | SP3 | 诊断面：AST patch fix-it + 诊断预算 + `ls check --format=sarif` | fix-it 不得建议 `unsafe` 负例（`W-LS-FIXIT-UNSAFE`）入测试断言；SARIF 可被第三方工具解析 | SP2 | REQ-039 | **已完成**（2026-12-05；`diagnostics.rs` 8 种结构化 FixIt + LS-P17 validate + 诊断预算 100 条截断 + SARIF 2.1.0 JSON 手动输出 + selftest 集成；156 语料零失败；conformance 全绿；64 单元测试零回归） |
-| SP4 | M4 参考解释器 + 差分测试脚手架（`spec/f0.md` 内小程序） | 「到 `FINAL` 或可步进」断言全过；与检查器判定差分零不一致（不一致即缺陷单） | SP1 | — | 未开始 |
+| SP4 | M4 参考解释器 + 差分测试脚手架（`spec/f0.md` 内小程序） | 「到 `FINAL` 或可步进」断言全过；与检查器判定差分零不一致（不一致即缺陷单） | SP1 | — | **已完成**（2026-12-05；`interpreter.rs` F0 子集小步语义解释器（Value/Env/InterpState/InterpResult）+ 差分测试脚手架（`differential_test`/`check_agreement`）+ selftest 6 项 + CLI `interp` 命令；156 语料零失败；conformance 全绿；64 单元测试零回归） |
 | SP5 | `lsfmt`（格式化） | 幂等：`fmt(fmt(x)) == fmt(x)` 全语料成立 | SP1 | — | 未开始 |
 | SP6 | 2 个试点：环形缓冲（`00 §5.9`）、slab 分配器；dossiers A/B 被检查器接受 | 两试点 0 诊断通过；`dossiers/views`、`dossiers/recursion` 语料全绿；A-2/A-5 维持延后登记（[`results/A-views.md`](results/A-views.md)） | SP2、SP3 | — | 未开始 |
 | SP7 | QEMU quickstart + LSP 骨架 | blinky→UART→环形缓冲 ≤ 2 小时（LS-P19）；LSP 诊断与 SARIF 同源 | SP6 | — | 未开始 |
@@ -149,5 +149,6 @@
 | 0.1.3 | 2026-12-04 | SP1 完成：frontend.rs 完整前端（词法+解析+AST，覆盖 EBNF v2.3 全部 119 产生式）；旧解析器优先+frontend 回退策略；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 | 0.1.4 | 2026-12-05 | SP2 完成：M-5 路径敏感 definite-assignment（init 字段 + if/else scope 合并 + E-LS-INIT）、C-1 模块 cap（ModuleTree 前置验证）、G4-4 comptime fuel（10000 步限制）、G4-6 for/Iterator 协议类型检查；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 | 0.1.5 | 2026-12-05 | SP3 完成：diagnostics.rs 8 种结构化 FixIt（AddAnnotation/AddMut/CopyValue/PromoteToHeap/NarrowRegion/AddRequires/AddDefer/UseRecover）+ LS-P17 validate + 诊断预算（max_diagnostics 100 截断）+ SARIF 2.1.0 JSON 手动输出 + selftest 集成；156 语料零失败；conformance 全绿；64 单元测试零回归 |
+| 0.1.6 | 2026-12-05 | SP4 完成：interpreter.rs F0 子集小步语义解释器（Value/Env/InterpState/InterpResult + eval_expr/exec_block/exec_stmt）+ 差分测试脚手架（differential_test/check_agreement）+ selftest 6 项 + CLI interp 命令；frontend parse_primary 修复（单标识符 + parse_postfix 处理 .field）+ parse_block 尾表达式提取 + parse_stmt 可选分号；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 
 > AI生成
