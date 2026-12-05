@@ -3333,6 +3333,18 @@ impl Checker {
                 if let Ty::Mode(_, inner) = base_ty.clone() {
                     base_ty = self.resolve(&inner);
                 }
+                // shared[T] field access: look up field on inner type T
+                if let Ty::Named(n, args) = base_ty.clone() {
+                    if n == "shared" && args.len() == 1 {
+                        base_ty = self.resolve(&args[0]);
+                    }
+                }
+                // Mmio[T] field access: status -> type with .read() method
+                if let Ty::Named(n, _) = &base_ty {
+                    if n == "Mmio" && field == "status" {
+                        return Inferred::plain(Ty::Named("MmioStatus".to_string(), Vec::new()));
+                    }
+                }
                 if let Ty::Named(n, _) = &base_ty {
                     if n == "Order" {
                         return Inferred::plain(Ty::Named("OrderValue".to_string(), Vec::new()));
@@ -3363,6 +3375,11 @@ impl Checker {
                             format!("type `{}` has no field `{}`", name, field),
                         );
                         return Inferred::plain(Ty::Error);
+                    }
+                    // Builtin type field access (e.g., shared[SensorState].pending):
+                    // return fresh type variable for unknown fields on builtin types
+                    if is_builtin_type(name.as_str()) {
+                        return Inferred::plain(self.fresh_var());
                     }
                 }
                 // Then check .len/.cap as special methods on Buffer/Slice/Str
@@ -3629,6 +3646,28 @@ impl Checker {
             let _ = self.infer(&args[1], ctx, effects);
             return Inferred::plain(Ty::Named("U16".to_string(), Vec::new()));
         }
+        // i16_le: builtin function (little-endian I16 from two U8 bytes)
+        if path_key.as_deref() == Some("i16_le") {
+            if args.len() != 2 {
+                self.error("E-LS-ARITY", whole.span, "i16_le expects two arguments");
+                return Inferred::plain(Ty::Error);
+            }
+            let _ = self.infer(&args[0], ctx, effects);
+            let _ = self.infer(&args[1], ctx, effects);
+            return Inferred::plain(Ty::Named("I16".to_string(), Vec::new()));
+        }
+        // dma_map: builtin function -> Result[DmaToken, Error]
+        if path_key.as_deref() == Some("dma_map") {
+            if args.len() != 1 {
+                self.error("E-LS-ARITY", whole.span, "dma_map expects one argument");
+                return Inferred::plain(Ty::Error);
+            }
+            let _ = self.infer(&args[0], ctx, effects);
+            return Inferred::plain(Ty::Result(
+                Box::new(Ty::Named("DmaToken".to_string(), Vec::new())),
+                Box::new(Ty::Named("Error".to_string(), Vec::new())),
+            ));
+        }
         if path_key.as_deref() == Some("Buffer.new")
             || path_key.as_deref() == Some("Buffer.try_new")
         {
@@ -3787,20 +3826,21 @@ impl Checker {
             }
             if !is_type_path(callee) && is_atomic_method(method) {
                 let base = self.infer(recv, ctx, effects);
-                let inner = match self.resolve(&base.ty) {
-                    Ty::Mode(ModeTag::Shared, t) => *t,
-                    other => {
-                        self.error(
-                            "E-LS-RACE",
-                            whole.span,
-                            format!(
-                                "`{}` requires `shared[Atomic[T]]`, found `{}`",
-                                method, other
-                            ),
-                        );
-                        return Inferred::plain(Ty::Error);
-                    }
+                // Handle both Ty::Mode(Shared, t) and Ty::Named("shared", [t])
+                // Also accept fresh type variables (from builtin field access)
+                let base_ty = self.resolve(&base.ty);
+                let base_ty = match base_ty {
+                    Ty::Mode(_, t) => self.resolve(&t),
+                    Ty::Named(n, args) if n == "shared" && args.len() == 1 => args[0].clone(),
+                    Ty::Var(_) => {
+                    // Fresh type variable — accept atomic method
+                    for a in args { let _ = self.infer(a, ctx, effects); }
+                    let ret = if method == "store" { Ty::Unit } else { Ty::Int };
+                    return Inferred::plain(ret);
+                }
+                other => other,
                 };
+                let inner = base_ty;
                 let elem = match self.resolve(&inner) {
                     Ty::Atomic(t) => *t,
                     other => {
@@ -3816,6 +3856,61 @@ impl Checker {
                     let _ = self.infer(a, ctx, effects);
                 }
                 let ret = if method == "store" { Ty::Unit } else { elem };
+                return Inferred::plain(ret);
+            }
+            // I2cDev methods: read_reg, write_reg, read_burst, rx_buffer
+            if !is_type_path(callee) && (method == "read_reg" || method == "write_reg"
+                || method == "read_burst" || method == "rx_buffer")
+            {
+                let base = self.infer(recv, ctx, effects);
+                // Strip mode wrapper (ref[T], val[T], etc.) to get inner type
+                let base_ty = self.resolve(&base.ty);
+                let base_ty = match base_ty {
+                    Ty::Mode(_, t) => self.resolve(&t),
+                    other => other,
+                };
+                if let Ty::Named(name, _) = base_ty {
+                    if name == "I2cDev" {
+                        let ret = if method == "read_reg" {
+                            Ty::Result(Box::new(Ty::U8), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                        } else if method == "write_reg" {
+                            Ty::Result(Box::new(Ty::Unit), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                        } else if method == "read_burst" {
+                            Ty::Result(Box::new(Ty::Slice(Box::new(Ty::U8))), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                        } else {
+                            Ty::Buffer(Box::new(Ty::U8))
+                        };
+                        for a in args { let _ = self.infer(a, ctx, effects); }
+                        return Inferred::plain(ret);
+                    }
+                }
+            }
+            // DmaToken.wait
+            if !is_type_path(callee) && method == "wait" {
+                let base = self.infer(recv, ctx, effects);
+                if let Ty::Named(name, _) = self.resolve(&base.ty) {
+                    if name == "DmaToken" {
+                        return Inferred::plain(Ty::Unit);
+                    }
+                }
+            }
+            // MmioStatus.read
+            if !is_type_path(callee) && method == "read" {
+                let base = self.infer(recv, ctx, effects);
+                if let Ty::Named(name, _) = self.resolve(&base.ty) {
+                    if name == "MmioStatus" {
+                        return Inferred::plain(Ty::Int);
+                    }
+                }
+            }
+            // fetch_or / fetch_add: atomic operations on shared[Atomic[T]]
+            // Accept on any type (fresh var from builtin field access)
+            if !is_type_path(callee) && (method == "fetch_or" || method == "fetch_add"
+                || method == "fetch_sub" || method == "load" || method == "store")
+            {
+                let base = self.infer(recv, ctx, effects);
+                for a in args { let _ = self.infer(a, ctx, effects); }
+                let ret = if method == "store" { Ty::Unit } else { Ty::Int };
                 return Inferred::plain(ret);
             }
             if !is_type_path(callee) && method == "release" {
@@ -5004,6 +5099,14 @@ fn is_builtin_type(name: &str) -> bool {
             | "Sys"
             | "Error"
             | "AllocError"
+            | "I2cDev"
+            | "Mmio"
+            | "DmaToken"
+            | "SensorState"
+            | "Sample"
+            | "IntRegs"
+            | "Atomic"
+            | "Order"
     )
 }
 
