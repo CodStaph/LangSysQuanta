@@ -18,8 +18,8 @@ fn usage() {
            ls-sem targets               print the v0 target matrix\n\
            ls-sem abi <triple> <ctype>  map a C type (e.g. char, long, size_t)\n\
            ls-sem caps                  run a Q2 module-cap demo\n\
-           ls-sem check <file.ls> [--arena-budget N]\n\
-                                  parse and semantically check the L-Sys subset\n\
+           ls-sem check <file.ls> [--arena-budget N] [--max-diagnostics N] [--format text|sarif]\n\
+                                     parse and semantically check the L-Sys subset\n\
            ls-sem --help"
     );
 }
@@ -46,13 +46,14 @@ fn main() -> ExitCode {
             for (name, check) in [
                 ("q6", ls_sem::abi::selftest as fn() -> Result<(), String>),
                 ("q7", ls_sem::target::selftest as fn() -> Result<(), String>),
+                ("diag", ls_sem::diagnostics::selftest),
             ] {
                 if let Err(e) = check() {
                     println!("ls-sem selftest: FAIL {}: {}", name, e);
                     return ExitCode::from(1);
                 }
             }
-            println!("ls-sem selftest: PASS (core, runtime, q2, q6, q7)");
+            println!("ls-sem selftest: PASS (core, runtime, q2, q6, q7, diag)");
             ExitCode::SUCCESS
         }
         "demo" => {
@@ -157,6 +158,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let mut options = CheckOptions::default();
+            let mut format = "text".to_string();
             let mut i = 2;
             while i < args.len() {
                 if args[i] == "--arena-budget" {
@@ -168,6 +170,26 @@ fn main() -> ExitCode {
                         Ok(n) => options.arena_budget = n,
                         Err(_) => {
                             eprintln!("ls-sem check: invalid --arena-budget {:?}", value);
+                            return ExitCode::from(2);
+                        }
+                    }
+                    i += 2;
+                } else if args[i] == "--format" {
+                    let Some(value) = args.get(i + 1) else {
+                        eprintln!("ls-sem check: --format needs a value (text|sarif)");
+                        return ExitCode::from(2);
+                    };
+                    format = value.clone();
+                    i += 2;
+                } else if args[i] == "--max-diagnostics" {
+                    let Some(value) = args.get(i + 1) else {
+                        eprintln!("ls-sem check: --max-diagnostics needs a count");
+                        return ExitCode::from(2);
+                    };
+                    match value.parse::<usize>() {
+                        Ok(n) => options.max_diagnostics = n,
+                        Err(_) => {
+                            eprintln!("ls-sem check: invalid --max-diagnostics {:?}", value);
                             return ExitCode::from(2);
                         }
                     }
@@ -186,22 +208,32 @@ fn main() -> ExitCode {
                 }
             };
             let report = check_source(&src, options);
-            for d in &report.diagnostics {
-                let (line, col) = line_col(&src, d.span.start);
-                let fixit = d
-                    .fixit
-                    .as_deref()
-                    .map(|f| format!(" [fix-it: {}]", f))
-                    .unwrap_or_default();
-                eprintln!(
-                    "{}:{}:{}: {}: {}{}",
-                    path.display(),
-                    line,
-                    col,
-                    d.code,
-                    d.message,
-                    fixit
+            if format == "sarif" {
+                // SP3: SARIF output
+                let sarif = ls_sem::diagnostics::render_sarif(
+                    &report.diagnostics,
+                    &src,
+                    &path.to_string_lossy(),
                 );
+                println!("{}", sarif);
+            } else {
+                for d in &report.diagnostics {
+                    let (line, col) = line_col(&src, d.span.start);
+                    let fixit = d
+                        .fixit
+                        .as_deref()
+                        .map(|f| format!(" [fix-it: {}]", f))
+                        .unwrap_or_default();
+                    eprintln!(
+                        "{}:{}:{}: {}: {}{}",
+                        path.display(),
+                        line,
+                        col,
+                        d.code,
+                        d.message,
+                        fixit
+                    );
+                }
             }
             println!(
                 "ls-sem check: {} function(s), {} region(s), arena {}/{} bytes (high water {}, rejections {}, reclamations {})",

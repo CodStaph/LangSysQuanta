@@ -32,7 +32,7 @@ pub struct Span {
 }
 
 impl Span {
-    fn new(start: usize, end: usize) -> Self {
+    pub fn new(start: usize, end: usize) -> Self {
         Self { start, end }
     }
     fn join(self, other: Span) -> Span {
@@ -63,12 +63,15 @@ impl fmt::Display for Diagnostic {
 pub struct CheckOptions {
     /// Simulated arena budget in bytes.
     pub arena_budget: usize,
+    /// SP3: maximum diagnostics to report before truncating.
+    pub max_diagnostics: usize,
 }
 
 impl Default for CheckOptions {
     fn default() -> Self {
         Self {
             arena_budget: 1 << 20,
+            max_diagnostics: 100,
         }
     }
 }
@@ -119,7 +122,16 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     };
     let mut checker = Checker::new(options);
     checker.check_program(&program);
-    checker.finish(program.functions.len())
+    let mut report = checker.finish(program.functions.len());
+    // SP3: diagnostic budget truncation
+    let budget = crate::diagnostics::DiagnosticBudget {
+        max_diagnostics: options.max_diagnostics,
+        reported: report.diagnostics.len(),
+    };
+    if budget.truncated(report.diagnostics.len()) {
+        report.diagnostics.truncate(options.max_diagnostics);
+    }
+    report
 }
 
 pub fn parse_source(src: &str) -> Result<(), Diagnostic> {
