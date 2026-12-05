@@ -1,0 +1,13 @@
+[package]
+name = "lsfmt"
+version = "0.1.0"
+edition = "2021"
+description = "L-Sys source formatter (idempotent token-level reformatting)"
+license = "MIT"
+
+[dependencies]
+ls-sem = { path = "../ls-sem" }
+
+[[bin]]
+name = "lsfmt"
+path = "src/main.rs"
