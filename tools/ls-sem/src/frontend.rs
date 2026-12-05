@@ -400,7 +400,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
             if matches!(
                 p,
                 "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "+=" | "-=" | "*=" | "/="
-                    | "%=" | "&=" | "|=" | "^=" | "<<" | ">>" | ".."
+                    | "%=" | "&=" | "|=" | "^=" | "<<" | ">>" | ".." | "=>"
             ) {
                 i += 2;
                 out.push(Token {
@@ -412,7 +412,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
         }
 
         // Single-char punctuation
-        if "(){}[],:;.+-*/%<>=!?&|~^".contains(ch) {
+        if "(){}[],:;.+-*/%<>=!?&|~^#".contains(ch) {
             i += ch.len_utf8();
             out.push(Token {
                 kind: TokKind::Punct(ch.to_string()),
@@ -866,6 +866,7 @@ pub enum Expr {
 
 #[derive(Clone, Debug)]
 pub enum Literal {
+    Unit,
     Int(i64),
     Float(f64),
     Str(String),
@@ -998,6 +999,9 @@ pub struct Parser<'a> {
     src: &'a str,
     toks: Vec<Token>,
     pos: usize,
+    /// When false, `{` after an identifier is NOT treated as a struct literal
+    /// (e.g., in if-condition position where `{` starts a block).
+    block_allowed: bool,
 }
 
 pub fn parse(src: &str) -> Result<Program, ParseError> {
@@ -1006,6 +1010,7 @@ pub fn parse(src: &str) -> Result<Program, ParseError> {
         src,
         toks,
         pos: 0,
+        block_allowed: true,
     }
     .program()
 }
@@ -2257,7 +2262,9 @@ impl<'a> Parser<'a> {
     fn parse_if_expr(&mut self) -> Result<Expr, ParseError> {
         let start = self.peek().span.start;
         self.bump(); // if
+        self.block_allowed = false;
         let cond = self.parse_expr()?;
+        self.block_allowed = true;
         let then_blk = self.parse_block()?;
         let else_blk = if self.at_ident("else") {
             self.bump(); // else
@@ -2286,7 +2293,9 @@ impl<'a> Parser<'a> {
     fn parse_while_expr(&mut self) -> Result<Expr, ParseError> {
         let start = self.peek().span.start;
         self.bump(); // while
+        self.block_allowed = false;
         let cond = self.parse_expr()?;
+        self.block_allowed = true;
         let body = self.parse_block()?;
         Ok(Expr::While {
             cond: Box::new(cond),
@@ -2300,7 +2309,9 @@ impl<'a> Parser<'a> {
         self.bump(); // for
         let pattern = self.parse_pattern()?;
         self.expect_ident("in")?;
+        self.block_allowed = false;
         let iter = self.parse_expr()?;
+        self.block_allowed = true;
         let body = self.parse_block()?;
         Ok(Expr::For {
             pattern,
@@ -2952,8 +2963,8 @@ impl<'a> Parser<'a> {
             return Ok(Expr::Lit(lit));
         }
 
-        // Struct literal: [mode] path { fields }
-        if matches!(self.peek().kind, TokKind::Ident(_)) {
+        // Struct literal: [mode] path { fields } — only when block is NOT expected
+        if self.block_allowed && matches!(self.peek().kind, TokKind::Ident(_)) {
             // Check for struct literal: look ahead for { after path
             let save_pos = self.pos;
             let mode = if self.at_ident("val") || self.at_ident("ref") || self.at_ident("box")
@@ -3007,28 +3018,31 @@ impl<'a> Parser<'a> {
             // Parse as single identifier (variable); parse_postfix handles .field
             let name = self.parse_ident()?;
             return Ok(Expr::Var(vec![name]));
+        } else if matches!(self.peek().kind, TokKind::Ident(_)) {
+            // Identifier as variable (block not allowed, e.g., if-condition)
+            let name = self.parse_ident()?;
+            return Ok(Expr::Var(vec![name]));
         }
 
-        // Parenthesized expression
+        // Parenthesized expression or tuple: (expr, ...) or ()
         if self.at_punct("(") {
             self.bump(); // (
-            let expr = self.parse_expr()?;
+            if self.at_punct(")") {
+                self.bump();
+                return Ok(Expr::Lit(Literal::Unit));
+            }
+            let first = self.parse_expr()?;
+            if self.at_punct(",") {
+                let mut items = vec![first];
+                while self.eat_punct(",") {
+                    if self.at_punct(")") { break; }
+                    items.push(self.parse_expr()?);
+                }
+                self.expect_punct(")")?;
+                return Ok(Expr::Tuple(items, Span::new(0, 0)));
+            }
             self.expect_punct(")")?;
-            return Ok(expr);
-        }
-
-        // Tuple expression: (expr, expr, ...) or ()
-        if self.at_punct("(") {
-            // Already consumed above; this handles the tuple case
-            // Actually, we already handle ( expr ) above. For tuples with commas,
-            // we need to look ahead.
-            // Let's re-think: ( expr ) is handled above. For ( expr , ... ),
-            // we need to check after parsing the first expr if there's a comma.
-            // But we already returned. Let me fix this.
-            // Actually, the above code handles ( expr ) and returns.
-            // For tuples, we need to detect ( expr , ... ) before returning.
-            // Let me restructure.
-            unreachable!() // Should not reach here for (
+            return Ok(first);
         }
 
         // Array literal: [expr, expr, ...]
@@ -3185,7 +3199,7 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Expr::Lit(lit) => match lit {
-                Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => Span::new(0, 0),
+                Literal::Unit | Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => Span::new(0, 0),
                 Literal::Str(_) => Span::new(0, 0),
                 Literal::Char(_) => Span::new(0, 0),
             },

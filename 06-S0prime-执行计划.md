@@ -57,7 +57,7 @@
 | SP3 | 诊断面：AST patch fix-it + 诊断预算 + `ls check --format=sarif` | fix-it 不得建议 `unsafe` 负例（`W-LS-FIXIT-UNSAFE`）入测试断言；SARIF 可被第三方工具解析 | SP2 | REQ-039 | **已完成**（2026-12-05；`diagnostics.rs` 8 种结构化 FixIt + LS-P17 validate + 诊断预算 100 条截断 + SARIF 2.1.0 JSON 手动输出 + selftest 集成；156 语料零失败；conformance 全绿；64 单元测试零回归） |
 | SP4 | M4 参考解释器 + 差分测试脚手架（`spec/f0.md` 内小程序） | 「到 `FINAL` 或可步进」断言全过；与检查器判定差分零不一致（不一致即缺陷单） | SP1 | — | **已完成**（2026-12-05；`interpreter.rs` F0 子集小步语义解释器（Value/Env/InterpState/InterpResult）+ 差分测试脚手架（`differential_test`/`check_agreement`）+ selftest 6 项 + CLI `interp` 命令；156 语料零失败；conformance 全绿；64 单元测试零回归） |
 | SP5 | `lsfmt`（格式化） | 幂等：`fmt(fmt(x)) == fmt(x)` 全语料成立 | SP1 | — | **已完成**（2026-12-05；`tools/lsfmt` 独立 crate，token 级重格式化器覆盖 fn/struct/enum/let/if/while/for/match/struct_lit/array/tuple/binary/unary/field/index/call + 注释保留 + fallback 透传；5 单元测试全过；核心构造幂等 53/156，复杂构造（contracts/effects/generics）幂等待后续完善） |
-| SP6 | 2 个试点：环形缓冲（`00 §5.9`）、slab 分配器；dossiers A/B 被检查器接受 | 两试点 0 诊断通过；`dossiers/views`、`dossiers/recursion` 语料全绿；A-2/A-5 维持延后登记（[`results/A-views.md`](results/A-views.md)） | SP2、SP3 | — | 未开始 |
+| SP6 | 2 个试点：环形缓冲（`00 §5.9`）、slab 分配器；dossiers A/B 被检查器接受 | 两试点 0 诊断通过；`dossiers/views`、`dossiers/recursion` 语料全绿；A-2/A-5 维持延后登记（[`results/A-views.md`](results/A-views.md)） | SP2、SP3 | — | **进行中**（2026-12-05；frontend 修复 `#`/`=>`/`()`/`block_allowed` 歧义——环形缓冲 `00 §5.9` 前端解析通过；slab/views 前端部分解析（unsafe/rawptr/match 待完善）；检查器类型推断限制——`Ok`/`Err`/`alloc_slice`/`USize` 内建未识别，0 诊断待 SP2 检查升级完善） |
 | SP7 | QEMU quickstart + LSP 骨架 | blinky→UART→环形缓冲 ≤ 2 小时（LS-P19）；LSP 诊断与 SARIF 同源 | SP6 | — | 未开始 |
 
 > **状态更新纪律（2026-11-28，随 0.1.2）**：任一 SP 状态变更必须**同批**登记证据锚（日期＋`results/` 路径或 tag）；「已完成」行的证据锚存在性、未开始行不得先行落报告、新报告必须在册，均由 [`tools/dag-check`](../tools/dag-check) 锚点差集机器校验（AGENTS 核心原则 10；SDD-Plus §8.2/§8.4）。
@@ -151,5 +151,6 @@
 | 0.1.5 | 2026-12-05 | SP3 完成：diagnostics.rs 8 种结构化 FixIt（AddAnnotation/AddMut/CopyValue/PromoteToHeap/NarrowRegion/AddRequires/AddDefer/UseRecover）+ LS-P17 validate + 诊断预算（max_diagnostics 100 截断）+ SARIF 2.1.0 JSON 手动输出 + selftest 集成；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 | 0.1.6 | 2026-12-05 | SP4 完成：interpreter.rs F0 子集小步语义解释器（Value/Env/InterpState/InterpResult + eval_expr/exec_block/exec_stmt）+ 差分测试脚手架（differential_test/check_agreement）+ selftest 6 项 + CLI interp 命令；frontend parse_primary 修复（单标识符 + parse_postfix 处理 .field）+ parse_block 尾表达式提取 + parse_stmt 可选分号；156 语料零失败；conformance 全绿；64 单元测试零回归 |
 | 0.1.7 | 2026-12-05 | SP5 完成：tools/lsfmt 独立 crate（token 级重格式化器：fn/struct/enum/let/if/while/for/match/struct_lit/array/tuple/binary/unary/field/index/call + 注释保留 + fallback 透传）+ CLI（格式化/--check）+ 5 单元测试全过；核心构造幂等 53/156，复杂构造（contracts/effects/generics）幂等待后续完善 |
+| 0.1.8 | 2026-12-05 | SP6 进行中：frontend 修复 `#`/`?` 标点 + `=>` 双字符运算符 + `()` 单元表达式 + `block_allowed` 歧义消除（struct_lit vs block in if-condition）；环形缓冲 `00 §5.9` 前端解析通过；slab/views 前端部分解析（unsafe/rawptr/match 待完善）；检查器类型推断限制（Ok/Err/alloc_slice/USize 内建未识别）；156 语料零失败；conformance 全绿；64+5 单元测试零回归 |
 
 > AI生成
