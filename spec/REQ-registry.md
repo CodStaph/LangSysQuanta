@@ -15,9 +15,9 @@
 
 ---
 
-## 1. AC·诊断码（`REQ-001..REQ-044`）
+## 1. AC·诊断码（`REQ-001..REQ-056`）
 
-> 来源：`spec/diagnostics.md` §1（42 码）+ `spec/bls.md` §5.1（B-LS 专属 4 码）；
+> 来源：`spec/diagnostics.md` §1（53 码，含 2026-12-06 批量登记的 ls-sem 内部码 11 项，注册面与实现面完全对齐）+ `spec/bls.md` §5.1（B-LS 专属 4 码）；
 > `E-LS-REGION-ESCAPE` 双源登记（语言码 + B-LS 实现码）。
 > 「语料未建」= 该码尚无负例语料（可执行性缺口登记，接入时补行）；
 > 分工与 R1–R8 侧写见 `spec/feature-coverage.md` §3/§4。
@@ -39,25 +39,25 @@
 | REQ-013 | diagnostics.md §1 | AC·诊断码 | `E-LS-ABI` | — | 语料未建 | — | spec-only |
 | REQ-014 | diagnostics.md §1 | AC·诊断码 | `E-LS-BOUNDS` | — | 语料未建（UB-1 oracle 路径规划中） | — | spec-only |
 | REQ-015 | diagnostics.md §1 | AC·诊断码 | `E-LS-OVERFLOW` | — | 语料未建（UB-6：语言定义 wrapping） | — | spec-only |
-| REQ-016 | diagnostics.md §1 | AC·诊断码 | `E-LS-RECURSION` | — | 语料未建 | — | spec-only |
-| REQ-017 | diagnostics.md §1 | AC·诊断码 | `E-LS-COMPTIME` | bootstrap/bls/tests/contracts.ls | bootstrap/bls/tests/reject/comptime_assert.ls、bootstrap/bls/tests/reject/comptime_nonconst.ls、bootstrap/bls/tests/reject/bls_comptime.ls | bootstrap B5-11；S0′ SP2（G4-4 求值器，06 §1） | 可执行（B-LS 基础形式） |
-| REQ-018 | diagnostics.md §1 | AC·诊断码 | `E-LS-PROV` | — | 语料未建（RTT v1 模型已机械化） | lean/LSys/Provenance.lean（T4b） | spec-only＋模型机械化 |
+| REQ-016 | diagnostics.md §1 | AC·诊断码 | `E-LS-RECURSION` | — | tests/conformance/checker-spike/reject/E-LS-RECURSION-unbounded.ls | checker-spike（Dossier B：无界自调用；2026-12-06 G4-07 补嵌轮） | 可执行（checker-spike） |
+| REQ-017 | diagnostics.md §1 | AC·诊断码 | `E-LS-COMPTIME` | bootstrap/bls/tests/contracts.ls、tests/conformance/accept/accept-comptime-const-expr.ls | bootstrap/bls/tests/reject/comptime_assert.ls、bootstrap/bls/tests/reject/comptime_nonconst.ls、bootstrap/bls/tests/reject/bls_comptime.ls、tests/conformance/reject/E-LS-COMPTIME-nonconst.ls（ls-sem：运行值入 comptime 块） | bootstrap B5-11；S0′ SP2（G4-4 求值器，06 §1） | 可执行（B-LS＋ls-sem） |
+| REQ-018 | diagnostics.md §1 | AC·诊断码 | `E-LS-PROV` | — | tests/conformance/checker-spike/reject/E-LS-PROV-double-free.ls | lean/LSys/Provenance.lean（T4b）；checker-spike（契约视角：重复 free，2026-12-06） | 模型机械化＋可执行（checker-spike） |
 | REQ-019 | diagnostics.md §1 | AC·诊断码 | `E-LS-IRQ` | — | tests/conformance/reject/E-LS-IRQ-r6-lock-rank.ls | ls-sem R6 | 可执行 |
 | REQ-020 | diagnostics.md §1 | AC·诊断码 | `E-LS-MATCH` | — | 语料未建 | — | spec-only |
-| REQ-021 | diagnostics.md §1 | AC·诊断码 | `E-LS-ARITY` | bootstrap/bls/tests/funcs.ls | bootstrap/bls/tests/reject/bls_arity.ls、bootstrap/bls/tests/reject/gen_struct_new_arity.ls | bootstrap B0；R2.6-B | 可执行（B-LS） |
-| REQ-022 | diagnostics.md §1 | AC·诊断码 | `E-LS-DUP` | bootstrap/bls/tests/funcs.ls | bootstrap/bls/tests/reject/bls_dup_fn.ls、bootstrap/bls/tests/reject/bls_dup_impl.ls、bootstrap/bls/tests/reject/bls_region_dup.ls | bootstrap B0/B2 | 可执行（B-LS） |
-| REQ-023 | diagnostics.md §1 | AC·诊断码 | `E-LS-BUFFER-CAP` | tools/ls-sem/tests/surface.rs（内嵌） | tools/ls-sem/tests/surface.rs | ls-sem | 可执行 |
+| REQ-021 | diagnostics.md §1 | AC·诊断码 | `E-LS-ARITY` | bootstrap/bls/tests/funcs.ls、tests/conformance/accept/combined-region-borrow-contract.ls | bootstrap/bls/tests/reject/bls_arity.ls、bootstrap/bls/tests/reject/gen_struct_new_arity.ls、tests/conformance/reject/E-LS-ARITY-call.ls（ls-sem） | bootstrap B0；R2.6-B；ls-sem（2026-12-06） | 可执行（B-LS＋ls-sem） |
+| REQ-022 | diagnostics.md §1 | AC·诊断码 | `E-LS-DUP` | bootstrap/bls/tests/funcs.ls、tests/conformance/accept/combined-spawn-iso-atomic.ls | bootstrap/bls/tests/reject/bls_dup_fn.ls、bootstrap/bls/tests/reject/bls_dup_impl.ls、bootstrap/bls/tests/reject/bls_region_dup.ls、tests/conformance/reject/E-LS-DUP-fn.ls（ls-sem） | bootstrap B0/B2；ls-sem（2026-12-06） | 可执行（B-LS＋ls-sem） |
+| REQ-023 | diagnostics.md §1 | AC·诊断码 | `E-LS-BUFFER-CAP` | tools/ls-sem/tests/surface.rs（内嵌）、tests/conformance/accept/accept-alloc-within-budget.ls | tools/ls-sem/tests/surface.rs、tests/conformance/reject/E-LS-BUFFER-CAP-push.ls | ls-sem | 可执行 |
 | REQ-024 | diagnostics.md §1 | AC·诊断码 | `E-LS-MONO-SIZE` | — | 语料未建 | — | spec-only |
-| REQ-025 | diagnostics.md §1 | AC·诊断码 | `E-LS-STATIC` | — | 语料未建 | — | spec-only |
+| REQ-025 | diagnostics.md §1 | AC·诊断码 | `E-LS-STATIC` | — | tests/conformance/checker-spike/reject/E-LS-STATIC-top-mut.ls | checker-spike（`static mut` 顶层拒绝；2026-12-06 G4-07 补嵌轮） | 可执行（checker-spike） |
 | REQ-026 | diagnostics.md §1 | AC·诊断码 | `E-LS-ERROR-SIZE` | — | 语料未建 | — | spec-only |
 | REQ-027 | diagnostics.md §1 | AC·诊断码 | `E-LS-TRUST` | — | 语料未建 | — | spec-only |
-| REQ-028 | diagnostics.md §1 | AC·诊断码 | `E-LS-PROFILE` | — | 语料未建 | — | spec-only |
+| REQ-028 | diagnostics.md §1 | AC·诊断码 | `E-LS-PROFILE` | — | tests/conformance/checker-spike/reject/E-LS-PROFILE-boundary-ref-param.ls | checker-spike（`#[boundary]` 携 ref 参数；ls-sem target 模块另有发码点，待语料） | 可执行（checker-spike） |
 | REQ-029 | diagnostics.md §1 | AC·诊断码 | `E-LS-COHERENCE` | — | 语料未建 | — | spec-only |
-| REQ-030 | diagnostics.md §1 | AC·诊断码 | `E-LS-LEAK` | — | 语料未建 | — | spec-only |
-| REQ-031 | diagnostics.md §1 | AC·诊断码 | `E-LS-STACK` | — | 语料未建 | — | spec-only |
-| REQ-032 | diagnostics.md §1 | AC·诊断码 | `E-LS-CAPCTX` | — | 语料未建 | S0′ SP2（C-1 模块 cap，06 §1） | spec-only |
+| REQ-030 | diagnostics.md §1 | AC·诊断码 | `E-LS-LEAK` | — | tests/conformance/checker-spike/reject/E-LS-LEAK-drop-linear.ls | checker-spike（`let _ = t` 丢弃线性 DmaToken；2026-12-06） | 可执行（checker-spike） |
+| REQ-031 | diagnostics.md §1 | AC·诊断码 | `E-LS-STACK` | — | tests/conformance/checker-spike/reject/E-LS-STACK-bound-exceeds.ls | checker-spike（bound×128B ≥ 8KiB 静态栈预算；2026-12-06） | 可执行（checker-spike） |
+| REQ-032 | diagnostics.md §1 | AC·诊断码 | `E-LS-CAPCTX` | — | tests/conformance/checker-spike/reject/E-LS-CAPCTX-unsafe-no-cap.ls（ls-sem 侧 checker_source 的 validate() 诊断目前为 C-1 存根丢弃，见 tools/corpus-coverage 豁免注） | S0′ SP2（C-1 模块 cap，06 §1）；checker-spike | 可执行（checker-spike；ls-sem 面待存根修复） |
 | REQ-033 | diagnostics.md §1 | AC·诊断码 | `E-LS-ATTR` | — | 语料未建 | — | spec-only |
-| REQ-034 | diagnostics.md §1 | AC·诊断码 | `E-LS-DIAL` | — | 语料未建 | — | spec-only |
+| REQ-034 | diagnostics.md §1 | AC·诊断码 | `E-LS-DIAL` | — | tests/conformance/checker-spike/reject/E-LS-DIAL-bounds-off-no-contract.ls | checker-spike（`#[bounds(off)]` 无契约；ls-sem 面同存根） | 可执行（checker-spike；ls-sem 面待存根修复） |
 | REQ-035 | diagnostics.md §1 | AC·诊断码 | `W-LS-STACK` | — | 语料未建（UB-13 模型已机械化） | lean/LSys/Stack.lean（T4d） | spec-only＋模型机械化 |
 | REQ-036 | diagnostics.md §1 | AC·诊断码 | `W-LS-UNSAFE-DENSITY` | — | 语料未建 | — | spec-only |
 | REQ-037 | diagnostics.md §1 | AC·诊断码 | `W-LS-NONDET` | — | 语料未建 | — | spec-only |
@@ -69,6 +69,17 @@
 | REQ-043 | bls.md §5.1 | AC·诊断码 | `E-LS-NO-IMPL` | bootstrap/bls/tests/gen_struct.ls | bootstrap/bls/tests/reject/bls_no_impl.ls、bootstrap/bls/tests/reject/trait_call_no_impl.ls、bootstrap/bls/tests/reject/impl_add_int.ls、bootstrap/bls/tests/reject/struct_add_no_impl.ls | bootstrap B7/R2.6-C/R2.6-E（R3.6 结构化） | 可执行（B-LS） |
 | REQ-044 | diagnostics.md §1（TM-0 登记） | AC·诊断码 | `E-LS-MODE` | tests/conformance/accept/accept-mode-return-owned.ls | tests/conformance/reject/E-LS-MODE-return-ref-direct.ls | ls-sem（TM-0 等价类：`ref` 借出本体直接返回；ls-sem 骨架实发码经 00 §6.4 补登记，SDD-Plus §4.6） | 可执行 |
 | REQ-045 | diagnostics.md §1（2026-12-06 补登记） | AC·诊断码 | `E-LS-FOR` | tests/conformance/accept/accept-g4-6-for-slice-iterable.ls | tests/conformance/reject/E-LS-FOR-for-int-iterable.ls | ls-sem G4-6（for/Iterator 协议，S0′ SP2，06 §1；码由 SP2 实发、06 0.1.16 补登记，SDD-Plus §4.6） | 可执行 |
+| REQ-046 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-TYPE` | tests/conformance/accept/combined-region-borrow-contract.ls | tests/conformance/reject/E-LS-TYPE-annot-string.ls、tests/conformance/reject/E-LS-TYPE-param-mismatch.ls、tests/conformance/reject/E-LS-TYPE-blinky-sum-string.ls（SP7 嵌补） | ls-sem（检查期类型不匹配；SDD-Plus §4.6 批量登记） | 可执行 |
+| REQ-047 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-UNBOUND` | tests/conformance/accept/accept-g4-6-for-slice-iterable.ls | tests/conformance/reject/E-LS-UNBOUND-undeclared-name.ls | ls-sem（未绑定名称） | 可执行 |
+| REQ-048 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-UNKNOWN-TYPE` | tests/conformance/accept/accept-r8-iso-spawn.ls | tests/conformance/reject/E-LS-UNKNOWN-TYPE-let-annotation.ls、tests/conformance/reject/E-LS-UNKNOWN-TYPE-kernel-typo.ls（SP6 嵌补）、tests/conformance/reject/E-LS-UNKNOWN-TYPE-budget-101.ls（SP3 预算截断嵌补） | ls-sem（未知类型名） | 可执行 |
+| REQ-049 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-UNKNOWN-FIELD` | tests/conformance/accept/accept-struct-field-read.ls | tests/conformance/reject/E-LS-UNKNOWN-FIELD-struct-typo.ls、tests/conformance/reject/E-LS-UNKNOWN-FIELD-ring-typo.ls、tests/conformance/reject/E-LS-UNKNOWN-FIELD-views-typo.ls、tests/conformance/reject/E-LS-UNKNOWN-FIELD-slab-typo.ls（SP6 三双子嵌补） | ls-sem（未知字段访问） | 可执行 |
+| REQ-050 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-TRAIT` | tests/conformance/accept/accept-trait-known-bound.ls | tests/conformance/reject/E-LS-TRAIT-unknown-bound.ls | ls-sem（未知 trait bound） | 可执行 |
+| REQ-051 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-REGION` | tests/conformance/accept/accept-r5-two-regions-disjoint.ls | tests/conformance/reject/E-LS-REGION-shadow.ls | ls-sem（region 名遮蔽） | 可执行 |
+| REQ-052 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-QUESTION` | tests/conformance/accept/accept-question-propagation.ls | tests/conformance/reject/E-LS-QUESTION-misuse.ls（SP4 嵌补） | ls-sem（`?` 传播上下文非法） | 可执行 |
+| REQ-053 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-INFER` | tests/conformance/accept/accept-g4-6-for-slice-iterable.ls | tests/conformance/reject/E-LS-INFER-unresolved-wildcard.ls | ls-sem（推断留未解析变量） | 可执行 |
+| REQ-054 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-ALLOC` | tests/conformance/accept/accept-alloc-within-budget.ls | tests/conformance/reject/E-LS-ALLOC-buffer-budget.ls | ls-sem（检查期 arena 预算超限） | 可执行 |
+| REQ-055 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-PARSE` | 全部 tracked `.ls`（surface 门即正例面） | 负例结构性不建（解析错误负例天然在 EBNF 可接受面之外，与 surface 门互斥；见 `tools/corpus-coverage` 豁免注） | ls-sem（解析期） | 实现＋登记（负例豁免留档） |
+| REQ-056 | diagnostics.md §1（2026-12-06 批量登记） | AC·诊断码 | `E-LS-SLICE` | tools/ls-sem/tests/fixtures（运行期面） | 负例结构性不建（解释器运行期面，check 期不可观测；见 `tools/corpus-coverage` 豁免注） | ls-sem（解释器运行期） | 实现＋登记（负例豁免留档） |
 
 ---
 

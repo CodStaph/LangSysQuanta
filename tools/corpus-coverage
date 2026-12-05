@@ -91,6 +91,21 @@ POSITIVE_MAP: dict[str, list[str]] = {
     "E-LS-REGION-ESCAPE": [
         "accept/combined-region-borrow-contract.ls",
     ],
+    # TM-0 second batch (2026-12-06, G4-07 backfill round): the ls-sem
+    # registered internal codes arrived with dual examples in the same batch.
+    "E-LS-ARITY": ["accept/combined-region-borrow-contract.ls"],
+    "E-LS-ALLOC": ["accept/accept-alloc-within-budget.ls"],
+    "E-LS-BUFFER-CAP": ["accept/accept-alloc-within-budget.ls"],
+    "E-LS-COMPTIME": ["accept/accept-comptime-const-expr.ls"],
+    "E-LS-DUP": ["accept/combined-spawn-iso-atomic.ls"],
+    "E-LS-INFER": ["accept/accept-g4-6-for-slice-iterable.ls"],
+    "E-LS-QUESTION": ["accept/accept-question-propagation.ls"],
+    "E-LS-REGION": ["accept/accept-r5-two-regions-disjoint.ls"],
+    "E-LS-TRAIT": ["accept/accept-trait-known-bound.ls"],
+    "E-LS-TYPE": ["accept/combined-region-borrow-contract.ls"],
+    "E-LS-UNBOUND": ["accept/accept-g4-6-for-slice-iterable.ls"],
+    "E-LS-UNKNOWN-FIELD": ["accept/accept-struct-field-read.ls"],
+    "E-LS-UNKNOWN-TYPE": ["accept/accept-r8-iso-spawn.ls"],
     # checker-spike adjudicated codes: positives live in checker-spike/accept
     "E-LS-EFFECT": [
         "checker-spike/accept/accept-unsafe-trusted-lock.ls",
@@ -104,19 +119,20 @@ POSITIVE_MAP: dict[str, list[str]] = {
     ],
 }
 
-# 2026-11-28 one-shot snapshot at gate adoption (TM-0): implementation codes
-# without a negative corpus on that date.  Append-only honest grandfathering;
-# trimming an entry means its corpus arrived (keep the entry deleted only by
-# a Change Log'd spec revision with the corpus in the same batch).
+# 2026-11-28 one-shot snapshot at gate adoption (TM-0); trimmed 2026-12-06
+# when the G4-07 backfill round landed dual examples for 21 codes (TM-0
+# second batch). Remaining entries are structural exclusions, documented:
+#   * E-LS-PARSE  - a parse-error negative is by definition outside the frozen
+#     EBNF accept face, which the surface gate requires of every tracked .ls;
+#   * E-LS-CAP    - emitted by ls-sem cap_context.rs but unreachable through
+#     `ls-sem check`: check_source registers modules yet discards the
+#     validate() diagnostics (C-1 stub, fix tracked for a later milestone);
+#   * E-LS-SLICE  - ls-sem runtime (interp) face: fires at interpreter run
+#     time, not at check time; conformance-run's reject harness cannot
+#     observe it;
+#   * E-LS-ABI    - registered code, not emitted by either checker today.
 EXEMPT_BASELINE: set[str] = {
-    "E-LS-ABI", "E-LS-ALLOC", "E-LS-ARITY", "E-LS-BUFFER-CAP",
-    "E-LS-CAP", "E-LS-CAPCTX", "E-LS-COMPTIME", "E-LS-DIAL", "E-LS-DUP",
-    "E-LS-INFER", "E-LS-PARSE", "E-LS-PROFILE",
-    "E-LS-QUESTION", "E-LS-REGION", "E-LS-SLICE", "E-LS-STATIC",
-    "E-LS-TRAIT", "E-LS-TYPE", "E-LS-UNBOUND", "E-LS-UNKNOWN-FIELD",
-    "E-LS-UNKNOWN-TYPE",
-    # checker-spike implementation face without negatives as of snapshot:
-    "E-LS-LEAK", "E-LS-PROV", "E-LS-RECURSION", "E-LS-STACK",
+    "E-LS-ABI", "E-LS-CAP", "E-LS-PARSE", "E-LS-SLICE",
 }
 
 # B-LS codes are adjudicated by bootstrap/ci scripts, not by ls-sem;

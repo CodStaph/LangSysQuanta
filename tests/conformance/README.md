@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：12 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：17 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -34,7 +34,13 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   ≥3 规则叠加防误报）；
   G4-6 新增（E-LS-FOR 正例，2026-12-06）：
   `accept-g4-6-for-slice-iterable.ls`（`for` 迭代 Slice 走 Iterator 协议）；
-- `reject/`：14 条，全部由 **ls-sem** 判定（含期望码）：
+  TM-0 第二批正例（2026-12-06 G4-07 补嵌轮）：
+  `accept-alloc-within-budget.ls`（E-LS-ALLOC/E-LS-BUFFER-CAP）、
+  `accept-comptime-const-expr.ls`（E-LS-COMPTIME）、
+  `accept-question-propagation.ls`（E-LS-QUESTION：Result 链 `?` 传播）、
+  `accept-struct-field-read.ls`（E-LS-UNKNOWN-FIELD）、
+  `accept-trait-known-bound.ls`（E-LS-TRAIT）；
+- `reject/`：34 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -47,8 +53,24 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   合盖逃逸空间，诊断优先级见 spec/feature-coverage.md §4）、
   `E-LS-FOR-for-int-iterable.ls`（G4-6：iterable 非 Range/Slice/Iterator，2026-12-06；
   该码由 SP2 的 ls-sem 实发、本次补登记入 spec/diagnostics.md）；
-- `checker-spike/`：4 条 accept + 7 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
-  `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料）。ls-sem 的 surface
+  TM-0 第二批新增（2026-12-06 G4-07 补嵌轮，13 条）：
+  `E-LS-ALLOC-buffer-budget.ls`、`E-LS-ARITY-call.ls`、`E-LS-BUFFER-CAP-push.ls`、
+  `E-LS-COMPTIME-nonconst.ls`、`E-LS-DUP-fn.ls`、`E-LS-INFER-unresolved-wildcard.ls`、
+  `E-LS-REGION-shadow.ls`、`E-LS-TRAIT-unknown-bound.ls`、
+  `E-LS-TYPE-annot-string.ls`、`E-LS-TYPE-param-mismatch.ls`、
+  `E-LS-UNBOUND-undeclared-name.ls`、`E-LS-UNKNOWN-FIELD-struct-typo.ls`、
+  `E-LS-UNKNOWN-TYPE-let-annotation.ls`；
+  G4-07 历史补嵌负例（随对应 feat 提交入库）：
+  `E-LS-QUESTION-misuse.ls`（SP4）、`E-LS-TYPE-blinky-sum-string.ls`（SP7）、
+  `E-LS-UNKNOWN-FIELD-{ring,views,slab}-typo.ls`（SP6 三双子）、
+  `E-LS-UNKNOWN-TYPE-kernel-typo.ls`（SP6）、`E-LS-UNKNOWN-TYPE-budget-101.ls`
+  （SP3 预算截断，101 条未知类型注解）；
+- `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
+  `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
+  补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
+  `E-LS-RECURSION-unbounded`、`E-LS-STACK-bound-exceeds`、`E-LS-STATIC-top-mut`、
+  `E-LS-PROFILE-boundary-ref-param`、`E-LS-CAPCTX-unsafe-no-cap`、
+  `E-LS-DIAL-bounds-off-no-contract`）。ls-sem 的 surface
   尚未覆盖这些构造，因此由 checker-spike 继续守；
 - `pending/`：**0 条**（2026-10-19 全部迁移）。
 
@@ -77,6 +99,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-06 | G4-07 补嵌轮（TM-0 第二批）：reject +20（13 顶层 + 7 历史嵌补）、accept +5、checker-spike reject +8；ls-sem 内部码登记 51 码（00 §6.4 +9：TYPE/UNBOUND/UNKNOWN-TYPE/UNKNOWN-FIELD/TRAIT/REGION/QUESTION/INFER/ALLOC）；corpus-coverage 豁免 25→4（余项 PARSE/CAP/SLICE/ABI＝结构性豁免，理由内嵌工具注释）；red-timing 9 笔历史 G4-07 违例经历史手术清零（语料随 feat 提交嵌补，SP1 用 Corpus-Ref 引 TM-0 批） |
 | 2026-12-06 | G4-6 双例补齐：accept +1（`for` 迭代 Slice）、reject +1（`E-LS-FOR`，iterable 为 Int）；`E-LS-FOR` 补登记入 `spec/diagnostics.md`（码由 SP2 ls-sem 实发） |
 | 2026-11-28 | TM-0 双例规则首批：reject +3（ALIAS 动态下标、MOVE 重绑、MODE 直返 ref）；accept +5（MODE/MOVE/IRQ 边界内侧 ×3、组合正例 ×2，[`spec/test-matrix.md`](../../spec/test-matrix.md)） |
 | 2026-10-19 | R2/R5/R6/R8 的 15 条从 `pending/` 迁入 `accept/`/`reject/`（ls-sem 实现） |

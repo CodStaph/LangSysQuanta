@@ -35,6 +35,17 @@
 | `E-LS-IRQ` | 中断域/锁 rank 违反 | Enforced | 调整 rank/移出 ISR |
 | `E-LS-MATCH` | `match` 不穷尽 / 模式类型不符 | Enforced | 补分支/改模式 |
 | `E-LS-FOR` | `for` 的 iterable 非 `Range`/`Slice`/`Iterator`（G4-6 迭代协议） | Enforced | 换迭代协议对象/改索引遍历 |
+| `E-LS-TYPE` | 类型不匹配（let 注解/调用实参/运算分量/传播上下文，ls-sem 检查期） | Enforced | 修正注解或实参类型 |
+| `E-LS-UNBOUND` | 未绑定名称：使用未声明的变量/函数（ls-sem 检查期） | Enforced | 先声明或修正名称 |
+| `E-LS-UNKNOWN-TYPE` | 未知类型名（注解引用未定义类型，ls-sem 检查期） | Enforced | 改用已定义类型或先定义 |
+| `E-LS-UNKNOWN-FIELD` | 未知字段/成员访问（ls-sem 检查期） | Enforced | 修正字段名或补字段 |
+| `E-LS-TRAIT` | 未知 trait bound：泛型约束不在已知集（Copy/Eq/Ord/Arith/Alloc） | Enforced | 使用已知 bound |
+| `E-LS-REGION` | region 名遮蔽外层活跃 region（ls-sem 检查期） | Enforced | 内层 region 改名 |
+| `E-LS-QUESTION` | `?` 用在非 `Result`/`Option` 值上（传播上下文非法） | Enforced | 修正传播链或返回类型 |
+| `E-LS-INFER` | 类型推断留下未解析类型变量（通配/空上下文） | Enforced | 补类型注解或推断上下文 |
+| `E-LS-ALLOC` | 检查期静态 arena 预算超限（含 Buffer 容量超预算） | Enforced | 降低容量或调整 `--arena-budget` |
+| `E-LS-PARSE` | 源码不在冻结 EBNF 可接受面内（ls-sem 解析期；负例语料因 surface 门互斥结构性不建） | Enforced | 修正语法 |
+| `E-LS-SLICE` | 切片运行期越界/使用已释放缓冲（ls-sem 解释器运行期面，check 期不可观测） | Enforced(运行期) | 修正边界/延长生命周期 |
 | `E-LS-ARITY` | 调用实参个数/类型位置不匹配 | Enforced（片段） | 修正实参/签名 |
 | `E-LS-DUP` | 重复定义：函数/字段/变体同名 | Enforced（片段） | 改名/合并 |
 | `E-LS-BUFFER-CAP` | `Buffer[T]` 超出静态容量 | Enforced（片段） | 扩容 / `push` 前检查 `len < cap` |
@@ -75,6 +86,6 @@
 - 本地检查：`python tools/diag-extract --check`（golden diff）；
   重新生成：`python tools/diag-extract --write`。
 - 发布/CI 检出没有 `00`，`--check` 输出 INFO 并退出 0：无法比较，不是失败。
-- 抽取范围：`00 §6.4` 的整张表（42 个码位）；B-LS 专属码另计。
+- 抽取范围：`00 §6.4` 的整张表（53 个码位）；B-LS 专属码另计。
 
 > AI生成
