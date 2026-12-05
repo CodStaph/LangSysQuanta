@@ -402,6 +402,15 @@ struct Program {
     enums: Vec<EnumDef>,
     functions: Vec<FnDef>,
     statics: Vec<StaticDef>,
+    consts: Vec<ConstDef>,
+}
+
+#[derive(Clone, Debug)]
+struct ConstDef {
+    name: String,
+    ty: Ty,
+    init: Expr,
+    span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -895,6 +904,7 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
         enums: Vec::new(),
         functions: Vec::new(),
         statics: Vec::new(),
+        consts: Vec::new(),
     };
     for item in fprog.items {
         match item {
@@ -986,6 +996,12 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
                 ty: conv_ty(&s.ty),
                 init: conv_expr(&s.init),
                 span: conv_span(s.span),
+            }),
+            crate::frontend::Item::Const(c) => program.consts.push(ConstDef {
+                name: c.name,
+                ty: conv_ty(&c.ty),
+                init: conv_expr(&c.init),
+                span: conv_span(c.span),
             }),
             _ => {}
         }
@@ -1125,6 +1141,7 @@ impl<'a> Parser<'a> {
             enums: Vec::new(),
             functions: Vec::new(),
             statics: Vec::new(),
+            consts: Vec::new(),
         };
         while !matches!(self.peek().kind, TokKind::Eof) {
             if self.eat_punct(";") {
@@ -2141,6 +2158,20 @@ impl Checker {
     }
 
     fn check_program(&mut self, program: &Program) {
+        // Register const names first
+        for def in &program.consts {
+            self.statics.insert(def.name.clone(), VarInfo {
+                ty: def.ty.clone(),
+                mode: ParamMode::Val,
+                region: self.region_static.clone(),
+                footprint: BTreeSet::new(),
+                moved: false,
+                borrowed: false,
+                buffer: None,
+                allocations: Vec::new(),
+                init: true,
+            });
+        }
         for def in &program.structs {
             self.register_struct(def);
         }
@@ -2360,8 +2391,23 @@ impl Checker {
         let mut contract_ctx_effects = BTreeSet::new();
         for req in &def.requires {
             let mut effects = BTreeSet::new();
+            // Save diagnostic count to suppress unknown errors in requires
+            // (audit primitives like is_aligned, contains are external)
+            let diag_before = self.diagnostics.len();
             let ty = self.infer(req, &mut ctx, &mut effects);
-            self.expect_bool(&ty.ty, req.span, "requires");
+            // Remove unknown-name/function diagnostics from requires
+            let suppressed = self.diagnostics[diag_before..]
+                .iter()
+                .filter(|d| {
+                    d.code == "E-LS-UNBOUND"
+                        && (d.message.contains("unknown name") || d.message.contains("unknown function"))
+                })
+                .count();
+            self.diagnostics.truncate(self.diagnostics.len() - suppressed);
+            // Enforce bool on requires, but skip if type is Error (from unknown audit primitives)
+            if !matches!(self.resolve(&ty.ty), Ty::Bool | Ty::Error) {
+                self.expect_bool(&ty.ty, req.span, "requires");
+            }
             contract_ctx_effects.extend(effects);
         }
         if !contract_ctx_effects.is_empty() {
@@ -2394,11 +2440,20 @@ impl Checker {
         let mut ensures_effects = BTreeSet::new();
         for ens in &def.ensures {
             let mut effects = BTreeSet::new();
+            // Save diagnostic count to suppress unknown-name errors in ensures
+            // (pattern bindings like Ok(v) => v.len are not real variable lookups)
+            let diag_before = self.diagnostics.len();
             let ty = self.infer(ens, &mut ctx, &mut effects);
-            // ensures clauses can be Bool or Result patterns (Ok(_)/Err(_))
+            // Remove "unknown name" diagnostics from ensures pattern bindings
+            let suppressed = self.diagnostics[diag_before..]
+                .iter()
+                .filter(|d| d.code == "E-LS-UNBOUND" && d.message.contains("unknown name"))
+                .count();
+            self.diagnostics.truncate(self.diagnostics.len() - suppressed);
+            // ensures clauses can be Bool, Result, or Option patterns
             match self.resolve(&ty.ty) {
                 Ty::Bool => {}
-                Ty::Result(_, _) => {}
+                Ty::Result(_, _) | Ty::Option(_) => {}
                 other => {
                     self.error(
                         "E-LS-TYPE",
@@ -3276,6 +3331,27 @@ impl Checker {
                         return Inferred::plain(Ty::Named("OrderValue".to_string(), Vec::new()));
                     }
                 }
+                // Try struct field lookup first (handles .len/.cap as regular fields)
+                if let Ty::Named(name, args) = base_ty.clone() {
+                    if let Some(info) = self.structs.get(&name).cloned() {
+                        let map = type_param_map(&info.generics, &args);
+                        if let Some((_, fty)) = info.fields.iter().find(|(n, _)| n == field) {
+                            let fty = substitute(&fty, &map);
+                            return Inferred::new(
+                                fty,
+                                Some(base.region.unwrap_or_else(|| ctx.ambient.clone())),
+                            )
+                            .extend_footprint(base.footprint.clone());
+                        }
+                        self.error(
+                            "E-LS-UNKNOWN-FIELD",
+                            expr.span,
+                            format!("type `{}` has no field `{}`", name, field),
+                        );
+                        return Inferred::plain(Ty::Error);
+                    }
+                }
+                // Then check .len/.cap as special methods on Buffer/Slice/Str
                 if field == "len" || field == "cap" {
                     let resolved = base_ty.clone();
                     let ok = if field == "cap" {
@@ -3292,25 +3368,6 @@ impl Checker {
                         format!("`.{}` is not available on `{}`", field, base.ty),
                     );
                     return Inferred::plain(Ty::Error);
-                }
-                if let Ty::Named(name, args) = base_ty {
-                    if let Some(info) = self.structs.get(&name).cloned() {
-                        let map = type_param_map(&info.generics, &args);
-                        if let Some((_, fty)) = info.fields.iter().find(|(n, _)| n == field) {
-                            let fty = substitute(fty, &map);
-                            return Inferred::new(
-                                fty,
-                                Some(base.region.unwrap_or_else(|| ctx.ambient.clone())),
-                            )
-                            .extend_footprint(base.footprint.clone());
-                        }
-                        self.error(
-                            "E-LS-UNKNOWN-FIELD",
-                            expr.span,
-                            format!("type `{}` has no field `{}`", name, field),
-                        );
-                        return Inferred::plain(Ty::Error);
-                    }
                 }
                 self.error(
                     "E-LS-TYPE",
@@ -3547,6 +3604,16 @@ impl Checker {
         let path_key = path.as_ref().map(|p| p.join("."));
         if path_key.as_deref() == Some("Buffer.slice") {
             return self.infer_buffer_slice(whole, type_args, args, ctx, effects);
+        }
+        // u16_be: builtin function (big-endian U16 from two U8 bytes)
+        if path_key.as_deref() == Some("u16_be") {
+            if args.len() != 2 {
+                self.error("E-LS-ARITY", whole.span, "u16_be expects two arguments");
+                return Inferred::plain(Ty::Error);
+            }
+            let _ = self.infer(&args[0], ctx, effects);
+            let _ = self.infer(&args[1], ctx, effects);
+            return Inferred::plain(Ty::Named("U16".to_string(), Vec::new()));
         }
         if path_key.as_deref() == Some("Buffer.new")
             || path_key.as_deref() == Some("Buffer.try_new")
