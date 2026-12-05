@@ -2,6 +2,7 @@
 
 > **状态**：通过
 > **日期**：2026-12-05
+> commit：`555f0d900c7ec060e6f6754c50283f0e2fe41086`（P2-3 机检补录：本文件首次入库提交）
 > **证据**：`tools/ls-sem/src/diagnostics.rs` + `surface.rs` + `main.rs`
 
 ## 交付物

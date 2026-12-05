@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""fmt-idem: run the lsfmt idempotency + token-preservation gate on the S0' corpus.
+
+06 DoD item 3 (lsfmt idempotency): `fmt(fmt(x)) == fmt(x)` must hold on every
+corpus file. Each file is checked with `lsfmt --idem <file>`, which asserts:
+
+  1. idempotency   — format(format(src)) == format(src)
+  2. preservation  — lex(src) == lex(format(src))  (whitespace never matters)
+
+Preservation (2) is what makes idempotency structural: the second pass always
+processes the same token sequence, so a deterministic formatter cannot drift.
+
+Corpus (156 files, the same surface the S0' SP1..SP7 milestones measured):
+
+  bootstrap/bls/tests/*.ls                          118  (top-level only)
+  tests/syntax/00-s5/*.ls                            14  (00 §5 code blocks)
+  tests/conformance/accept/*.ls                      11
+  tests/conformance/checker-spike/accept/*.ls         4
+  dossiers/**/*.ls                                    9  (recursion 5, slab 2, views 2)
+
+The count 156 is asserted like conformance-run asserts its README counts:
+if the corpus surface changes, update this script in the same commit.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LSFMT_DIR = ROOT / "tools" / "lsfmt"
+EXPECTED_TOTAL = 156
+
+
+def binary() -> Path:
+    name = "lsfmt.exe" if os.name == "nt" else "lsfmt"
+    return LSFMT_DIR / "target" / "debug" / name
+
+
+def collect() -> list[Path]:
+    files: list[Path] = []
+    files += sorted((ROOT / "bootstrap" / "bls" / "tests").glob("*.ls"))
+    files += sorted((ROOT / "tests" / "syntax" / "00-s5").glob("*.ls"))
+    files += sorted((ROOT / "tests" / "conformance" / "accept").glob("*.ls"))
+    files += sorted((ROOT / "tests" / "conformance" / "checker-spike" / "accept").glob("*.ls"))
+    files += sorted((ROOT / "dossiers").rglob("*.ls"))
+    # de-dup (rglob + glob could overlap only through symlinks; be exact anyway)
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for f in files:
+        if f not in seen:
+            seen.add(f)
+            unique.append(f)
+    return unique
+
+
+def main() -> int:
+    build = subprocess.run(
+        ["cargo", "build", "--quiet", "--manifest-path", str(LSFMT_DIR / "Cargo.toml")],
+        capture_output=True,
+        text=True,
+    )
+    if build.returncode != 0:
+        print(build.stderr, file=sys.stderr)
+        return build.returncode
+
+    corpus = collect()
+    if len(corpus) != EXPECTED_TOTAL:
+        print(
+            f"corpus surface changed: {len(corpus)} files != {EXPECTED_TOTAL} "
+            "(update EXPECTED_TOTAL in this script in the same commit, "
+            "and re-check the S0' plan numbers)"
+        )
+        return 1
+
+    failures: list[str] = []
+    for path in corpus:
+        proc = subprocess.run(
+            [str(binary()), "--idem", str(path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if proc.returncode != 0:
+            out = (proc.stdout or "").strip()
+            failures.append(out)
+        rel = path.relative_to(ROOT)
+        print(f"PASS {rel}" if proc.returncode == 0 else f"FAIL {rel}")
+
+    if failures:
+        print("\nFAILURES:")
+        for f in failures:
+            print(f"  {f}")
+        print(f"SUMMARY FAIL ({len(failures)} failure(s) of {len(corpus)})")
+        return 1
+
+    print(f"SUMMARY PASS (idem=156/156, tokens-preserved=156/156, corpus={len(corpus)})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

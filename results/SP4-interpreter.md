@@ -2,6 +2,7 @@
 
 > **状态**：通过
 > **日期**：2026-12-05
+> commit：`0956976c9f63cbd95c276b2f13551f8fb3f4f413`（P2-3 机检补录：本文件首次入库提交）
 > **证据**：`tools/ls-sem/src/interpreter.rs` + `frontend.rs` 修复
 
 ## 交付物
