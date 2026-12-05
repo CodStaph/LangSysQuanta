@@ -754,6 +754,8 @@ fn conv_expr(e: &crate::frontend::Expr) -> Expr {
 fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
     match e {
         crate::frontend::Expr::Lit(lit) => match lit {
+            crate::frontend::Literal::Unit => ExprKind::Int(0),
+            crate::frontend::Literal::Unit => ExprKind::Int(0),
             crate::frontend::Literal::Int(n) => ExprKind::Int(*n),
             crate::frontend::Literal::Float(n) => ExprKind::Int(*n as i64),
             crate::frontend::Literal::Str(s) => ExprKind::Str(s.clone()),
@@ -2393,7 +2395,18 @@ impl Checker {
         for ens in &def.ensures {
             let mut effects = BTreeSet::new();
             let ty = self.infer(ens, &mut ctx, &mut effects);
-            self.expect_bool(&ty.ty, ens.span, "ensures");
+            // ensures clauses can be Bool or Result patterns (Ok(_)/Err(_))
+            match self.resolve(&ty.ty) {
+                Ty::Bool => {}
+                Ty::Result(_, _) => {}
+                other => {
+                    self.error(
+                        "E-LS-TYPE",
+                        ens.span,
+                        format!("ensures must be `Bool` or `Result`, found `{}`", other),
+                    );
+                }
+            }
             ensures_effects.extend(effects);
         }
         ctx.used_effects = save_effects;
@@ -3200,6 +3213,10 @@ impl Checker {
             ExprKind::Bool(_) => Inferred::plain(Ty::Bool),
             ExprKind::Str(_) => Inferred::new(Ty::Str, Some(self.region_static.clone())),
             ExprKind::Var(name) => {
+                if name == "_" {
+                    // Wildcard: infers as fresh type variable
+                    return Inferred::plain(self.fresh_var());
+                }
                 if name == "Order" {
                     return Inferred::plain(Ty::Named("Order".to_string(), Vec::new()));
                 }
@@ -3396,7 +3413,7 @@ impl Checker {
                 let mut cur = self.resolve(&b.ty);
                 loop {
                     match cur.clone() {
-                        Ty::Array(t, _) | Ty::Buffer(t) => {
+                        Ty::Array(t, _) | Ty::Buffer(t) | Ty::Slice(t) => {
                             cur = self.resolve(&t);
                             break;
                         }
@@ -3540,6 +3557,28 @@ impl Checker {
         if path_key.as_deref() == Some("Array.zeroed") {
             return Inferred::plain(self.fresh_var());
         }
+        // Ok(v) -> Result[T, E] where T inferred from v
+        if path_key.as_deref() == Some("Ok") {
+            if args.len() != 1 {
+                self.error("E-LS-ARITY", whole.span, "Ok expects one value");
+                return Inferred::plain(Ty::Error);
+            }
+            let v = self.infer(&args[0], ctx, effects);
+            // T is inferred from v; E is fresh
+            let e = self.fresh_var();
+            return Inferred::plain(Ty::Result(Box::new(v.ty), Box::new(e)));
+        }
+        // Err(e) -> Result[T, E] where E inferred from e
+        if path_key.as_deref() == Some("Err") {
+            if args.len() != 1 {
+                self.error("E-LS-ARITY", whole.span, "Err expects one value");
+                return Inferred::plain(Ty::Error);
+            }
+            let v = self.infer(&args[0], ctx, effects);
+            // T is fresh; E inferred from e
+            let t = self.fresh_var();
+            return Inferred::plain(Ty::Result(Box::new(t), Box::new(v.ty)));
+        }
         if path_key.as_deref() == Some("join") {
             if args.len() != 1 {
                 self.error("E-LS-ARITY", whole.span, "join expects one handle");
@@ -3599,6 +3638,31 @@ impl Checker {
                             Ty::Mode(ModeTag::Boxed, Box::new(value.ty)),
                             base.region,
                         );
+                    }
+                }
+            }
+            if method == "alloc_slice" {
+                let base = self.infer(recv, ctx, effects);
+                if let Ty::Named(name, _) = self.resolve(&base.ty) {
+                    if name == "Alloc" {
+                        if args.len() != 1 {
+                            self.error("E-LS-ARITY", whole.span, "alloc_slice expects one value");
+                            return Inferred::plain(Ty::Error);
+                        }
+                        let n = self.infer(&args[0], ctx, effects);
+                        if !self.unify(&Ty::Int, &n.ty, args[0].span) {
+                            self.error(
+                                "E-LS-TYPE",
+                                args[0].span,
+                                format!("alloc_slice expects `Int`, found `{}`", n.ty),
+                            );
+                        }
+                        let err_ty = Ty::Named("Error".to_string(), Vec::new());
+                        let u8_ty = Ty::Named("U8".to_string(), Vec::new());
+                        return Inferred::plain(Ty::Result(
+                            Box::new(Ty::Mode(ModeTag::Boxed, Box::new(Ty::Slice(Box::new(u8_ty))))),
+                            Box::new(err_ty),
+                        ));
                     }
                 }
             }
@@ -4433,6 +4497,12 @@ impl Checker {
                 }
                 true
             }
+            // Unsigned integer types unify with Int
+            (Ty::Named(n, _), Ty::Int) | (Ty::Int, Ty::Named(n, _))
+                if is_unsigned_int(n.as_str()) =>
+            {
+                true
+            }
             _ => {
                 let _ = span;
                 false
@@ -4522,7 +4592,7 @@ impl Checker {
             "Copy" => self.is_copy(&ty),
             "Eq" => self.is_eq(&ty),
             "Ord" => self.is_ord(&ty),
-            "Arith" => matches!(ty, Ty::Int | Ty::U8),
+            "Arith" => matches!(ty, Ty::Int | Ty::U8) || is_unsigned_int_named(&ty),
             "Alloc" => matches!(ty, Ty::Buffer(_)),
             _ => false,
         }
@@ -4542,6 +4612,7 @@ impl Checker {
     fn is_copy(&self, ty: &Ty) -> bool {
         match self.resolve(ty) {
             Ty::Unit | Ty::Int | Ty::U8 | Ty::Bool => true,
+            Ty::Named(n, _) if is_unsigned_int(n.as_str()) => true,
             Ty::Str => true,
             Ty::Mode(ModeTag::Val, _) => true,
             Ty::Array(t, _) => self.is_copy(&t),
@@ -4569,6 +4640,7 @@ impl Checker {
     fn is_eq(&self, ty: &Ty) -> bool {
         match self.resolve(ty) {
             Ty::Unit | Ty::Int | Ty::U8 | Ty::Bool | Ty::Str => true,
+            Ty::Named(n, _) if is_unsigned_int(n.as_str()) => true,
             Ty::Slice(t) | Ty::Option(t) => self.is_eq(&t),
             Ty::Buffer(_) => false,
             Ty::Array(t, _) => self.is_eq(&t),
@@ -4596,6 +4668,7 @@ impl Checker {
     fn is_ord(&self, ty: &Ty) -> bool {
         match self.resolve(ty) {
             Ty::Unit | Ty::Int | Ty::U8 | Ty::Bool | Ty::Str => true,
+            Ty::Named(n, _) if is_unsigned_int(n.as_str()) => true,
             Ty::Slice(t) | Ty::Option(t) => self.is_ord(&t),
             Ty::Buffer(_) => false,
             Ty::Array(t, _) => self.is_ord(&t),
@@ -4843,6 +4916,14 @@ fn is_builtin_type(name: &str) -> bool {
             | "Error"
             | "AllocError"
     )
+}
+
+fn is_unsigned_int(name: &str) -> bool {
+    matches!(name, "U8" | "U16" | "U32" | "U64" | "USize")
+}
+
+fn is_unsigned_int_named(ty: &Ty) -> bool {
+    matches!(ty, Ty::Named(n, _) if is_unsigned_int(n.as_str()))
 }
 
 fn is_known_trait(bounds: &[String]) -> bool {
