@@ -2447,7 +2447,10 @@ impl Checker {
             // Remove "unknown name" diagnostics from ensures pattern bindings
             let suppressed = self.diagnostics[diag_before..]
                 .iter()
-                .filter(|d| d.code == "E-LS-UNBOUND" && d.message.contains("unknown name"))
+                .filter(|d| {
+                    d.code == "E-LS-UNBOUND"
+                        && (d.message.contains("unknown name") || d.message.contains("unknown function"))
+                })
                 .count();
             self.diagnostics.truncate(self.diagnostics.len() - suppressed);
             // ensures clauses can be Bool, Result, or Option patterns
@@ -3275,6 +3278,10 @@ impl Checker {
                 if name == "Order" {
                     return Inferred::plain(Ty::Named("Order".to_string(), Vec::new()));
                 }
+                // Type names used as values (e.g., USize.MAX): return the type
+                if is_builtin_type(name) {
+                    return Inferred::plain(Ty::Named(name.clone(), Vec::new()));
+                }
                 if ctx.comptime_depth > 0 {
                     self.error(
                         "E-LS-COMPTIME",
@@ -3329,6 +3336,13 @@ impl Checker {
                 if let Ty::Named(n, _) = &base_ty {
                     if n == "Order" {
                         return Inferred::plain(Ty::Named("OrderValue".to_string(), Vec::new()));
+                    }
+                    // Type constants: USize.MAX, Int.MAX, etc.
+                    if field == "MAX" && is_unsigned_int(n) {
+                        return Inferred::plain(Ty::Named("USize".to_string(), Vec::new()));
+                    }
+                    if field == "MAX" && n == "Int" {
+                        return Inferred::plain(Ty::Int);
                     }
                 }
                 // Try struct field lookup first (handles .len/.cap as regular fields)
@@ -3645,6 +3659,14 @@ impl Checker {
             // T is fresh; E inferred from e
             let t = self.fresh_var();
             return Inferred::plain(Ty::Result(Box::new(t), Box::new(v.ty)));
+        }
+        // old(x): reference to pre-state in ensures clause — just returns x
+        if path_key.as_deref() == Some("old") {
+            if args.len() != 1 {
+                self.error("E-LS-ARITY", whole.span, "old expects one argument");
+                return Inferred::plain(Ty::Error);
+            }
+            return self.infer(&args[0], ctx, effects);
         }
         if path_key.as_deref() == Some("join") {
             if args.len() != 1 {
