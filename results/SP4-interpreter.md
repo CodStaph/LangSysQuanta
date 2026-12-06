@@ -59,4 +59,33 @@
 - **尾表达式**：函数体块的最后一个无分号 ExprStmt 作为返回值
 - **差分测试**：检查器 accept + 解释器不 trap = 一致；两者都 reject = 一致
 
+## DoD 第 7 条归档（2026-12-06 收官轮）
+
+**全语料差分实测：零分歧**（`python tools/diff-check`，293 文件）：
+
+| 类别 | 数 | 说明 |
+|---|---|---|
+| 一致（双接受） | 43 | 检查器接受且解释器产出值/发散 |
+| 一致（双拒绝） | 24 | 检查器拒绝且解释器语义 trap（如 unknown variable、越界） |
+| 静态缺口（不计分歧） | 38 | 检查器以静态规则拒绝（TYPE 14/TRAIT 5/EFFECT 6/QUESTION 3/…）而解释器正常运行——F0 解释器是**动态参考语义**（`spec/f0.md`），不是第二静态检查器 |
+| 空洞（排除） | 188 | entry-arity 61（参数入口约定）/ unsupported 125（F0 面外构造：泛型枚举/装箱/类型名值/内建字段）/ no-entry 2 |
+| **分歧** | **0** | 检查器接受但参考语义 trap＝不可靠信号——零发生 |
+
+裁定实现（单一事实源）：`interpreter::differential_report`（Rust）＋
+CLI `ls-sem diff <file>` 机读行；`tools/diff-check` 只读该行聚合。
+分类原则性修复：类型名字空间值（`Option`/`Box`/`A`/`heap` 等泛型枚举、
+区域名、类型名值）与内建类型字段访问的失败改报 `unsupported …`
+（F0 面外）而非 `unknown variable`（否则面外构造会伪装成「检查器不可靠」
+的假分歧；原先 24 个"假分歧"全部消解且 96 个碰巧一致被诚实重分类）。
+
+**DoD 第 7 条达成**：可比面上 `ls-sem check` 与 M4 解释器判定一致
+（67/67），静态缺口与空洞按面外边界如实列数。
+
+## 验收命令（增量）
+
+```bash
+python tools/diff-check      # 293 文件差分聚合（分歧须为 0）
+ls-sem diff <file.ls>        # 单文件机读裁定
+```
+
 > AI生成

@@ -12,6 +12,8 @@
 | `conformance-run` | `tests/conformance/{accept,reject}` 的 ls-sem 检查器门 | 可用 |
 | `fmt-idem` | 06 DoD 第 3 条语料幂等门：163 语料（bls 顶层 118 + 00-s5 14 + accept 18 + spike 4 + dossiers 9）全过 `lsfmt --idem`（幂等 + token 保留双断言）；语料计数漂移即 FAIL | 可用（SP5 收口 2026-12-06；C-1 批后 162→163） |
 | `fixit-rate` | 06 DoD 第 4 条测量门：`fixit_applicable_rate ≥ 0.5`（面 A＝环形缓冲试点＋dossiers；machine-applicable 由 ls-sem 单一事实源判定，读 `fixit:` 汇总行）；面 B（conformance reject）报告口径 | 可用（2026-12-06 DoD4 轮，实跑 A=1.000/B=0.827） |
+| `region-rate` | 06 DoD 第 5 条测量门：区域约束失败率 ≤30%（>30% 触发 LS-14）；面 A（2 试点＋dossiers）与面 B（约束实际发生语料面）双面输出，读 `region:` 汇总行 | 可用（2026-12-06 收官轮，实跑 B=84 约束/4 失败=4.8%；A 面分母空如实报告） |
+| `diff-check` | 06 DoD 第 7 条测量门：M4 解释器 vs 检查器差分（293 文件面）；一致/静态缺口/空洞三分聚合，分歧（检查器接受却 trap）即 FAIL；读 `ls-sem diff` 机读行，裁定单一事实源在 `interpreter::differential_report` | 可用（2026-12-06 收官轮，实跑 0 分歧：一致 67/静态缺口 38/空洞 188） |
 | `req-registry` | REQ 登记表（需求 ↔ AC ↔ 语料 ↔ 任务）四源同步＋文件引用存在性校验（G1-03） | 可用 |
 | `dag-check` | 计划表（04/05/06）依赖 DAG（无环＋无悬空，G3-04）＋锚点差集三查（完成行证据锚／未开始行无报告／报告在册，SDD-Plus §8.2/§8.4，AGENTS 原则 10） | 可用（本地全量；CI 无稿降级） |
 | `metrics` | 里程碑指标快照采集（SDD-Plus §10） | 可用 |
