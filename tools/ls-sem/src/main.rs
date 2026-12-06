@@ -237,6 +237,30 @@ fn main() -> ExitCode {
                     );
                 }
             }
+            // DoD4 measurement line: machine-applicable = the fix-it text
+            // parses into a structured FixIt (single source of truth in Rust;
+            // tools/fixit-rate reads this line instead of re-implementing
+            // the parse rules).
+            {
+                let total = report.diagnostics.len();
+                let with_fixit = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.fixit.is_some())
+                    .count();
+                let machine = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| {
+                        ls_sem::diagnostics::StructuredDiagnostic::from_diagnostic(d)
+                            .fixit
+                            .is_some()
+                    })
+                    .count();
+                println!(
+                    "fixit: diagnostics={total} with-fixit={with_fixit} machine-applicable={machine}"
+                );
+            }
             println!(
                 "ls-sem check: {} function(s), {} region(s), arena {}/{} bytes (high water {}, rejections {}, reclamations {})",
                 report.functions,

@@ -29,7 +29,7 @@ SP5 收口轮发现 red-timing 对 SP1–SP7 的 **9 笔**实现提交报 G4-07 
 | SP6 `4b318e2`→`427728d` | `E-LS-UNKNOWN-FIELD-views-typo.ls`（views 双子） | 同上 ✓ |
 | SP6 `898b432`→`24e544c` | `E-LS-UNKNOWN-FIELD-slab-typo.ls`（slab 双子） | 同上 ✓ |
 | SP6 `223f448`→`5db9b36` | `E-LS-UNKNOWN-TYPE-kernel-typo.ls`（内核类型双子） | 同上 ✓ |
-| SP7 `41d7bd3`→`1eca202` | `E-LS-TYPE-blinky-sum-string.ls`（blinky 双子） | worktree@1eca202：rc=1 ✓ |
+| SP7 `41d7bd3`→`1eca202` | `E-LS-TYPE-blinky-sum-string.ls`（blinky 双子；2026-12-06 DoD4 轮触发点修正为 `E-LS-TYPE-blinky-counter-annotation.ls`——原 sum-string 形态依赖当轮修复的标量骨架误报） | worktree@1eca202：rc=1 ✓ |
 | SP2-reg `5ea661f`→`845af3e` | `Corpus-Ref: 8136140…`（语料前移后自归 corpusref） | — |
 
 树校验：`git diff backup/main-pre-g407 main --stat` 恰为 7 个新负例文件

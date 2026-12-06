@@ -30,6 +30,14 @@ pub enum FixIt {
     AddDefer { span: Span },
     /// Suggest using `recover` to restore linear ownership
     UseRecover { span: Span },
+    /// Suggest correcting a name (field / type / function): machine-applicable
+    /// when the misspelling itself is the defect (fix the name `haed` …).
+    /// Added 2026-12-06 for the DoD4 fix-it coverage round.
+    FixName { old: String, span: Span },
+    /// Suggest declaring an unbound name before use.
+    AddDecl { name: String, span: Span },
+    /// Suggest removing an operator / a declaration (e.g. a stray `?`).
+    RemoveOp { what: String, span: Span },
 }
 
 impl FixIt {
@@ -44,6 +52,9 @@ impl FixIt {
             FixIt::AddRequires { .. } => Ok(()),
             FixIt::AddDefer { .. } => Ok(()),
             FixIt::UseRecover { .. } => Ok(()),
+            FixIt::FixName { .. } => Ok(()),
+            FixIt::AddDecl { .. } => Ok(()),
+            FixIt::RemoveOp { .. } => Ok(()),
         }
     }
 
@@ -58,6 +69,9 @@ impl FixIt {
             FixIt::AddRequires { clause, .. } => format!("add `requires {}`", clause),
             FixIt::AddDefer { .. } => "add `defer` for cleanup".to_string(),
             FixIt::UseRecover { .. } => "use `recover` to restore ownership".to_string(),
+            FixIt::FixName { old, .. } => format!("fix the name `{}`", old),
+            FixIt::AddDecl { name, .. } => format!("declare `{}` before use", name),
+            FixIt::RemoveOp { what, .. } => format!("remove {}", what),
         }
     }
 }
@@ -123,6 +137,31 @@ fn parse_fixit_text(text: &str, span: Span) -> Option<FixIt> {
         Some(FixIt::AddDefer { span })
     } else if t.contains("recover") {
         Some(FixIt::UseRecover { span })
+    } else if t.contains("declare `") {
+        // "declare `p` before use" (an unbound name whose fix is the
+        // declaration itself); checked before FixName so a combined
+        // "declare `p` … or fix the name" maps to the primary action.
+        let name = text.split('`').nth(1).unwrap_or("").to_string();
+        if name.is_empty() {
+            None
+        } else {
+            Some(FixIt::AddDecl { name, span })
+        }
+    } else if t.contains("fix the type name")
+        || t.contains("fix the field name")
+        || t.contains("fix the name")
+    {
+        let old = text.split('`').nth(1).unwrap_or("").to_string();
+        if old.is_empty() {
+            None
+        } else {
+            Some(FixIt::FixName { old, span })
+        }
+    } else if t.contains("remove") {
+        Some(FixIt::RemoveOp {
+            what: text.to_string(),
+            span,
+        })
     } else {
         None
     }
@@ -225,9 +264,35 @@ pub fn selftest() -> Result<(), String> {
         FixIt::AddRequires { clause: "x > 0".to_string(), span: Span::new(0, 0) },
         FixIt::AddDefer { span: Span::new(0, 0) },
         FixIt::UseRecover { span: Span::new(0, 0) },
+        FixIt::FixName { old: "haed".to_string(), span: Span::new(0, 0) },
+        FixIt::AddDecl { name: "p".to_string(), span: Span::new(0, 0) },
+        FixIt::RemoveOp { what: "`?`".to_string(), span: Span::new(0, 0) },
     ];
     for f in &fixes {
         f.validate().map_err(|e| format!("fix-it {} should be valid: {}", f, e))?;
+    }
+
+    // DoD4 round: the new patterns must parse into structured patches
+    let probe = |text: &str| {
+        let d = Diagnostic {
+            code: "E-LS-INIT",
+            span: Span::new(0, 0),
+            message: String::new(),
+            fixit: Some(text.to_string()),
+        };
+        StructuredDiagnostic::from_diagnostic(&d).fixit.is_some()
+    };
+    if !probe("declare `p` before use, or fix the name") {
+        return Err("AddDecl pattern not parsed".into());
+    }
+    if !probe("fix the field name `haed` or add the field") {
+        return Err("FixName pattern not parsed".into());
+    }
+    if !probe("remove the `?` or wrap the value") {
+        return Err("RemoveOp pattern not parsed".into());
+    }
+    if !probe("add type annotation `Int` or fix the initializer") {
+        return Err("AddAnnotation pattern not parsed".into());
     }
 
     // Diagnostic budget

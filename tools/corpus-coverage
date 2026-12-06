@@ -106,6 +106,10 @@ POSITIVE_MAP: dict[str, list[str]] = {
     "E-LS-UNBOUND": ["accept/accept-g4-6-for-slice-iterable.ls"],
     "E-LS-UNKNOWN-FIELD": ["accept/accept-struct-field-read.ls"],
     "E-LS-UNKNOWN-TYPE": ["accept/accept-r8-iso-spawn.ls"],
+    # C-1 module-cap faces (2026-12-06 DoD4 round)
+    "E-LS-CAP": ["accept/accept-c1-module-caps.ls"],
+    "E-LS-CAPCTX": ["accept/accept-c1-module-caps.ls"],
+    "E-LS-DIAL": ["accept/accept-c1-module-caps.ls"],
     # checker-spike adjudicated codes: positives live in checker-spike/accept
     "E-LS-EFFECT": [
         "checker-spike/accept/accept-unsafe-trusted-lock.ls",
@@ -120,19 +124,18 @@ POSITIVE_MAP: dict[str, list[str]] = {
 }
 
 # 2026-11-28 one-shot snapshot at gate adoption (TM-0); trimmed 2026-12-06
-# when the G4-07 backfill round landed dual examples for 21 codes (TM-0
-# second batch). Remaining entries are structural exclusions, documented:
+# when the G4-07 backfill round landed dual examples (TM-0 second batch)
+# and the DoD4 round wired the C-1 module-cap stub (CAP negative via
+# ls-sem's validate()). Remaining entries are structural exclusions,
+# documented:
 #   * E-LS-PARSE  - a parse-error negative is by definition outside the frozen
 #     EBNF accept face, which the surface gate requires of every tracked .ls;
-#   * E-LS-CAP    - emitted by ls-sem cap_context.rs but unreachable through
-#     `ls-sem check`: check_source registers modules yet discards the
-#     validate() diagnostics (C-1 stub, fix tracked for a later milestone);
 #   * E-LS-SLICE  - ls-sem runtime (interp) face: fires at interpreter run
 #     time, not at check time; conformance-run's reject harness cannot
 #     observe it;
 #   * E-LS-ABI    - registered code, not emitted by either checker today.
 EXEMPT_BASELINE: set[str] = {
-    "E-LS-ABI", "E-LS-CAP", "E-LS-PARSE", "E-LS-SLICE",
+    "E-LS-ABI", "E-LS-PARSE", "E-LS-SLICE",
 }
 
 # B-LS codes are adjudicated by bootstrap/ci scripts, not by ls-sem;

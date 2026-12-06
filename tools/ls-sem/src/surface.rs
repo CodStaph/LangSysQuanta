@@ -91,25 +91,40 @@ impl CheckReport {
 }
 
 pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
-    // C-1: module cap machine check
+    // C-1: module cap machine check. The frontend parses the module's
+    // attributes; they are loaded into a ModuleTree (caps / forbid /
+    // knobs), and validate() diagnostics join the report (they used to
+    // be computed and dropped — the C-1 stub fixed 2026-12-06).
+    let mut cap_diags: Vec<Diagnostic> = Vec::new();
     if let Ok(fprog) = crate::frontend::parse(src) {
         let mut tree = crate::cap_context::ModuleTree::new();
+        let mut last_module_span = Span::new(0, 0);
         for item in &fprog.items {
-            match item {
-                crate::frontend::Item::Module { path, .. } => {
-                    let name = path.join(".");
-                    let mut module = crate::cap_context::Module::new(name);
-                    // Attributes are parsed but caps are extracted from the frontend AST
-                    // For now, we just register the module (caps are checked via #[cap] in SP3)
-                    tree.add(module);
-                }
-                _ => {}
+            if let crate::frontend::Item::Module { path, attrs, span } = item {
+                let mut module = crate::cap_context::Module::new(path.join("."));
+                load_module_attrs(attrs, &mut module);
+                tree.add(module);
+                last_module_span = Span::new(span.start, span.end);
             }
         }
         for d in tree.validate() {
-            let (line, col) = line_col(src, 0);
-            let _ = (line, col);
-            // Module cap diagnostics are reported via the tree validation
+            let fixit = match d.code {
+                "E-LS-CAP" => Some("fix the Mmio range so that lo <= hi".to_string()),
+                "E-LS-CAPCTX" => Some(
+                    "remove the conflicting declaration (forbid(unsafe) vs cap(Unsafe))"
+                        .to_string(),
+                ),
+                "E-LS-DIAL" => Some(
+                    "remove the loosening knob; a child module may only tighten".to_string(),
+                ),
+                _ => None,
+            };
+            cap_diags.push(Diagnostic {
+                code: d.code,
+                span: last_module_span,
+                message: d.message,
+                fixit,
+            });
         }
     }
     let program = match parse(src) {
@@ -117,11 +132,13 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         Err(d) => {
             let mut checker = Checker::new(options);
             checker.diagnostics.push(d);
+            checker.diagnostics.extend(cap_diags);
             return checker.finish(0);
         }
     };
     let mut checker = Checker::new(options);
     checker.check_program(&program);
+    checker.diagnostics.extend(cap_diags);
     let mut report = checker.finish(program.functions.len());
     // SP3: diagnostic budget truncation
     let budget = crate::diagnostics::DiagnosticBudget {
@@ -328,7 +345,10 @@ fn lex(src: &str) -> Result<Vec<Token>, Diagnostic> {
             });
             continue;
         }
-        let two = if i + 1 < bytes.len() {
+        // Both bytes must be ASCII — slicing src[i..i+2] inside a
+        // multi-byte scalar (BOM) panics at a non-char boundary
+        // (same class as the frontend lexer fixed 2026-12-06).
+        let two = if i + 1 < bytes.len() && bytes[i].is_ascii() && bytes[i + 1].is_ascii() {
             Some(&src[i..i + 2])
         } else {
             None
@@ -358,7 +378,7 @@ fn lex(src: &str) -> Result<Vec<Token>, Diagnostic> {
             "E-LS-PARSE",
             start,
             i + ch.len_utf8(),
-            format!("unexpected character `{}`", ch),
+            format!("unexpected character U+{:04X} `{}`", ch as u32, ch),
         ));
     }
     out.push(Token {
@@ -2157,6 +2177,14 @@ impl Checker {
         self.diagnostics.push(err(code, span.start, span.end, msg));
     }
 
+    /// Like `error`, with a machine-applicable fix-it text (LS-P12/LS-P17:
+    /// common errors carry at least one fix-it; the text must be parseable
+    /// by diagnostics::parse_fixit_text into a structured FixIt).
+    fn error_fix(&mut self, code: &'static str, span: Span, msg: impl Into<String>, fixit: impl Into<String>) {
+        self.diagnostics
+            .push(err_fix(code, span.start, span.end, msg, fixit));
+    }
+
     fn check_program(&mut self, program: &Program) {
         // Register const names first
         for def in &program.consts {
@@ -2591,12 +2619,12 @@ impl Checker {
                     .map(|s| s.generics.len())
                     .or_else(|| self.enums.get(name).map(|e| e.generics.len()))
                 else {
-                    self.diagnostics.push(err(
+                    self.error_fix(
                         "E-LS-UNKNOWN-TYPE",
-                        span.start,
-                        span.end,
+                        span,
                         format!("unknown type `{}`", name),
-                    ));
+                        format!("fix the type name `{}` or declare it at module level", name),
+                    );
                     return false;
                 };
                 if info != args.len() {
@@ -2687,12 +2715,16 @@ impl Checker {
                         let set = self.generic_set(ctx);
                         self.check_type(ann, *span, &set);
                         if !self.unify(ann, &inferred.ty, *span) {
-                            self.error(
+                            self.error_fix(
                                 "E-LS-TYPE",
                                 *span,
                                 format!(
                                     "let `{}` annotation `{}` does not match initializer `{}`",
                                     name, ann, inferred.ty
+                                ),
+                                format!(
+                                    "add type annotation `{}` or fix the initializer",
+                                    inferred.ty
                                 ),
                             );
                         }
@@ -3306,10 +3338,11 @@ impl Checker {
                 } else if let Some(info) = self.statics.get(name) {
                     Inferred::new(info.ty.clone(), Some(info.region.clone()))
                 } else {
-                    self.error(
+                    self.error_fix(
                         "E-LS-UNBOUND",
                         expr.span,
                         format!("unknown name `{}`", name),
+                        format!("declare `{}` before use, or fix the name", name),
                     );
                     Inferred::plain(Ty::Error)
                 }
@@ -3369,10 +3402,11 @@ impl Checker {
                             )
                             .extend_footprint(base.footprint.clone());
                         }
-                        self.error(
+                        self.error_fix(
                             "E-LS-UNKNOWN-FIELD",
                             expr.span,
                             format!("type `{}` has no field `{}`", name, field),
+                            format!("fix the field name `{}` or add the field to `{}`", field, name),
                         );
                         return Inferred::plain(Ty::Error);
                     }
@@ -3400,10 +3434,11 @@ impl Checker {
                     );
                     return Inferred::plain(Ty::Error);
                 }
-                self.error(
+                self.error_fix(
                     "E-LS-TYPE",
                     expr.span,
                     format!("`{}` has no field `{}`", base.ty, field),
+                    format!("fix the field name `{}` or add it to the type", field),
                 );
                 Inferred::plain(Ty::Error)
             }
@@ -3520,10 +3555,11 @@ impl Checker {
             }
             ExprKind::StructLit { mode, name, fields } => {
                 let Some(info) = self.structs.get(name).cloned() else {
-                    self.error(
+                    self.error_fix(
                         "E-LS-UNKNOWN-TYPE",
                         expr.span,
                         format!("unknown struct `{}`", name),
+                        format!("fix the type name `{}` or declare the struct", name),
                     );
                     return Inferred::plain(Ty::Error);
                 };
@@ -3534,10 +3570,11 @@ impl Checker {
                     if let Some((_, fty)) = info.fields.iter().find(|(n, _)| n == fname) {
                         self.unify(fty, &v.ty, fexpr.span);
                     } else {
-                        self.error(
+                        self.error_fix(
                             "E-LS-UNKNOWN-FIELD",
                             fexpr.span,
                             format!("struct `{}` has no field `{}`", name, fname),
+                            "fix the field name or add the field to the struct",
                         );
                     }
                 }
@@ -3580,24 +3617,26 @@ impl Checker {
                         match self.resolve(&ctx.ret) {
                             Ty::Result(_, fn_err) => {
                                 if !self.unify(&err, &fn_err, expr.span) {
-                                    self.error(
+                                    self.error_fix(
                                         "E-LS-QUESTION",
                                         expr.span,
                                         format!(
                                             "`?` error type `{}` does not match function error type `{}`",
                                             err, fn_err
                                         ),
+                                        "remove the `?` or align the error type with the function's",
                                     );
                                 }
                             }
                             other => {
-                                self.error(
+                                self.error_fix(
                                     "E-LS-QUESTION",
                                     expr.span,
                                     format!(
                                         "`?` requires a `Result` return type, found `{}`",
                                         other
                                     ),
+                                    "remove the `?` or change the return type to `Result[.., ..]`",
                                 );
                             }
                         }
@@ -3610,10 +3649,11 @@ impl Checker {
                         }
                     }
                     other => {
-                        self.error(
+                        self.error_fix(
                             "E-LS-QUESTION",
                             expr.span,
                             format!("`?` requires `Result`, found `{}`", other),
+                            "remove the `?` or wrap the value in `Result[.., ..]`",
                         );
                         Inferred::plain(Ty::Error)
                     }
@@ -4065,10 +4105,14 @@ impl Checker {
                 return self
                     .infer_struct_new(whole, &path[0], &info, type_args, args, ctx, effects);
             }
-            self.error(
+            self.error_fix(
                 "E-LS-UNBOUND",
                 callee.span,
                 format!("unknown function `{}`", path.join(".")),
+                format!(
+                    "declare `{}` or fix the name",
+                    path.join(".")
+                ),
             );
             return Inferred::plain(Ty::Error);
         }
@@ -4681,8 +4725,27 @@ impl Checker {
                 }
                 true
             }
-            // Unsigned integer types unify with Int
+            // Scalar skeleton equivalence: the builtin scalar names parse
+            // to Named("Int"/"U8"/"Str"/"Bool"/"Unit") while literals infer
+            // to the dedicated Ty variants; unify both spellings at the
+            // skeleton level. (The Int case alone used to produce
+            // `let x: Int = 0` / `let s: Str = "a"` false positives —
+            // generalized 2026-12-06 in the DoD4 round.)
             (Ty::Named(n, _), Ty::Int) | (Ty::Int, Ty::Named(n, _))
+                if is_int_family(n.as_str()) =>
+            {
+                true
+            }
+            (Ty::Named(n, _), Ty::Str) | (Ty::Str, Ty::Named(n, _)) if n == "Str" => {
+                true
+            }
+            (Ty::Named(n, _), Ty::Bool) | (Ty::Bool, Ty::Named(n, _)) if n == "Bool" => {
+                true
+            }
+            (Ty::Named(n, _), Ty::Unit) | (Ty::Unit, Ty::Named(n, _)) if n == "Unit" => {
+                true
+            }
+            (Ty::Named(n, _), Ty::U8) | (Ty::U8, Ty::Named(n, _))
                 if is_unsigned_int(n.as_str()) =>
             {
                 true
@@ -5068,6 +5131,109 @@ fn mode_keyword(name: &str) -> Option<ModeTag> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// C-1: module attribute loading (frontend attrs -> ModuleTree)
+// ---------------------------------------------------------------------------
+
+fn is_ty_word(value: &crate::frontend::AttrArgValue, word: &str) -> bool {
+    matches!(
+        value,
+        crate::frontend::AttrArgValue::Ty(crate::frontend::Ty::Path { segments, .. })
+            if segments.len() == 1 && segments[0] == word
+    )
+}
+
+fn int_of_attr_expr(expr: &crate::frontend::Expr) -> Option<i64> {
+    match expr {
+        crate::frontend::Expr::Lit(crate::frontend::Literal::Int(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+fn capability_of_attr_ty(ty: &crate::frontend::Ty) -> Option<crate::cap_context::Capability> {
+    use crate::cap_context::Capability;
+    let crate::frontend::Ty::Path { segments, args } = ty else {
+        return None;
+    };
+    if segments.len() != 1 {
+        return None;
+    }
+    match segments[0].as_str() {
+        "Unsafe" => Some(Capability::Unsafe),
+        "Alloc" => Some(Capability::Alloc),
+        "Dma" => Some(Capability::Dma),
+        "Ffi" => Some(Capability::Ffi),
+        "Spawn" => Some(Capability::Spawn),
+        "Irq" => Some(Capability::Irq),
+        "Mmio" => {
+            // `Mmio[lo..hi]` — single range arg of integer literals
+            match args.first() {
+                Some(crate::frontend::TyArg::Range(lo, hi)) => match (
+                    int_of_attr_expr(lo),
+                    int_of_attr_expr(hi),
+                ) {
+                    (Some(lo), Some(hi)) => Some(Capability::Mmio {
+                        lo: lo as u64,
+                        hi: hi as u64,
+                    }),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Load `#[cap(...)]` / `#[forbid(unsafe)]` / `#[bounds(off)]` /
+/// `#[overflow(wrapping)]` / `#[fp(fast)]` module attributes into the
+/// ModuleTree entry. Attribute list: `spec/langSysQuanta.ebnf` builtin_attr;
+/// semantics: `spec/cap-context.md` (lexical, non-widening, knobs only tighten).
+pub(crate) fn load_module_attrs(attrs: &[crate::frontend::Attr], module: &mut crate::cap_context::Module) {
+    use crate::cap_context::Knobs;
+    use crate::frontend::AttrKind;
+
+    let mut knobs = Knobs::default();
+    for attr in attrs {
+        let AttrKind::Paren(args) = &attr.kind else {
+            continue;
+        };
+        match attr.name.as_str() {
+            "cap" => {
+                for a in args {
+                    if let crate::frontend::AttrArgValue::Ty(ty) = &a.value {
+                        if let Some(cap) = capability_of_attr_ty(ty) {
+                            module.caps.insert(cap);
+                        }
+                    }
+                }
+            }
+            "forbid" => {
+                if args.iter().any(|a| is_ty_word(&a.value, "unsafe")) {
+                    module.forbid_unsafe = true;
+                }
+            }
+            "bounds" => {
+                if args.iter().any(|a| is_ty_word(&a.value, "off")) {
+                    knobs.bounds_off = true;
+                }
+            }
+            "overflow" => {
+                if args.iter().any(|a| is_ty_word(&a.value, "wrapping")) {
+                    knobs.overflow_wrapping = true;
+                }
+            }
+            "fp" => {
+                if args.iter().any(|a| is_ty_word(&a.value, "fast")) {
+                    knobs.fp_fast = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    module.knobs = knobs;
+}
+
 fn is_builtin_type(name: &str) -> bool {
     matches!(
         name,
@@ -5112,6 +5278,14 @@ fn is_builtin_type(name: &str) -> bool {
 
 fn is_unsigned_int(name: &str) -> bool {
     matches!(name, "U8" | "U16" | "U32" | "U64" | "USize")
+}
+
+/// Integer-family builtin names that unify with `Ty::Int` at the skeleton
+/// level: the spine itself plus the unsigned family (the old unsigned-only
+/// rule generalised to include `Int`, which used to trigger a false
+/// `E-LS-TYPE` on `let x: Int = 0`).
+fn is_int_family(name: &str) -> bool {
+    name == "Int" || is_unsigned_int(name)
 }
 
 fn is_unsigned_int_named(ty: &Ty) -> bool {

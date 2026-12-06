@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：17 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：18 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -40,7 +40,11 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   `accept-question-propagation.ls`（E-LS-QUESTION：Result 链 `?` 传播）、
   `accept-struct-field-read.ls`（E-LS-UNKNOWN-FIELD）、
   `accept-trait-known-bound.ls`（E-LS-TRAIT）；
-- `reject/`：34 条，全部由 **ls-sem** 判定（含期望码）：
+  C-1 新增（2026-12-06 DoD4 轮，模块 cap 诊断接线）：
+  `accept-c1-module-caps.ls`（合法模块能力集：非空 Mmio 窗、
+  无 forbid/cap 冲突、子模块 knob 不放宽）——E-LS-CAP/E-LS-CAPCTX/
+  E-LS-DIAL 正例；
+- `reject/`：37 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -61,10 +65,16 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   `E-LS-UNBOUND-undeclared-name.ls`、`E-LS-UNKNOWN-FIELD-struct-typo.ls`、
   `E-LS-UNKNOWN-TYPE-let-annotation.ls`；
   G4-07 历史补嵌负例（随对应 feat 提交入库）：
-  `E-LS-QUESTION-misuse.ls`（SP4）、`E-LS-TYPE-blinky-sum-string.ls`（SP7）、
+  `E-LS-QUESTION-misuse.ls`（SP4）、`E-LS-TYPE-blinky-counter-annotation.ls`
+  （SP7 双子；2026-12-06 触发点修正：原 sum-string 形态依赖被修复的骨架误报，
+  改为计数器注解错值）、
   `E-LS-UNKNOWN-FIELD-{ring,views,slab}-typo.ls`（SP6 三双子）、
   `E-LS-UNKNOWN-TYPE-kernel-typo.ls`（SP6）、`E-LS-UNKNOWN-TYPE-budget-101.ls`
   （SP3 预算截断，101 条未知类型注解）；
+  C-1 新增（2026-12-06 DoD4 轮，模块 cap 诊断从存根接线）：
+  `E-LS-CAP-empty-mmio-range.ls`（空 Mmio 窗）、
+  `E-LS-CAPCTX-forbid-and-cap.ls`（同模块 forbid＋cap 冲突）、
+  `E-LS-DIAL-bounds-loosen.ls`（子模块在安全父模块下开 bounds(off)）；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
@@ -99,6 +109,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-06 | DoD4 轮（C-1 接线＋scalar 骨架 unify 修复＋fix-it 面）：模块 cap 诊断接入报告（原 validate() 算后即丢＝C-1 存根，frontend 补保留 module attrs 并装载 cap/forbid/knobs）；reject +3（CAP/CAPCTX/DIAL 模块级负例）、accept +1（c1-module-caps 正例）；blinky 双子触发点修正（sum-string→counter-annotation，原形态依赖被修复的 `let x: Int = 0` 族误报）；`let x: Int = 0`/`let s: Str = "a"` 标量骨架误报根因修复；FixIt 扩展 3 变体（FixName/AddDecl/RemoveOp）与 7 发码点挂 fix-it；conformance 18+37 |
 | 2026-12-06 | G4-07 补嵌轮（TM-0 第二批）：reject +20（13 顶层 + 7 历史嵌补）、accept +5、checker-spike reject +8；ls-sem 内部码登记 51 码（00 §6.4 +9：TYPE/UNBOUND/UNKNOWN-TYPE/UNKNOWN-FIELD/TRAIT/REGION/QUESTION/INFER/ALLOC）；corpus-coverage 豁免 25→4（余项 PARSE/CAP/SLICE/ABI＝结构性豁免，理由内嵌工具注释）；red-timing 9 笔历史 G4-07 违例经历史手术清零（语料随 feat 提交嵌补，SP1 用 Corpus-Ref 引 TM-0 批） |
 | 2026-12-06 | G4-6 双例补齐：accept +1（`for` 迭代 Slice）、reject +1（`E-LS-FOR`，iterable 为 Int）；`E-LS-FOR` 补登记入 `spec/diagnostics.md`（码由 SP2 ls-sem 实发） |
 | 2026-11-28 | TM-0 双例规则首批：reject +3（ALIAS 动态下标、MOVE 重绑、MODE 直返 ref）；accept +5（MODE/MOVE/IRQ 边界内侧 ×3、组合正例 ×2，[`spec/test-matrix.md`](../../spec/test-matrix.md)） |

@@ -10,7 +10,8 @@
 | `freeze-hash` | L1 冻结清单指纹（`spec/freeze-manifest.md` 的 golden diff） | 可用 |
 | `check-docs.sh` | 本地文档门：`doc-lint` + `diag-extract` + `freeze-hash` | 可用 |
 | `conformance-run` | `tests/conformance/{accept,reject}` 的 ls-sem 检查器门 | 可用 |
-| `fmt-idem` | 06 DoD 第 3 条语料幂等门：162 语料（bls 顶层 118 + 00-s5 14 + accept 17 + spike 4 + dossiers 9）全过 `lsfmt --idem`（幂等 + token 保留双断言）；语料计数漂移即 FAIL | 可用（SP5 收口，2026-12-06；双例批后 157→162） |
+| `fmt-idem` | 06 DoD 第 3 条语料幂等门：163 语料（bls 顶层 118 + 00-s5 14 + accept 18 + spike 4 + dossiers 9）全过 `lsfmt --idem`（幂等 + token 保留双断言）；语料计数漂移即 FAIL | 可用（SP5 收口 2026-12-06；C-1 批后 162→163） |
+| `fixit-rate` | 06 DoD 第 4 条测量门：`fixit_applicable_rate ≥ 0.5`（面 A＝环形缓冲试点＋dossiers；machine-applicable 由 ls-sem 单一事实源判定，读 `fixit:` 汇总行）；面 B（conformance reject）报告口径 | 可用（2026-12-06 DoD4 轮，实跑 A=1.000/B=0.827） |
 | `req-registry` | REQ 登记表（需求 ↔ AC ↔ 语料 ↔ 任务）四源同步＋文件引用存在性校验（G1-03） | 可用 |
 | `dag-check` | 计划表（04/05/06）依赖 DAG（无环＋无悬空，G3-04）＋锚点差集三查（完成行证据锚／未开始行无报告／报告在册，SDD-Plus §8.2/§8.4，AGENTS 原则 10） | 可用（本地全量；CI 无稿降级） |
 | `metrics` | 里程碑指标快照采集（SDD-Plus §10） | 可用 |
@@ -97,9 +98,26 @@ python tools/fmt-idem
 ```
 
 语料面 = `bootstrap/bls/tests/*.ls`（顶层 118）+ `tests/syntax/00-s5/*.ls`（14）+
-`tests/conformance/accept/*.ls`（17）+ `tests/conformance/checker-spike/accept/*.ls`（4）+
-`dossiers/**/*.ls`（9），共 162；计数漂移即 FAIL（更新须与语料变更同批提交）。
-（SP5 收口时为 156；2026-12-06 G4-6 正例 +1、TM-0 第二批正例 +4，156→162。）
+`tests/conformance/accept/*.ls`（18）+ `tests/conformance/checker-spike/accept/*.ls`（4）+
+`dossiers/**/*.ls`（9），共 163；计数漂移即 FAIL（更新须与语料变更同批提交）。
+（SP5 收口时为 156；G4-6/TM-0 批 +6、C-1 批 +1，162→163。）
+
+## fixit-rate
+
+06 DoD 第 4 条（`fixit_applicable_rate ≥ 0.5`，在 2 试点 + dossiers 语料上
+测量）的测量门：
+
+```bash
+python tools/fixit-rate
+# face A: 11/11 = 1.000
+# face B: 115/139 = 0.827
+# SUMMARY PASS (fixit_applicable_rate >= 0.5)
+```
+
+machine-applicable 的判定是 Rust 单一事实源（diagnostics.rs 的
+parse_fixit_text → 结构化 FixIt）；工具读 `ls-sem check` 输出的
+`fixit: diagnostics=N with-fixit=M machine-applicable=K` 汇总行，
+不在 Python 复刻解析规则。
 
 ## bench-gs5
 

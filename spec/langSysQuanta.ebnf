@@ -176,16 +176,21 @@ builtin_attr = "repr" | "align" | "bitfield" | "register" | "nondet" | "irq"
              | "bounds" | "overflow" | "fp" | "must_release" | "error_domain"
              | "open" | "sealed" | "orphan" ;
 attr_args    = attr_arg , { "," , attr_arg } , [ "," ] ;
-attr_arg     = [ ( ident | "requires" ) , "=" ] , ( expr | ty ) ;
-                 (* 参数语义按属性名解释。例：
-                    #[cap(Unsafe, Mmio[0x4000_0000..0x4000_0fff])]
-                    #[bounds(off, requires = "idx < len")]
-                    #[repr(C, align(16))]
-                    #[link_section = ".vectors"]
-                    #[irq(level = 1)]
-                    #[error_domain("i2c", 0x20..0x2F)]
-                    #[recursion(bound = 8)]
-                    #[forbid(unsafe)]                                   *)
+attr_arg     = [ ( ident | "requires" ) , "=" ] , ( expr | ty | "unsafe" ) ;
+                  (* 参数语义按属性名解释。例：
+                     #[cap(Unsafe, Mmio[0x4000_0000..0x4000_0fff])]
+                     #[bounds(off, requires = "idx < len")]
+                     #[repr(C, align(16))]
+                     #[link_section = ".vectors"]
+                     #[irq(level = 1)]
+                     #[error_domain("i2c", 0x20..0x2F)]
+                     #[recursion(bound = 8)]
+                     #[forbid(unsafe)]                                   *)
+                  (* v2.3 补丁（2026-12-06）：attr_arg 的第三分支 "unsafe" 使
+                     #[forbid(unsafe)]（本文件注释示例、spec/cap-context.md C5 的
+                     E-LS-CAPCTX 验收语料形式）在文法内可达——此前产生式与
+                     自己的示例矛盾（unsafe 是保留字，expr/ty 不吃裸关键字）；
+                     119 产生式计数不变（attr_arg 内部扩展）。 *)
 
 (* 封闭属性集（00 §5.10），新增须走 edition 变更：
    语义      : repr align bitfield register nondet irq test prop trusted

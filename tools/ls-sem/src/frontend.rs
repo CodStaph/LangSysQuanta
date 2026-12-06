@@ -390,8 +390,11 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
             continue;
         }
 
-        // Two-char operators
-        let two = if i + 1 < bytes.len() {
+        // Two-char operators — both bytes must be ASCII: slicing
+        // `src[i..i+2]` inside a multi-byte scalar (e.g. the U+FEFF BOM at
+        // offset 0) panics at a non-char boundary. Same class of bug as the
+        // lsfmt lexer fixed in the SP5 round.
+        let two = if i + 1 < bytes.len() && bytes[i].is_ascii() && bytes[i + 1].is_ascii() {
             Some(&src[i..i + 2])
         } else {
             None
@@ -423,7 +426,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
 
         return Err(parse_err(
             Span::new(start, i + ch.len_utf8()),
-            format!("unexpected character `{}`", ch),
+            format!("unexpected character `{}` (U+{:04X})", ch, ch as u32),
         ));
     }
 
@@ -445,7 +448,11 @@ pub struct Program {
 
 #[derive(Clone, Debug)]
 pub enum Item {
-    Module { path: Vec<String>, span: Span },
+    Module {
+        path: Vec<String>,
+        attrs: Vec<Attr>,
+        span: Span,
+    },
     Profile { kind: ProfileKind, span: Span },
     Struct(StructDef),
     Enum(EnumDef),
@@ -1102,7 +1109,7 @@ impl<'a> Parser<'a> {
 
         // Dispatch on first keyword
         if self.at_ident("module") {
-            return self.parse_module();
+            return self.parse_module(attrs);
         }
         if self.at_ident("profile") {
             return self.parse_profile();
@@ -1228,13 +1235,14 @@ impl<'a> Parser<'a> {
 
     // --- module ---
 
-    fn parse_module(&mut self) -> Result<Item, ParseError> {
+    fn parse_module(&mut self, attrs: Vec<Attr>) -> Result<Item, ParseError> {
         let start = self.peek().span.start;
         self.expect_ident("module")?;
         let path = self.parse_module_path()?;
         self.expect_punct(";")?;
         Ok(Item::Module {
             path,
+            attrs,
             span: Span::new(start, self.peek().span.start),
         })
     }

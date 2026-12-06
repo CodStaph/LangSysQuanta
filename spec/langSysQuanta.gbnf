@@ -49,7 +49,7 @@ attr ::= "#[" attr_head ("(" attr_args ")" | "=" literal)? "]"
 attr_head ::= builtin_attr | ident ("." ident)*
 builtin_attr ::= "repr" | "align" | "bitfield" | "register" | "nondet" | "irq" | "test" | "prop" | "trusted" | "forbid" | "boundary" | "fault" | "cap" | "stack" | "recursion" | "no_mangle" | "link_section" | "used" | "naked" | "link" | "bounds" | "overflow" | "fp" | "must_release" | "error_domain" | "open" | "sealed" | "orphan"
 attr_args ::= attr_arg ("," attr_arg)* (",")?
-attr_arg ::= ((ident | "requires") "=")? (expr | ty)
+attr_arg ::= ((ident | "requires") "=")? (expr | ty | "unsafe")
 ty ::= mode_ty | tuple_ty | fn_ty | path_ty
 mode_ty ::= mode "[" ty "]"
 mode ::= "val" | "ref" | "box" | "iso" | "shared" | "rawptr" | "atom" | "uniq" | "frozen"

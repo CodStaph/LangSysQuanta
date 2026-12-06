@@ -62,4 +62,17 @@
 - **SARIF 手动实现**：项目零外部依赖，手动 JSON 序列化避免引入 serde_json
 - **诊断预算**：简单截断策略，默认 100 条上限，可通过 `--max-diagnostics` 调整
 
+## 扩展（2026-12-06 DoD4 轮，[`SP3-fixit-rate.md`](SP3-fixit-rate.md)）
+
+- FixIt **8 → 11 变体**：＋`FixName`（更正名称/字段/类型拼写）、
+  `AddDecl`（补声明）、`RemoveOp`（移除 `?`/冲突声明）；
+  parse 模式对应扩展（`declare \`` 优先于 `fix the … name`），
+  selftest 扩 3 变体＋4 probe。
+- 9 个发码点挂 `error_fix`：UNBOUND×2、UNKNOWN-FIELD×3、UNKNOWN-TYPE×2、
+  QUESTION×3、let 注解 TYPE、base 字段 TYPE、C-1 三码。
+- `ls-sem check` 输出 `fixit: diagnostics=N with-fixit=M machine-applicable=K`
+  汇总行（机器可读，测量单一事实源）。
+- DoD4 判据面（2 试点＋dossiers）machine-applicable **11/11 = 1.000**
+  （门槛 0.5）；reject 扩展面 115/139 = 0.827。
+
 > AI生成
