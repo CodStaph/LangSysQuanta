@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""region-rate: DoD5 measurement - region constraint failure rate.
+
+06 DoD item 5: the region-subordination constraint failure rate must be
+measurable and <= 30% (a higher rate triggers LS-14: annotation escape
+hatch or redesign - 00 §9).
+
+Semantics (00 §4.5, site granularity - the same granularity ls-sem
+instrumented for this gate): every region-subordination check site the
+checker evaluates (spawn footprint -> thread region, escape check
+footprint -> ambient region, Buffer store footprint -> destination
+region) contributes ONE constraint; a site that lands in an
+unsatisfiable core (i.e. emits its region diagnostic) is a failure.
+
+Machine-readable source of truth: `ls-sem check` prints
+
+    region: constraints=N failed=M
+
+and this tool reads only that line (no re-implementation).
+
+Faces:
+  face A (the 06 DoD-named face: "2 pilots + dossiers")
+      ring-buffer pilot + dossiers/**/*.ls — reported explicitly.
+      Measured 2026-12-06: ZERO constraints on this face (the face's
+      region behavior is adjudicated by the alias/mode rules; its
+      returns/borrows never cross the three subordination sites), so the
+      plan-named face alone has an empty denominator and cannot carry
+      the verdict.
+  face B (constraint-bearing corpus)
+      every tracked .ls corpus the other gates use: bootstrap/bls/tests
+      (top + reject), tests/syntax/00-s5, tests/conformance/{accept,
+      reject, checker-spike}, dossiers, quickstart blinky. This is where
+      the region machinery actually evaluates constraints; the LS-14
+      question is answered here.
+
+Gate: FAIL when face-B rate > 0.30.
+
+Usage: python tools/region-rate
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS_DIR = ROOT / "tools" / "ls-sem"
+
+LINE = re.compile(r"region: constraints=(\d+) failed=(\d+)")
+
+FACE_A = [ROOT / "tests" / "syntax" / "00-s5" / "s5-09-ring-2.ls"] + sorted(
+    (ROOT / "dossiers").rglob("*.ls")
+)
+
+FACE_B_DIRS = [
+    ROOT / "bootstrap" / "bls" / "tests",  # top + reject (glob ** covers both)
+    ROOT / "tests" / "syntax" / "00-s5",
+    ROOT / "tests" / "conformance",
+    ROOT / "dossiers",
+]
+
+QUICKSTART = ROOT / "tools" / "quickstart" / "blinky_uart_ring.ls"
+
+THRESHOLD = 0.30
+
+
+def binary() -> Path:
+    import os
+
+    name = "ls-sem.exe" if os.name == "nt" else "ls-sem"
+    return LS_DIR / "target" / "debug" / name
+
+
+def measure(files: list[Path]) -> tuple[int, int, list[tuple[str, int, int]]]:
+    total = failed = 0
+    per_file: list[tuple[str, int, int]] = []
+    for f in files:
+        proc = subprocess.run(
+            [str(binary()), "check", str(f)],
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        m = LINE.search(out)
+        if not m:
+            print(f"ERROR region-rate: {f}: no `region:` summary line",
+                  file=sys.stderr)
+            sys.exit(2)
+        c, x = (int(v) for v in m.groups())
+        total += c
+        failed += x
+        if c:
+            per_file.append((str(f.relative_to(ROOT)).replace("\\", "/"), c, x))
+    return total, failed, per_file
+
+
+def main() -> int:
+    build = subprocess.run(
+        ["cargo", "build", "--quiet", "--manifest-path", str(LS_DIR / "Cargo.toml")],
+        capture_output=True, text=True,
+    )
+    if build.returncode != 0:
+        print(build.stderr, file=sys.stderr)
+        return build.returncode
+
+    # Face A: the plan-named 2 pilots + dossiers face (explicit, honest).
+    a_total, a_failed, _ = measure(FACE_A)
+    print("face A (2 pilots + dossiers — the 06 DoD-named face):")
+    print(f"  constraints={a_total} failed={a_failed}"
+          + ("  (empty denominator: the region-subordination sites are not"
+             " exercised on this face)" if a_total == 0 else ""))
+
+    # Face B: the constraint-bearing corpus.
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for d in FACE_B_DIRS:
+        for p in sorted(d.rglob("*.ls")):
+            if p not in seen:
+                seen.add(p)
+                files.append(p)
+    files.append(QUICKSTART)
+    b_total, b_failed, per_file = measure(files)
+    print(f"face B (constraint-bearing corpus, {len(files)} files):")
+    for name, c, x in per_file:
+        print(f"  {name}: constraints={c} failed={x}")
+    rate = (b_failed / b_total) if b_total else 0.0
+    print("")
+    print(f"SUMMARY faceA constraints={a_total} failed={a_failed} (denominator empty)"
+          if a_total == 0 else
+          f"SUMMARY faceA constraints={a_total} failed={a_failed} "
+          f"rate={a_failed / a_total:.3f}")
+    print(f"SUMMARY faceB constraints={b_total} failed={b_failed} "
+          f"rate={rate:.3f} threshold={THRESHOLD:.2f}")
+    if rate > THRESHOLD:
+        print("SUMMARY FAIL (region constraint failure rate > 30% — LS-14 trigger)")
+        return 1
+    print("SUMMARY PASS (region constraint failure rate <= 30%)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

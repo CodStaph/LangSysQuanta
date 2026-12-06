@@ -19,13 +19,17 @@ pub use arena::{AllocError, Allocation, Arena, ArenaReport};
 pub use cap_context::{CapDiagnostic, Capability, Knobs, Module, ModuleTree};
 pub use diagnostics::{render_sarif, DiagnosticBudget, FixIt, StructuredDiagnostic};
 pub use frontend::{parse as fe_parse, parse_source as fe_parse_source, Program as FProgram, Item as FItem};
-pub use interpreter::{InterpResult, Interpreter, Value, check_agreement, differential_test};
+pub use interpreter::{
+    DiffOutcome, InterpResult, Interpreter, Value, Vacuous, check_agreement,
+    differential_report, differential_test,
+};
 pub use runtime::{RuntimeArena, RuntimeBuffer, RuntimeError, RuntimeSlice};
 pub use state::{
     demo_bad, selftest, AliasOccurrence, Bid, Binding, Borrow, Buffer, BufferFull, DemoResult,
     Mode, PathSeg, Place, RecoverError, Region, RegionError, RegionTree, Sigma,
 };
 pub use surface::{
-    check_source, line_col, parse_source, CheckOptions, CheckReport, Diagnostic, Span,
+    RegionStats, check_source, line_col, parse_source, CheckOptions, CheckReport, Diagnostic,
+    Span,
 };
 pub use target::{by_triple, Atomics, DataModel, Endian, FloatAbi, Target};

@@ -67,6 +67,27 @@ pub struct CheckOptions {
     pub max_diagnostics: usize,
 }
 
+/// 06 DoD item 5 measurement: region-subordination constraint statistics
+/// at site granularity (00 §4.5 — each borrow/spawn/store/return event
+/// generates one `ρ_src ⊑ ρ_dst` constraint; a site that lands in an
+/// unsatisfiable core is a failure). The failure rate over the
+/// pilots + dossiers face must stay <= 30% (else LS-14).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RegionStats {
+    pub constraints: usize,
+    pub failed: usize,
+}
+
+impl RegionStats {
+    pub fn rate(&self) -> Option<f64> {
+        if self.constraints == 0 {
+            None
+        } else {
+            Some(self.failed as f64 / self.constraints as f64)
+        }
+    }
+}
+
 impl Default for CheckOptions {
     fn default() -> Self {
         Self {
@@ -82,6 +103,8 @@ pub struct CheckReport {
     pub arena: ArenaReport,
     pub functions: usize,
     pub regions: usize,
+    /// 06 DoD 5: region constraint statistics (site granularity).
+    pub region: RegionStats,
 }
 
 impl CheckReport {
@@ -2133,6 +2156,9 @@ struct Checker {
     statics: BTreeMap<String, VarInfo>,
     /// G4-4: comptime evaluation fuel (max steps per comptime block)
     comptime_fuel: u32,
+    /// 06 DoD 5: region constraint stats, accumulated at the three
+    /// region-subordination check sites (spawn / escape / Buffer store).
+    region_stats: RegionStats,
 }
 
 impl Checker {
@@ -2161,6 +2187,7 @@ impl Checker {
             region_count: 0,
             statics: BTreeMap::new(),
             comptime_fuel: 10000,
+            region_stats: RegionStats::default(),
         }
     }
 
@@ -2170,6 +2197,7 @@ impl Checker {
             arena: self.arena.report(),
             functions,
             regions: self.region_count,
+            region: self.region_stats,
         }
     }
 
@@ -3142,10 +3170,13 @@ impl Checker {
             match mode {
                 Some(ModeTag::Iso) | Some(ModeTag::Atom) => {}
                 Some(ModeTag::Val) => {
+                    // Region constraint `∃r ∈ footprint: r ⊑ thread` (06 DoD 5)
+                    self.region_stats.constraints += 1;
                     if let Some(r) = footprint
                         .iter()
                         .find(|r| !self.regions.outlives(r, &self.region_thread))
                     {
+                        self.region_stats.failed += 1;
                         self.error(
                             "E-LS-RACE",
                             arg.span,
@@ -3169,11 +3200,14 @@ impl Checker {
         if value.footprint.is_empty() {
             return;
         }
+        // Region constraint `∃r ∈ footprint: r ⊑ ambient` (06 DoD 5)
+        self.region_stats.constraints += 1;
         let offending = value
             .footprint
             .iter()
             .find(|r| !self.regions.outlives(r, &ctx.ambient));
         if let Some(region) = offending {
+            self.region_stats.failed += 1;
             {
                 // Core: return requires `ambient ⊑ value_region`; the region
                 // tree says `value_region ⊑ ambient`.  The single required
@@ -4032,11 +4066,16 @@ impl Checker {
                             .region
                             .clone()
                             .unwrap_or_else(|| ctx.current_region.clone());
+                        // Region constraint `∃src ∈ footprint: src ⊑ dst` (06 DoD 5)
+                        if !value.footprint.is_empty() {
+                            self.region_stats.constraints += 1;
+                        }
                         if let Some(src) = value
                             .footprint
                             .iter()
                             .find(|src| !self.regions.can_store(src, &dst))
                         {
+                            self.region_stats.failed += 1;
                             self.diagnostics.push(err_fix(
                                 "E-LS-REGION-ESCAPE",
                                 args[0].span.start,

@@ -21,6 +21,7 @@ fn usage() {
            ls-sem check <file.ls> [--arena-budget N] [--max-diagnostics N] [--format text|sarif]\n\
                                      parse and semantically check the L-Sys subset\n\
            ls-sem interp <file.ls>              run the F0 reference interpreter\n\
+           ls-sem diff <file.ls>               differential adjudication (06 DoD 7)\n\
            ls-sem --help"
     );
 }
@@ -271,6 +272,12 @@ fn main() -> ExitCode {
                 report.arena.rejections,
                 report.arena.reclamations
             );
+            // 06 DoD 5: region constraint stats (site granularity; the
+            // tools/region-rate gate reads this line).
+            println!(
+                "region: constraints={} failed={}",
+                report.region.constraints, report.region.failed
+            );
             if report.ok() {
                 println!("RESULT ACCEPT");
                 ExitCode::SUCCESS
@@ -314,6 +321,51 @@ fn main() -> ExitCode {
                     println!("RESULT DIVERGE (step limit exceeded)");
                     ExitCode::from(1)
                 }
+            }
+        }
+        "diff" => {
+            // 06 DoD 7: differential adjudication (single source of truth:
+            // interpreter::differential_report). Machine-readable line;
+            // tools/diff-check reads it and aggregates over the face.
+            let Some(path) = args.get(1) else {
+                eprintln!("ls-sem diff: missing file");
+                return ExitCode::from(2);
+            };
+            let path = PathBuf::from(path);
+            let src = match fs::read_to_string(&path) {
+                Ok(src) => src,
+                Err(e) => {
+                    eprintln!("ls-sem diff: cannot read {}: {}", path.display(), e);
+                    return ExitCode::from(2);
+                }
+            };
+            let o = ls_sem::interpreter::differential_report(&src);
+            let vac = match o.vacuous {
+                Some(v) => v.label().to_string(),
+                None => "-".to_string(),
+            };
+            let agree = match o.agree {
+                Some(true) => "yes",
+                Some(false) => "no",
+                None => "vacuous",
+            };
+            println!(
+                "diff: checker={} interp={} vacuous={} agree={} codes={} detail=\"{}\"",
+                if o.checker_accepts { "accept" } else { "reject" },
+                if o.interp_accepts { "ok" } else { "trap" },
+                vac,
+                agree,
+                if o.checker_codes.is_empty() {
+                    "-".to_string()
+                } else {
+                    o.checker_codes.join("+")
+                },
+                o.interp_detail,
+            );
+            if o.agree == Some(false) {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
             }
         }
         other => {

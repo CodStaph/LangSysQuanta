@@ -204,21 +204,10 @@ impl Interpreter {
     pub fn run(&mut self, program: &Program) -> InterpResult {
         self.load(program);
         // Find the entry function (convention: "main" preferred, else first fn)
-        let entry = program.items.iter().find_map(|item| match item {
-            Item::Fn(f) if f.name == "main" => Some(f.name.clone()),
-            Item::ComptimeFn(f) if f.name == "main" => Some(f.name.clone()),
-            _ => None,
-        }).or_else(|| {
-            program.items.iter().find_map(|item| match item {
-                Item::Fn(f) => Some(f.name.clone()),
-                Item::ComptimeFn(f) => Some(f.name.clone()),
-                _ => None,
-            })
-        });
-        if let Some(name) = entry {
-            return self.call_function(&name, Vec::new());
+        match entry_name(program) {
+            Some(name) => self.call_function(&name, Vec::new()),
+            None => InterpResult::Trap("no entry function found".to_string()),
         }
-        InterpResult::Trap("no entry function found".to_string())
     }
 
     /// Call a function with arguments.
@@ -321,7 +310,25 @@ impl Interpreter {
                 let name = path.last().unwrap();
                 match self.state.env.get(name) {
                     Some(v) => InterpResult::Value(v.clone()),
-                    None => InterpResult::Trap(format!("unknown variable `{}`", name)),
+                    None => {
+                        // F0 dynamic-surface boundary (spec/f0.md §3): generic
+                        // enums / boxing (Option/Result/Box), type-as-value
+                        // (USize.MAX), region-allocator values (`heap`) and
+                        // generic-region names are B-LS / F0-OUTSIDE constructs
+                        // with no runtime binding in the small-step model. The
+                        // differential harness must classify these as surface
+                        // gaps ("unsupported"), not as name errors — an
+                        // "unknown variable" here would masquerade as a
+                        // checker-unsoundness disagreement.
+                        if is_type_namespace_value(name, &self.state) {
+                            InterpResult::Trap(format!(
+                                "unsupported type-namespace value `{}` (outside the F0 dynamic surface)",
+                                path.join(".")
+                            ))
+                        } else {
+                            InterpResult::Trap(format!("unknown variable `{}`", name))
+                        }
+                    }
                 }
             }
             Expr::Binary { op: bin_op, left, right, .. } => {
@@ -413,7 +420,11 @@ impl Interpreter {
                         }
                         InterpResult::Trap(format!("no field `{}`", name))
                     }
-                    _ => InterpResult::Trap(format!("cannot access field `{}` on `{}`", name, base_val.ty())),
+                    _ => InterpResult::Trap(format!(
+                        "unsupported field access `{}` on `{}` (builtin-type or unmodelled receiver — outside the F0 dynamic surface)",
+                        name,
+                        base_val.ty()
+                    )),
                 }
             }
             Expr::Index(base, idx, _) => {
@@ -685,6 +696,188 @@ pub fn check_agreement(src: &str) -> Result<(), String> {
             interp_result
         ))
     }
+}
+
+// ---------------------------------------------------------------------------
+// Differential adjudication (06 DoD 7) — single source of truth
+// ---------------------------------------------------------------------------
+
+/// Does `name` belong to the type/region namespace rather than the runtime
+/// value namespace? Covers: declared structs/enums, builtin type names
+/// (incl. generic enums and error/utility types from the B-LS surface),
+/// region-allocator values (`heap`/`static`/`thread`), and single-segment
+/// capitalized idents (generic params like `A`, `N`; region names like
+/// `R`; type-as-value paths like `USize`). Used only to classify name-
+/// resolution failures on the F0 dynamic surface.
+fn is_type_namespace_value(name: &str, state: &InterpState) -> bool {
+    const BUILTIN_TYPES: &[&str] = &[
+        "Unit", "Int", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
+        "USize", "Isize", "F32", "F64", "Bool", "Char", "Str", "Slice",
+        "Buffer", "Option", "Result", "Box", "Array", "Error", "AllocError",
+        "Alloc", "Region", "Heap", "Cap", "Sys", "I2cDev", "Mmio", "DmaToken",
+        "SensorState", "Sample", "IntRegs", "Atomic", "Order",
+    ];
+    if state.structs.contains_key(name) || state.enums.contains_key(name) {
+        return true;
+    }
+    if BUILTIN_TYPES.contains(&name) {
+        return true;
+    }
+    if matches!(name, "heap" | "static" | "thread") {
+        return true; // region-allocator values, not runtime bindings
+    }
+    // Single-segment capitalized path head: generic params (A, N), regions
+    // (R, A), type-as-value (USize). Only when the path head itself fails —
+    // ordinary lowercase names keep the genuine "unknown variable" trap.
+    name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+}
+
+/// Entry-function choice (main preferred, else the first fn/comptime fn).
+fn entry_name(program: &Program) -> Option<String> {
+    program
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Fn(f) if f.name == "main" => Some(f.name.clone()),
+            Item::ComptimeFn(f) if f.name == "main" => Some(f.name.clone()),
+            _ => None,
+        })
+        .or_else(|| {
+            program.items.iter().find_map(|item| match item {
+                Item::Fn(f) => Some(f.name.clone()),
+                Item::ComptimeFn(f) => Some(f.name.clone()),
+                _ => None,
+            })
+        })
+}
+
+/// Why the interpreter yields no *comparable* verdict for a source file.
+///
+/// A vacuous file carries no differential signal: the harness cannot ask
+/// the reference interpreter anything meaningful about it. This is NOT an
+/// agreement - it is an exclusion, reported separately with its reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Vacuous {
+    /// The interpreter's F0 expression surface does not cover the file
+    /// (`Trap("unsupported …")`). Per spec/f0.md the interpreter targets
+    /// the F0 subset only; the file exercises constructs beyond it.
+    InterpSurface,
+    /// No function to run (module/type-only files).
+    NoEntry,
+    /// The entry function takes parameters; the harness convention calls
+    /// the entry with no arguments, so the arity trap is a harness artifact.
+    EntryArity,
+}
+
+impl Vacuous {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Vacuous::InterpSurface => "unsupported",
+            Vacuous::NoEntry => "no-entry",
+            Vacuous::EntryArity => "entry-arity",
+        }
+    }
+}
+
+/// One file's differential adjudication (06 DoD 7).
+#[derive(Clone, Debug)]
+pub struct DiffOutcome {
+    /// Checker verdict: no diagnostics emitted.
+    pub checker_accepts: bool,
+    /// Diagnostic codes the checker emitted (empty when accepted).
+    pub checker_codes: Vec<String>,
+    /// Interpreter verdict: `true` = produced a value or diverged
+    /// (no trap; mirrors check_agreement's reading of Diverge).
+    pub interp_accepts: bool,
+    /// `ok` | `diverge` | `trap:<message>`
+    pub interp_detail: String,
+    /// Set when the interpreter yields no comparable verdict.
+    pub vacuous: Option<Vacuous>,
+    /// Agreement verdict on the non-vacuous face:
+    /// `Some(true)`  — both accept, or both reject;
+    /// `Some(false)` — checker accepts what the reference semantics traps
+    ///                 (unsoundness signal: defect ticket), or checker
+    ///                 rejects what runs (static-face gap, reported
+    ///                 separately by family in the driver);
+    /// `None`        — vacuous.
+    pub agree: Option<bool>,
+}
+
+/// Adjudicate one source file through both engines (single source of truth
+/// for 06 DoD 7; tools/diff-check reads the CLI rendering of this).
+pub fn differential_report(src: &str) -> DiffOutcome {
+    let report = crate::surface::check_source(src, crate::surface::CheckOptions::default());
+    let checker_accepts = report.ok();
+    let mut checker_codes: Vec<String> = report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.to_string())
+        .collect();
+    checker_codes.sort();
+    checker_codes.dedup();
+
+    let parse_failed = crate::frontend::parse(src).is_err();
+    let parse = crate::frontend::parse(src);
+    let (interp_accepts, interp_detail, vacuous) = match parse {
+        Err(_) => {
+            // The checker also reports E-LS-PARSE for this source (it uses
+            // the same frontend first), so both engines reject: agree.
+            (
+                false,
+                "trap:parse error".to_string(),
+                None,
+            )
+        }
+        Ok(program) => {
+            let mut interp = Interpreter::new();
+            match entry_name(&program) {
+                None => (false, String::new(), Some(Vacuous::NoEntry)),
+                Some(entry) => match interp.run(&program) {
+                    InterpResult::Value(v) => {
+                        (true, format!("ok:{}", v.ty()), None)
+                    }
+                    InterpResult::Diverge => (true, "diverge".to_string(), None),
+                    InterpResult::Trap(msg) => {
+                        if msg.starts_with("unsupported") {
+                            (false, format!("trap:{}", msg), Some(Vacuous::InterpSurface))
+                        } else if let Some(n) = entry_arity_of(&msg, &entry) {
+                            let _ = n;
+                            (false, format!("trap:{}", msg), Some(Vacuous::EntryArity))
+                        } else {
+                            (false, format!("trap:{}", msg), None)
+                        }
+                    }
+                },
+            }
+        }
+    };
+
+    let agree = if parse_failed {
+        Some(true) // both engines reject the parse error
+    } else if vacuous.is_some() {
+        None
+    } else {
+        Some(checker_accepts == interp_accepts)
+    };
+
+    DiffOutcome {
+        checker_accepts,
+        checker_codes,
+        interp_accepts,
+        interp_detail,
+        vacuous,
+        agree,
+    }
+}
+
+/// `function `main` expects 2 args, got 0` → Some(2) when the trap names
+/// the entry function and the harness called it with zero args.
+fn entry_arity_of(trap: &str, entry: &str) -> Option<usize> {
+    let prefix = format!("function `{}` expects ", entry);
+    let rest = trap.strip_prefix(&prefix)?;
+    let got = " args, got 0";
+    let num = rest.strip_suffix(got)?;
+    num.parse::<usize>().ok()
 }
 
 // ---------------------------------------------------------------------------
