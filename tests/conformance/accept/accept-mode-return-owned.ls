@@ -8,6 +8,6 @@ fn accept_mode_return_owned(h: Header) -> Header {
     let mut m: Header = h;
     borrow mut m as r {
         r.id += 1;
-    }
+    };
     return m;                     // OK: owned value, not a `ref`
 }

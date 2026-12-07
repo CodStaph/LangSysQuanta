@@ -12,9 +12,10 @@ fn larger[T: Ord](a: T, b: T) -> T {
     return b;
 }
 
-fn make() -> Result[Buffer[Int], AllocError] eff(Alloc)
+fn make() -> Result[Buffer[Int], AllocError]
     requires 4 > 0
     ensures 1 > 0
+    eff(Alloc)
 {
     region Scratch {
         let scratch: Buffer[Int] = Buffer.try_new[Int](4, Scratch)?;

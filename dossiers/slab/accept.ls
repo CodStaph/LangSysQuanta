@@ -86,15 +86,17 @@ struct Ref[T] { ptr: rawptr[T], count: shared[Atomic[USize]] }
 
 fn ref_new[T](a: Alloc[Heap], v: T) -> Result[Ref[T], Error] eff(Alloc) { ... }
 
-fn ref_clone[T](r: ref[Ref[T]]) -> Ref[T] eff(Atomic)
+fn ref_clone[T](r: ref[Ref[T]]) -> Ref[T]
     requires r.count.load(Order.Relaxed) < USize.MAX
+    eff(Atomic)
 {
     r.count.fetch_add(1, Order.Relaxed);
     Ref { ptr: r.ptr, count: r.count.handle() }
 }
 
-fn ref_put[T](r: Ref[T]) eff(Atomic)
+fn ref_put[T](r: Ref[T])
     ensures r.count.load(Order.Acquire) == 0
+    eff(Atomic)
 {
     if r.count.fetch_sub(1, Order.AcqRel) == 1 {
         unsafe { drop_in_place(r.ptr); }

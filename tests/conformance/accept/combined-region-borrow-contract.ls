@@ -8,9 +8,10 @@
 //   requires/ensures n >= 0 / result >= n   contract clauses
 // The value crosses the region boundary BY COPY (no return from inside the
 // region), so no E-LS-REGION-ESCAPE fires.
-fn combined_region_borrow_contract(n: Int) -> Int eff(Alloc, Write)
+fn combined_region_borrow_contract(n: Int) -> Int
     requires n >= 0
     ensures result >= n
+    eff(Alloc, Write)
 {
     let out: Int = n;
     region A {
