@@ -27,18 +27,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Known surface gaps (shrink-only; first freeze 2026-11-28). These are
-# forms accepted by the ls-sem adjudication face but ahead of the frozen
-# EBNF v2.3 grammar - to be closed by the full parser (06 SP1) or an EBNF
-# evolution (02 ADR / 04 §9 + refreeze), never by adding new entries:
-#   * fn-header `requires` contract clause (dossiers/slab, combined corpus)
-#   * multi-type-param generic list (ls-sem fixture)
-#   * tail/mode-return expression form (accept-mode-return-owned)
+# Known surface gaps (shrink-only; triaged 2026-12-06, A+C split applied).
+# The A split (fixed 2026-12-06, re-verified): fn-header clause order -
+# contracts must precede eff per EBNF fn_item (dossiers/slab ref_clone /
+# ref_put, combined-region corpus, ls-sem fixture make()) - and the missing
+# `;` after a statement-position borrow block (accept-mode corpus).
+# Remaining entries are the "C" class: forms the adjudication face writes
+# ahead of the frozen EBNF v2.3 grammar.  SP1 (full parser) completed
+# 2026-12-06 WITHOUT absorbing these; parked for an EBNF evolution via
+# 02 ADR / 04 §9 + refreeze, or a wrap-up-audit ruling.  Never extend this set:
 SURFACE_BASELINE: frozenset[str] = frozenset({
     "dossiers/slab/accept.ls",
-    "tests/conformance/accept/accept-mode-return-owned.ls",
-    "tests/conformance/accept/combined-region-borrow-contract.ls",
+        # archive-surface layer (minimal repro 2026-12-06): `&mut`
+        # address-borrow shorthand at the C-driver port (L149);
+        # the clause-order part of this file was fixed 2026-12-06
     "tools/ls-sem/tests/fixtures/regions_generics_alloc.ls",
+        # call-site type arguments (Pair.new[A, B] / Buffer.try_new[Int] /
+        # Result.Ok[...]) - conflicts with 00 §5.2 D2 "no turbofish" by
+        # design ruling; SP1 completed 2026-12-06 without absorbing it,
+        # lives on as an ls-sem tests-fixture surface only
 })
 
 
