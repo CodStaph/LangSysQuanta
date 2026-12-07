@@ -1,3 +1,4 @@
+// EXPECT: E-LS-UNSUPPORTED
 // B-LS B3-5c: return inside a region is only implemented for -> Int functions.
 fn f() -> Result[Buffer[Int], AllocError] {
     region R {

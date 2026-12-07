@@ -1,3 +1,4 @@
+// EXPECT: E-LS-UNSUPPORTED
 // R2.6-C reject: trait-method argument must be the same struct type.
 struct Pt { x: Int }
 impl Eq for Pt { fn eq(ref a: Pt, ref b: Pt) -> Int { return 1; } }

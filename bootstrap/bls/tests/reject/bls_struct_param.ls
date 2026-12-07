@@ -1,3 +1,4 @@
+// EXPECT: E-LS-UNSUPPORTED
 // R2.6-F reject: struct parameters (ref or by value) must sit in the first
 // four argument slots.
 struct Point { x: Int, y: Int }

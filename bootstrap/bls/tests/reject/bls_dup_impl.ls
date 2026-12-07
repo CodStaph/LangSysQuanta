@@ -1,3 +1,4 @@
+// EXPECT: E-LS-COHERENCE
 struct Point { x: Int, y: Int }
 impl Eq for Point {
     fn eq(ref a: Point, ref b: Point) -> Int { return 1; }

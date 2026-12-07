@@ -1,3 +1,4 @@
+// EXPECT: E-LS-NO-IMPL
 struct Point { x: Int, y: Int }
 fn main() -> Int {
     let p: Point;

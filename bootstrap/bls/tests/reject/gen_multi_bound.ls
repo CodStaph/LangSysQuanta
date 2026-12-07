@@ -1,3 +1,4 @@
+// EXPECT: E-LS-UNSUPPORTED
 // B4: Eq does not permit ordering operations.
 fn bad[T: Eq](a: T, b: T) -> T {
     if a < b { return a; }

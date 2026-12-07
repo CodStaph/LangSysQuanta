@@ -1,3 +1,4 @@
+// EXPECT: E-LS-NO-IMPL
 // R2.6-C reject: explicit .eq without an Eq impl for the type.
 struct NoEq { x: Int }
 fn main() -> Int {
