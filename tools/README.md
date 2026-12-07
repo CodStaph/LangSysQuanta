@@ -197,6 +197,9 @@ test-matrix.md Change Log。
 Change Log 行（版本号开头）与删除线条目天然豁免——前者只增不减、
 按设计携带历史状态文本。
 
+**报告计数口径**（F-3，2026-12-08 统一）：`N report(s) excluding TEMPLATE.md`——
+模板非证据报告，与 `tools/metrics` regression_rounds() 同口径（AGENTS 原则 10.3）。
+
 ```bash
 python tools/dag-check
 ```

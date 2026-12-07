@@ -225,7 +225,13 @@ def main() -> int:
             if any(ch.isdigit() for ch in tok):
                 universe.add(tok)
 
-    report_stems = {p.stem for p in RESULTS_DIR.glob("*.md")}
+    # Report-count convention (F-3 unification, 2026-12-08): reports =
+    # results/*.md EXCLUDING TEMPLATE.md (the defect-ticket template is not
+    # an evidence report) - same convention as tools/metrics regression_rounds().
+    # The count line self-labels its scope so prose and tool output cannot
+    # silently diverge again (AGENTS principle 10.3).
+    report_stems = {p.stem for p in RESULTS_DIR.glob("*.md")
+                    if p.name != "TEMPLATE.md"}
 
     done_rows = 0
     for cells in all_rows:
@@ -272,7 +278,7 @@ def main() -> int:
     print(f"dag-check: {tables} table(s), {len(nodes)} task nodes, "
           f"{sum(len(v) for v in edges.values())} edges ({n_docs} plan doc(s))")
     print(f"dag-check: anchor-diff: {done_rows} completed row(s) checked, "
-          f"{len(report_stems)} report(s) in results/, "
+          f"{len(report_stems)} report(s) in results/ excluding TEMPLATE.md, "
           f"baseline-exempt {len(baseline_used)}, unregistered {len(orphans)}")
     for e in errors:
         print(f"ERROR   dag-check: {e}")

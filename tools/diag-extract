@@ -20,7 +20,8 @@ compare against in a published checkout.
 `--selfcheck` needs no local draft: it asserts that every `// EXPECT:` code
 in the corpus is registered (spec/diagnostics.md §1 + spec/bls.md tables).
 Registered codes without a negative corpus are reported as INFO only
-(coverage split tracked in spec/feature-coverage.md §3).  CI runs this
+ (coverage split tracked in spec/feature-coverage.md §3; disposition
+ of registered codes without negative corpus in §3.1).  CI runs this
 mode unconditionally since 2026-11-27 (SDD-Plus §4.6 machine gate).
 """
 
@@ -41,10 +42,16 @@ DIAG_DEF_RE = re.compile(r"^\|\s*`?([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)`?\s*\|", r
 EXPECT_RE = re.compile(r"^//\s*EXPECT:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 
 # Corpus roots whose `// EXPECT:` codes must be registered (SDD-Plus §4.6).
+# 2026-12-08 (C task): bootstrap/bls/tests/reject joined - the B-LS face
+# negatives are behavior-level (guarded by bootstrap/ci/run-stage1.sh exit
+# codes) and now carry `// EXPECT:` code annotations (32 files, measured
+# first-diagnostic codes) so the cross-face coverage is machine-counted
+# here too (spec/feature-coverage.md §3.1 B-LS row).
 CORPUS_DIRS = [
     "tests/conformance/reject",
     "tests/conformance/checker-spike/reject",
     "tests/conformance/pending",
+    "bootstrap/bls/tests/reject",
 ]
 
 HEADER = """# spec/diagnostics.md · 诊断码登记处（发布版）
@@ -172,7 +179,8 @@ def selfcheck() -> int:
     FAIL (exit 1): a corpus `// EXPECT:` code is not registered anywhere.
     INFO (exit 0): registered codes with no negative corpus are listed for
     manual triage (R1/R3/R4/R7 evidence lives in dossiers/ and checker-spike;
-    coverage split tracked in spec/feature-coverage.md §3).
+    B-LS face negatives carry EXPECT annotations since 2026-12-08 - codes
+    counted here are cross-face; disposition in spec/feature-coverage.md §3.1).
     """
     diag, bls = registered_codes()
     registered = diag | bls
@@ -194,7 +202,7 @@ def selfcheck() -> int:
     if uncovered:
         print(
             f"INFO: {len(uncovered)} registered codes have no negative corpus yet "
-            "(split per spec/feature-coverage.md §3):"
+            "(disposition per spec/feature-coverage.md §3.1):"
         )
         print("  " + ", ".join(uncovered))
     return 0

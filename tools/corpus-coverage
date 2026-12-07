@@ -43,17 +43,28 @@ SOURCES = [
     ROOT / "tools" / "ls-sem" / "src",
     ROOT / "tools" / "checker-spike" / "src",
 ]
-# B-LS codes come from the interpreter sources (bootstrap/) and bls.md §5.1;
-# the bootstrap seed/interp code is the implementation face.
+# B-LS code emitter: the B-LS compiler itself (bootstrap/src/names_stage.ls,
+# interpreted by seed --run).  Verified 2026-12-08: seed.c/interp.inc carry
+# zero E-LS-* strings - the generic runtime; every diagnostic text is a
+# string constant in names_stage.ls.  (Historical note: this list used to
+# point at seed/interp and was never consumed by impl_surface - dead code;
+# corrected to the real emitter and kept for the B-LS INFO cross-report.)
 BLS_SOURCES = [
-    ROOT / "bootstrap" / "seed" / "interp.inc",
-    ROOT / "bootstrap" / "seed" / "seed.c",
+    ROOT / "bootstrap" / "src" / "names_stage.ls",
 ]
+# 2026-12-08 domain calibration (C task): reject-corpus EXPECT codes are
+# adjudicated per directory.  The ls-sem/conformance-run domain covers the
+# first two dirs below; the B-LS face (3rd) is behavior-level - each file is
+# executed via seed --run names_stage.ls with exit-code + text assertions in
+# bootstrap/ci/run-stage1.sh.  Its `// EXPECT:` annotations (since 2026-12-08)
+# feed tools/diag-extract --selfcheck cross-face counting; they are NOT
+# asserted against the ls-sem impl face here (ls-sem never runs them).
 REJECT_DIRS = [
     ROOT / "tests" / "conformance" / "reject",
     ROOT / "tests" / "conformance" / "checker-spike" / "reject",
     ROOT / "bootstrap" / "bls" / "tests" / "reject",
 ]
+BLS_REJECT_DIR = REJECT_DIRS[2]
 ACCEPT_DIR = ROOT / "tests" / "conformance" / "accept"
 CS_ACCEPT_DIR = ROOT / "tests" / "conformance" / "checker-spike" / "accept"
 LSSEM_REJECT_DIR = REJECT_DIRS[0]
@@ -226,8 +237,13 @@ def bls_negative_face() -> set[str]:
 
 
 def negative_face() -> set[str]:
+    """Codes with reject-corpus EXPECT headers in the **ls-sem / spike
+    adjudication domain** (REJECT_DIRS[:2]).  The B-LS reject face is
+    excluded from this assertion set: its adjudicator is the B-LS compiler
+    (names_stage.ls via seed --run), behavior-guarded by run-stage1.sh; see
+    the REJECT_DIRS domain-calibration comment (2026-12-08)."""
     face: set[str] = set()
-    for d in REJECT_DIRS:
+    for d in REJECT_DIRS[:2]:
         if not d.is_dir():
             continue
         for f in sorted(d.glob("*.ls")):
