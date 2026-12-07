@@ -36,7 +36,7 @@
     3. 计划/评审叙述中的计数与状态断言必须携带**测量日期与来源命令**（或声明「以 <命令> 输出为准」），禁止无锚点数字；
     4. 每个 S 阶段 Go/No-Go 前执行一次 00–06 ↔ git tag/提交/results 的全量一致性审计（R-42 类交付清单核对），结论写入收官评审记录（见 06 §5 收官前置核对）。
 11. **表面集完备性与会话收尾纪律（C/D，2026-11-28）**：
-    1. **全部 tracked `.ls` 语料必须在冻结 EBNF 可接受面内**（273 文件，[`tools/surface-coverage`](tools/surface-coverage) 第十一门；ls-sem 判定面超前于冻结语法的新形态须经分诊入只减不增基线并登记消化路径——SP1 完整解析器或 EBNF 演进）；
+    1. **全部 tracked `.ls` 语料必须在冻结 EBNF 可接受面内**（[`tools/surface-coverage`](tools/surface-coverage) 第十一门；2026-12-06 实跑 320 文件）；ls-sem 判定面超前于冻结语法的新形态须经分诊入只减不增基线并登记消化路径——SP1 已完成（2026-12-06）未吸收此类缺口，现消化路径为 EBNF 演进（02 ADR/04 §9）或收官审计裁决（SDD-Plus G5-08）；
     2. **AI 会话收尾不得自报完成**：须实跑 `python tools/session-gate`（十三项检查：十一门＋conformance＋诊断登记自洽＋`git status --porcelain` 干净性）；任一门红或工作树非空即会话未收尾；
     3. **周巡检**（E）：`python tools/session-gate --patrol`（所有者手动或后续经调度工具周期触发——2026-11-28 定时任务创建经所有者取消，未部署），快照落 local-only `patrol/`；检出门禁红＝告警处置项，检出阶段收官事件（新 `results/*-review.md` 或新 tag）＝G5-08 全量审计触发；
 
@@ -149,5 +149,6 @@ bash lean/check.sh                           # L3 Lean 机器检查（no sorry�
 | v1.4 | 2026-11-28 | TM-0 落地：命令表 4.1 补 [`tools/corpus-coverage`](tools/corpus-coverage)（spec/test-matrix.md D-TM-1 双例规则，十门）；CI 同步接入；基线豁免快照（2026-11-28，只减不增） |
 | v1.5 | 2026-11-28 | 锚点门落地：新增核心原则 10（计划层状态同步四条：证据物同批登记／完成行证据锚／计数带测量日期与来源／阶段收官一致性审计）；`tools/dag-check` 扩展为 DAG＋锚点差集三查（解析面 05 → 04/05/06）；附表补计划层状态同步声明（CI 降级、pre-push 本地强制）；首跑拦截 05 的 S3-4 完成行死锚（报告未随声明落库） |
 | v1.6 | 2026-11-28 | A–F 补洞轮（任务号 AF-SDD）：原则 6 补引用有效性（Task-Id∈任务全集／Spec-Ref 路径+§锚点存在，[`tools/trailer-check`](tools/trailer-check) 接 commit-msg hook，fail-closed；P0/P1/P2-SDD 历史豁免只减不增）；新增核心原则 11（C 表面集完备性+D 会话收尾纪律+E 周巡检：`surface-coverage` 第十一门 273 tracked .ls⊆冻结 EBNF 面〔4 项真实形缺口入分诊基线：fn 头 requires×2/泛型逗号/尾表达式〕、`session-gate` 十三项收尾门、`--patrol` 快照入 patrol/——定时部署经所有者取消，巡检手动/调度可触发）；命令表补 session-gate/trailer-check --audit/hollow-audit --auto；附表补 wrapper 定位与 F2 warn 级声明；SCOPE 34→37（trailer-check/surface-coverage/hollow-audit）重冻结 |
+| v1.6.1 | 2026-12-06 | 表面基线 A+C 处置补录：①分诊误诊更正（原「泛型逗号/尾表达式」经最小复现实证为「调用点类型实参〔00 §5.2 D2 冲突〕」与「borrow 块缺分号」）；②A 项修形归零（fn 头契约子句序〔slab ref_clone/ref_put、combined、fixture〕与 borrow 分号〔accept-mode〕，ls-sem 双向验证均 ACCEPT）；③基线 4→2（slab 仅剩档案 `&mut` 迷记层；fixture 调用点实参）；④「挂 SP1」语境更正：SP1 已完成（2026-12-06）未吸收，消化路径＝EBNF 演进（02 ADR）或收官审计（SDD-Plus G5-08）；原则 11.1 正文同步（273→320）；`tools/surface-coverage` 基线注释与 `tools/README` 同步；shrink-only 纪律不变 |
 
 > AI生成

@@ -24,7 +24,7 @@
 | `bench-gs5` | G-S5 测量 harness（语料阶梯/编辑脚本 E1–E5/计时指标，[`spec/gs5-bench.md`](../spec/gs5-bench.md)） | 可用（阶段 0：harness 自证；首测待 SP1） |
 | `gs3-bench` | G-S3 修复成本微基准 harness（34 任务/修复循环/双求解器，[`spec/gs3-bench.md`](../spec/gs3-bench.md)） | 可用（阶段 0：stub 自证；真实模型 run 待授权） |
 | `corpus-coverage` | 双例规则机断＋UB 矩阵第二表（[`spec/test-matrix.md`](../spec/test-matrix.md) D-TM-1 / [`spec/gs1-bench.md`](../spec/gs1-bench.md) D-GS1-1） | 可用（check-docs.sh 第十门） |
-| `surface-coverage` | 全量 tracked `.ls` ⊆ 冻结 EBNF 可接受面（C；273 文件，含 modules/reject/dossiers/conformance） | 可用（check-docs.sh 第十一门；分诊基线只减不增） |
+| `surface-coverage` | 全量 tracked `.ls` ⊆ 冻结 EBNF 可接受面（C；2026-12-06 实跑 320 文件，含 modules/reject/dossiers/conformance/新增语料） | 可用（check-docs.sh 第十一门；分诊基线 2 项只减不增；SP1 已完成未吸收，挂 EBNF 演进/收官审计） |
 | `trailer-check` | 提交 trailer 引用有效性（A/B：Task-Id∈任务全集；Spec-Ref/Spec-Id 路径+§锚点存在） | 可用（commit-msg hook 强制；`--audit` 存量审计） |
 | `session-gate` | 会话收尾门（D：十一门+conformance+登记自洽+工作树干净性）＋周巡检（E：`--patrol` 快照/漂移/收官事件） | 可用（patrol 快照落 local-only `patrol/`） |
 | `hollow-audit` | F2 空洞引用批审材料生成（warn 级，人工仲裁；G5-08 辅助） | 可用（`--since`/`--auto`） |
@@ -208,13 +208,17 @@ python tools/dag-check
 
 C 措施（全量表面门，check-docs 第十一门）：**全部 tracked `.ls` 必须在冻结
 EBNF 可接受面内**。`tests/syntax/run.py` 只盖三组（00 §5 块、`bootstrap/bls/tests`
-顶层、`bootstrap/src` 顶层）；本门把不变量扩到全部 273 个 tracked 文件，包括
-`bootstrap/bls/tests/reject/`（76）、`bootstrap/src/modules/`（11，S3-2 模块化
-自编译真身）、`tests/conformance/`（35）、`dossiers/`（9）、ls-sem 夹具（3）。
+顶层、`bootstrap/src` 顶层）；本门把不变量扩到全部 tracked 文件（2026-12-06
+实跑 320：bls reject 76、src/modules 11〔S3-2 自编译真身〕、conformance/gs 新语料、
+dossiers、ls-sem 夹具等）。
 
-dossiers 组沿用 run.py 的测试性规范化（速记形态非缺口）；真实形缺口入脚本内
-只减不增分诊基线（2026-11-28 首押：fn 头 `requires` 契约子句×2、泛型逗号列表、
-尾表达式/mode 返回——ls-sem 判定面超前于 EBNF v2.3，待 SP1 或 EBNF 演进消化）。
+dossiers 组沿用 run.py 的测试性规范化（速记形态非缺口）。分诊基线只减不增，
+2026-12-06 A+C 收缩后余 2 项，均属「判定面超前冻结文法」：`dossiers/slab/accept.ls`
+（档案迷记 `&mut` 地址借用，其子句顺序部分已于本轮修复——另一类 A 项：fn 头
+契约子句序〔slab ref_clone/ref_put、combined、fixture make〕与 borrow 块缺分号
+〔accept-mode〕已随修形归零）；`tools/ls-sem/.../regions_generics_alloc.ls`（调用点
+类型实参，与 00 §5.2 D2「无 turbofish」裁定正面冲突）。SP1 已完成（2026-12-06）
+未吸收此项——消化路径：EBNF 演进（02 ADR）或收官审计裁决（SDD-Plus G5-08）。
 
 ```bash
 python tools/surface-coverage
