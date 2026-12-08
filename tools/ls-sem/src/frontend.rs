@@ -444,6 +444,14 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
 #[derive(Clone, Debug)]
 pub struct Program {
     pub items: Vec<Item>,
+    /// SD2 (REQ-033): top-level attribute lists, aligned by index with
+    /// `items`. Attrs on non-module items used to be parsed and dropped
+    /// here, so `#[repr(C)] struct …` was invisible to the checker — the
+    /// E-LS-ATTR closed-set check consumes this list. Module items keep
+    /// their attrs in `Item::Module` as well (C-1 domain: only the module
+    /// knobs are interpreted); the SD2 attr pass skips Module indices to
+    /// avoid double-reporting.
+    pub top_attrs: Vec<Vec<Attr>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1097,52 +1105,55 @@ impl<'a> Parser<'a> {
 
     fn program(&mut self) -> Result<Program, ParseError> {
         let mut items = Vec::new();
+        let mut top_attrs = Vec::new();
         while !matches!(self.peek().kind, TokKind::Eof) {
-            items.push(self.top_item()?);
+            let (item, attrs) = self.top_item()?;
+            items.push(item);
+            top_attrs.push(attrs);
         }
-        Ok(Program { items })
+        Ok(Program { items, top_attrs })
     }
 
-    fn top_item(&mut self) -> Result<Item, ParseError> {
+    fn top_item(&mut self) -> Result<(Item, Vec<Attr>), ParseError> {
         // Attributes
         let attrs = self.parse_attrs()?;
 
         // Dispatch on first keyword
         if self.at_ident("module") {
-            return self.parse_module(attrs);
+            return Ok((self.parse_module(attrs)?, Vec::new()));
         }
         if self.at_ident("profile") {
-            return self.parse_profile();
+            return Ok((self.parse_profile()?, attrs));
         }
         if self.at_ident("struct") {
-            return self.parse_struct();
+            return Ok((self.parse_struct()?, attrs));
         }
         if self.at_ident("enum") {
-            return self.parse_enum();
+            return Ok((self.parse_enum()?, attrs));
         }
         if self.at_ident("union") {
-            return self.parse_union();
+            return Ok((self.parse_union()?, attrs));
         }
         if self.at_ident("trait") {
-            return self.parse_trait();
+            return Ok((self.parse_trait()?, attrs));
         }
         if self.at_ident("impl") {
-            return self.parse_impl();
+            return Ok((self.parse_impl()?, attrs));
         }
         if self.at_ident("extern") {
-            return self.parse_extern();
+            return Ok((self.parse_extern()?, attrs));
         }
         if self.at_ident("static") {
-            return self.parse_static();
+            return Ok((self.parse_static()?, attrs));
         }
         if self.at_ident("const") {
-            return self.parse_const();
+            return Ok((self.parse_const()?, attrs));
         }
         if self.at_ident("comptime") {
-            return self.parse_comptime_fn();
+            return Ok((self.parse_comptime_fn()?, attrs));
         }
         if self.at_ident("unsafe") || self.at_ident("fn") {
-            return self.parse_fn();
+            return Ok((self.parse_fn()?, attrs));
         }
 
         let t = self.peek();

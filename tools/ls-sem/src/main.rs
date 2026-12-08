@@ -212,9 +212,11 @@ fn main() -> ExitCode {
             };
             let report = check_source(&src, options);
             if format == "sarif" {
-                // SP3: SARIF output
-                let sarif = ls_sem::diagnostics::render_sarif(
+                // SP3: SARIF output; SD2: warnings ride along at level
+                // "warning" (W-LS-* never flip rc).
+                let sarif = ls_sem::diagnostics::render_sarif_with_warnings(
                     &report.diagnostics,
+                    &report.warnings,
                     &src,
                     &path.to_string_lossy(),
                 );
@@ -237,9 +239,24 @@ fn main() -> ExitCode {
                         fixit
                     );
                 }
+                // SD2: the warning face (W-LS-*). Printed after errors,
+                // same shape, never flip rc.
+                for w in &report.warnings {
+                    let (line, col) = line_col(&src, w.span.start);
+                    eprintln!(
+                        "{}:{}:{}: warning: {}: {}",
+                        path.display(),
+                        line,
+                        col,
+                        w.code,
+                        w.message
+                    );
+                }
             }
             // DoD4 measurement line: machine-applicable = the fix-it text
-            // parses into a structured FixIt (single source of truth in Rust;
+            // parses into a structured FixIt AND validate() accepts it
+            // (SD2: WrapUnsafe parses but is REJECTED — an LS-P17 refusal
+            // is not machine-applicable; single source of truth in Rust;
             // tools/fixit-rate reads this line instead of re-implementing
             // the parse rules).
             {
@@ -255,7 +272,8 @@ fn main() -> ExitCode {
                     .filter(|d| {
                         ls_sem::diagnostics::StructuredDiagnostic::from_diagnostic(d)
                             .fixit
-                            .is_some()
+                            .map(|fi| fi.validate().is_ok())
+                            .unwrap_or(false)
                     })
                     .count();
                 println!(

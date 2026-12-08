@@ -38,6 +38,13 @@ pub enum FixIt {
     AddDecl { name: String, span: Span },
     /// Suggest removing an operator / a declaration (e.g. a stray `?`).
     RemoveOp { what: String, span: Span },
+    /// SD2 (REQ-020): suggest adding the missing match arm(s).
+    AddMatchArm { names: String, span: Span },
+    /// SD2 (REQ-039): the structured form of an unsafe-wrapping fix (the
+    /// natural fix for a rawptr deref outside `unsafe`). NEVER
+    /// machine-applicable: validate() rejects it, and that refusal is
+    /// the event the checker surfaces as W-LS-FIXIT-UNSAFE.
+    WrapUnsafe { span: Span },
 }
 
 impl FixIt {
@@ -55,6 +62,14 @@ impl FixIt {
             FixIt::FixName { .. } => Ok(()),
             FixIt::AddDecl { .. } => Ok(()),
             FixIt::RemoveOp { .. } => Ok(()),
+            FixIt::AddMatchArm { .. } => Ok(()),
+            // LS-P17: a machine-applied fix must never introduce `unsafe`.
+            // First variant whose validate() REJECTS — the refusal is
+            // reportable (W-LS-FIXIT-UNSAFE), not silent.
+            FixIt::WrapUnsafe { .. } => Err(
+                "fix-it would introduce `unsafe` (LS-P17: machine-applied fixes never add unsafe)"
+                    .to_string(),
+            ),
         }
     }
 
@@ -72,6 +87,8 @@ impl FixIt {
             FixIt::FixName { old, .. } => format!("fix the name `{}`", old),
             FixIt::AddDecl { name, .. } => format!("declare `{}` before use", name),
             FixIt::RemoveOp { what, .. } => format!("remove {}", what),
+            FixIt::AddMatchArm { names, .. } => format!("add a match arm for: {}", names),
+            FixIt::WrapUnsafe { .. } => "wrap the site in `unsafe { … }`".to_string(),
         }
     }
 }
@@ -162,6 +179,19 @@ fn parse_fixit_text(text: &str, span: Span) -> Option<FixIt> {
             what: text.to_string(),
             span,
         })
+    } else if t.contains("add a match arm") {
+        let names = text
+            .split(|c| c == ':')
+            .nth(1)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        Some(FixIt::AddMatchArm { names, span })
+    } else if t.contains("wrap") && t.contains("unsafe") {
+        // SD2 (REQ-039): the natural fix for a rawptr deref outside an
+        // `unsafe` block parses into WrapUnsafe — the one structured fix
+        // validate() rejects (LS-P17). Refusal surfacing = W-LS-FIXIT-UNSAFE.
+        Some(FixIt::WrapUnsafe { span })
     } else {
         None
     }
@@ -217,8 +247,18 @@ pub fn render_sarif(
     src: &str,
     file_path: &str,
 ) -> String {
+    render_sarif_with_warnings(diagnostics, &[], src, file_path)
+}
+
+/// SD2: warnings ride along at level "warning" (W-LS-* never flip rc).
+pub fn render_sarif_with_warnings(
+    diagnostics: &[Diagnostic],
+    warnings: &[Diagnostic],
+    src: &str,
+    file_path: &str,
+) -> String {
     let mut results = Vec::new();
-    for d in diagnostics {
+    let mut push = |d: &Diagnostic, level: &str| {
         let (line, col) = crate::surface::line_col(src, d.span.start);
         let fixit_text = d
             .fixit
@@ -226,13 +266,20 @@ pub fn render_sarif(
             .map(|f| format!(" [fix-it: {}]", f))
             .unwrap_or_default();
         results.push(format!(
-            r#"{{"ruleId":"{}","level":"error","message":{{"text":"{}"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"{}"}},"region":{{"startLine":{},"startColumn":{}}}}}}}]}}"#,
+            r#"{{"ruleId":"{}","level":"{}","message":{{"text":"{}"}},"locations":[{{"physicalLocation":{{"artifactLocation":{{"uri":"{}"}},"region":{{"startLine":{},"startColumn":{}}}}}}}]}}"#,
             escape_json(d.code),
+            level,
             escape_json(&format!("{}: {}{}", d.code, d.message, fixit_text)),
             escape_json(file_path),
             line,
             col,
         ));
+    };
+    for d in diagnostics {
+        push(d, "error");
+    }
+    for w in warnings {
+        push(w, "warning");
     }
 
     format!(
@@ -282,6 +329,21 @@ pub fn selftest() -> Result<(), String> {
         };
         StructuredDiagnostic::from_diagnostic(&d).fixit.is_some()
     };
+    // SD2 (REQ-020): the missing-arm fix parses into AddMatchArm.
+    if !probe("add a match arm for: `Irq.Uart`") {
+        return Err("AddMatchArm pattern not parsed".into());
+    }
+    // SD2 (REQ-039): WrapUnsafe is the LS-P17 refusal face — validate()
+    // MUST reject it, and that refusal is what the checker reports as
+    // W-LS-FIXIT-UNSAFE (never machine-applicable). It must still parse
+    // into a structured FixIt so the refusal is observable.
+    let refused = FixIt::WrapUnsafe { span: Span::new(0, 0) };
+    if refused.validate().is_ok() {
+        return Err("WrapUnsafe must be rejected by validate() (LS-P17)".into());
+    }
+    if !probe("wrap the dereference in `unsafe { ... }`") {
+        return Err("WrapUnsafe pattern not parsed".into());
+    }
     if !probe("declare `p` before use, or fix the name") {
         return Err("AddDecl pattern not parsed".into());
     }

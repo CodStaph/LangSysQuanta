@@ -71,6 +71,8 @@ LSSEM_REJECT_DIR = REJECT_DIRS[0]
 
 CODE_RE = re.compile(r"\b([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b")
 EXPECT_RE = re.compile(r"^//\s*EXPECT:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
+# SD2: third judgment state — warning expectations (warn/ corpus).
+EXPECT_WARN_RE = re.compile(r"^//\s*EXPECT-WARN:\s*(W-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 BLS_SUFFIX = re.compile(r"\b([A-Z][A-Z0-9_-]*)")  # bls style: ARITY, NO-IMPL, ...
 
 # B-LS diagnostic names emitted by the interpreter (bls.md §5.1 registry).
@@ -111,6 +113,12 @@ POSITIVE_MAP: dict[str, list[str]] = {
     # SP8 A-11 (2026-12-08): E-LS-DROP first emission in ls-sem, kernel
     # profile implicit-drop scan (profile + drop-name wiring landed with it)
     "E-LS-DROP": ["accept/accept-kernel-explicit-drop.ls"],
+    # SD2 (2026-12-08, REQ-033): E-LS-ATTR first emission — top-level
+    # closed-attribute-set validation (top_attrs frontend retention)
+    "E-LS-ATTR": ["accept/accept-attr-closed-set.ls"],
+    # SD2 (2026-12-08, REQ-020): E-LS-MATCH first emission — declared-enum
+    # exhaustiveness (match conv wiring landed with it)
+    "E-LS-MATCH": ["accept/accept-match-exhaustive-enum.ls"],
     # TM-0 second batch (2026-12-06, G4-07 backfill round): the ls-sem
     # registered internal codes arrived with dual examples in the same batch.
     "E-LS-ARITY": ["accept/combined-region-borrow-contract.ls"],
@@ -250,7 +258,12 @@ def negative_face() -> set[str]:
     adjudication domain** (REJECT_DIRS[:2]).  The B-LS reject face is
     excluded from this assertion set: its adjudicator is the B-LS compiler
     (names_stage.ls via seed --run), behavior-guarded by run-stage1.sh; see
-    the REJECT_DIRS domain-calibration comment (2026-12-08)."""
+    the REJECT_DIRS domain-calibration comment (2026-12-08).
+
+    SD2: the warn/ directory is part of this face — a `// EXPECT-WARN:`
+    header is the negative-example form of a W code (the dual form also
+    carries `// EXPECT:`; both codes join the face, adjudication stays
+    with conformance-run's third state)."""
     face: set[str] = set()
     for d in REJECT_DIRS[:2]:
         if not d.is_dir():
@@ -262,6 +275,16 @@ def negative_face() -> set[str]:
             m = EXPECT_RE.match(head[0].strip())
             if m:
                 face.add(m.group(1))
+    warn_dir = ROOT / "tests" / "conformance" / "warn"
+    if warn_dir.is_dir():
+        for f in sorted(warn_dir.glob("*.ls")):
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines()[:8]:
+                mw = EXPECT_WARN_RE.match(line.strip())
+                if mw:
+                    face.add(mw.group(1))
+                me = EXPECT_RE.match(line.strip())
+                if me:
+                    face.add(me.group(1))
     return face
 
 

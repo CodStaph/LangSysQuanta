@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""conformance-run: run tests/conformance/{accept,reject} with ls-sem.
+"""conformance-run: run tests/conformance/{accept,reject,warn} with ls-sem.
 
 This is the checker gate from 04 §14.6: every reject file must produce its
 `// EXPECT:` code, and every accept file must produce no diagnostics.
@@ -10,6 +10,16 @@ L1 registration gates (SDD-Plus §8.4, machine-enforced since 2026-11-27):
   * the hand-maintained counts in tests/conformance/README.md «当前»
     must equal the actual glob surface (drift -> FAIL; the README is
     freeze-fenced, so editing it also trips tools/freeze-hash).
+
+SD2: the THIRD judgment state — `warn/` files carry a warning expectation
+(`// EXPECT-WARN: W-LS-…` on line 1). Two declared forms, one convention
+for all future W codes (feature-coverage §3.1 observation, SD2 ruling):
+  * pure form (no `// EXPECT:` line): the program is ACCEPTED (rc=0) but
+    must emit the expected warning code — the semantics of property
+    warnings (density/nondet/…, future W codes);
+  * dual form (`// EXPECT: E-LS-…` also present): the warning rides on an
+    error's refused fix-it (W-LS-FIXIT-UNSAFE); rc must be 1 and BOTH
+    codes must be present.
 """
 
 from __future__ import annotations
@@ -23,6 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LS_DIR = ROOT / "tools" / "ls-sem"
 EXPECT_RE = re.compile(r"^//\s*EXPECT:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
+# SD2: warning expectations. EXPECT_WARN must come BEFORE any EXPECT line
+# in the file (pure-form files never carry EXPECT at all).
+EXPECT_WARN_RE = re.compile(r"^//\s*EXPECT-WARN:\s*(W-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 
 
 def binary() -> Path:
@@ -54,6 +67,7 @@ def main() -> int:
     failures: list[str] = []
     accept = sorted((ROOT / "tests" / "conformance" / "accept").glob("*.ls"))
     reject = sorted((ROOT / "tests" / "conformance" / "reject").glob("*.ls"))
+    warn = sorted((ROOT / "tests" / "conformance" / "warn").glob("*.ls"))
     cs_acc = sorted((ROOT / "tests" / "conformance" / "checker-spike" / "accept").glob("*.ls"))
     cs_rej = sorted((ROOT / "tests" / "conformance" / "checker-spike" / "reject").glob("*.ls"))
     pending = sorted((ROOT / "tests" / "conformance" / "pending").glob("*.ls"))
@@ -71,6 +85,7 @@ def main() -> int:
     patterns = {
         "accept": re.search(r"`accept/`：\s*(\d+)\s*条", readme),
         "reject": re.search(r"`reject/`：\s*(\d+)\s*条", readme),
+        "warn": re.search(r"`warn/`：\s*(\d+)\s*条", readme),
         "pending": re.search(r"`pending/`：\*\*(\d+)\s*条\*\*", readme),
         "checker-spike": re.search(
             r"`checker-spike/`：\s*(\d+)\s*条 accept\s*\+\s*(\d+)\s*条 reject", readme
@@ -79,13 +94,15 @@ def main() -> int:
     if any(m is None for m in patterns.values()):
         failures.append(
             "conformance README: count patterns not found in «当前» section "
-            "(expected `accept/`：N 条 / `reject/`：N 条 / `pending/`：**N 条** / "
+            "(expected `accept/`：N 条 / `reject/`：N 条 / `warn/`：N 条 / "
+            "`pending/`：**N 条** / "
             "`checker-spike/`：N 条 accept + M 条 reject)"
         )
     else:
         counts = {
             "accept": (int(patterns["accept"].group(1)), len(accept)),
             "reject": (int(patterns["reject"].group(1)), len(reject)),
+            "warn": (int(patterns["warn"].group(1)), len(warn)),
             "pending": (int(patterns["pending"].group(1)), len(pending)),
             "checker-spike accept": (int(patterns["checker-spike"].group(1)), len(cs_acc)),
             "checker-spike reject": (int(patterns["checker-spike"].group(2)), len(cs_rej)),
@@ -127,6 +144,46 @@ def main() -> int:
             continue
         print(f"PASS reject {path.name} ({expected})")
 
+    # SD2: third judgment state — warn/ (pure rc=0 form and dual
+    # reject+warning form, declared in-file; see module docstring).
+    for path in warn:
+        want_w = None
+        want_e = None
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                mw = EXPECT_WARN_RE.match(line.strip())
+                if mw and want_w is None:
+                    want_w = mw.group(1)
+                    continue
+                me = EXPECT_RE.match(line.strip())
+                if me and want_e is None:
+                    want_e = me.group(1)
+        if want_w is None:
+            failures.append(f"warn {path.name}: missing `// EXPECT-WARN:` on the first line")
+            continue
+        rc, out = run_check(path)
+        if want_e is None:
+            # pure form: accepted but warned
+            if rc != 0:
+                failures.append(f"warn {path.name}: expected rc=0 (pure warning form), got rc={rc}")
+                continue
+            if f"{want_w}:" not in out:
+                failures.append(f"warn {path.name}: missing {want_w}")
+                continue
+            print(f"PASS warn {path.name} (pure, {want_w})")
+        else:
+            # dual form: the warning rides on an error's refused fix-it
+            if rc != 1:
+                failures.append(f"warn {path.name}: expected rc=1 (dual form), got rc={rc}")
+                continue
+            if f"{want_w}:" not in out:
+                failures.append(f"warn {path.name}: missing {want_w}")
+                continue
+            if f"{want_e}:" not in out:
+                failures.append(f"warn {path.name}: missing paired {want_e}")
+                continue
+            print(f"PASS warn {path.name} (dual, {want_w} + {want_e})")
+
     if failures:
         print("\nFAILURES:")
         for f in failures:
@@ -136,7 +193,7 @@ def main() -> int:
 
     print(
         "SUMMARY PASS ("
-        f"accept={len(accept)}, reject={len(reject)}, "
+        f"accept={len(accept)}, reject={len(reject)}, warn={len(warn)}, "
         f"checker-spike={len(cs_acc)}+{len(cs_rej)}, pending={len(pending)})"
     )
     return 0

@@ -100,6 +100,11 @@ impl Default for CheckOptions {
 #[derive(Clone, Debug)]
 pub struct CheckReport {
     pub diagnostics: Vec<Diagnostic>,
+    /// SD2 (REQ-039): warning-severity diagnostics (W-LS-*). Never flip
+    /// rc (`ok()` reads errors only); CLI prints them after errors and
+    /// SARIF carries them at level "warning". First producer:
+    /// W-LS-FIXIT-UNSAFE (LS-P17 fix-it refusal surfacing).
+    pub warnings: Vec<Diagnostic>,
     pub arena: ArenaReport,
     pub functions: usize,
     pub regions: usize,
@@ -114,6 +119,46 @@ impl CheckReport {
 }
 
 pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
+    // SD2 (REQ-033): E-LS-ATTR closed-set check — a pre-conv walk over the
+    // frontend AST (same pattern as the C-1 cap pass below). Attrs on
+    // non-module top items were previously parsed and dropped by the
+    // frontend, so `#[repr(C)] struct …` was invisible; top_attrs now
+    // carries them and any name outside the frozen builtin_attr closed
+    // set is rejected (00 §5.10 / EBNF L172-177).
+    // The closed attribute set — exactly the 28 names of EBNF v2.3
+    // builtin_attr (L172-177); anything else is E-LS-ATTR.
+    const CLOSED_ATTRS: [&str; 28] = [
+        "repr", "align", "bitfield", "register", "nondet", "irq",
+        "test", "prop", "trusted", "forbid", "boundary", "fault", "cap", "stack",
+        "recursion", "no_mangle", "link_section", "used", "naked", "link",
+        "bounds", "overflow", "fp", "must_release", "error_domain",
+        "open", "sealed", "orphan",
+    ];
+    let mut attr_diags: Vec<Diagnostic> = Vec::new();
+    if let Ok(fprog) = crate::frontend::parse(src) {
+        for (idx, attrs) in fprog.top_attrs.iter().enumerate() {
+            // Module attrs stay in the C-1 domain (knob semantics); the
+            // closed-set face would double-report them here.
+            if matches!(fprog.items.get(idx), Some(crate::frontend::Item::Module { .. })) {
+                continue;
+            }
+            for attr in attrs {
+                if !CLOSED_ATTRS.contains(&attr.name.as_str()) {
+                    attr_diags.push(Diagnostic {
+                        code: "E-LS-ATTR",
+                        span: Span::new(attr.span.start, attr.span.end),
+                        message: format!(
+                            "unknown attribute `#[{}]` (not in the closed builtin_attr set)",
+                            attr.name
+                        ),
+                        fixit: Some(
+                            "remove the attribute or use a closed-set name (builtin_attr)".to_string(),
+                        ),
+                    });
+                }
+            }
+        }
+    }
     // C-1: module cap machine check. The frontend parses the module's
     // attributes; they are loaded into a ModuleTree (caps / forbid /
     // knobs), and validate() diagnostics join the report (they used to
@@ -156,13 +201,37 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
             let mut checker = Checker::new(options);
             checker.diagnostics.push(d);
             checker.diagnostics.extend(cap_diags);
+            checker.diagnostics.extend(attr_diags);
             return checker.finish(0);
         }
     };
     let mut checker = Checker::new(options);
     checker.check_program(&program);
     checker.diagnostics.extend(cap_diags);
+    checker.diagnostics.extend(attr_diags);
     let mut report = checker.finish(program.functions.len());
+    // SD2 (REQ-039): LS-P17 refusal surfacing — when an error's fix-it
+    // parses into a structured FixIt that validate() REJECTS (the only
+    // rejected class today: WrapUnsafe — a fix that would introduce
+    // `unsafe`), the auto-fix is dropped from the machine-applicable set
+    // and the refusal is reported as W-LS-FIXIT-UNSAFE (warnings never
+    // flip rc).
+    for d in report.diagnostics.clone() {
+        let sd = crate::diagnostics::StructuredDiagnostic::from_diagnostic(&d);
+        if let Some(fi) = sd.fixit {
+            if fi.validate().is_err() {
+                report.warnings.push(Diagnostic {
+                    code: "W-LS-FIXIT-UNSAFE",
+                    span: d.span,
+                    message: format!(
+                        "auto-fix for {} was refused: it would introduce `unsafe` (LS-P17); handle manually",
+                        d.code
+                    ),
+                    fixit: None,
+                });
+            }
+        }
+    }
     // SP3: diagnostic budget truncation
     let budget = crate::diagnostics::DiagnosticBudget {
         max_diagnostics: options.max_diagnostics,
@@ -659,6 +728,31 @@ enum ExprKind {
     Freeze(Box<Expr>),
     Spawn(Box<Expr>),
     Move(Box<Expr>),
+    /// SD2 (REQ-020): `match` was previously dropped by the conv layer
+    /// (`_ => Int(0)` placeholder — never visible to the Checker), which
+    /// is exactly why E-LS-MATCH stayed spec-only. The arm bodies surface
+    /// as blocks; exhaustiveness is checked for program-declared enums
+    /// only (built-in parametric enums like Option/Result defer to S1).
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<SurfaceArm>,
+    },
+}
+
+/// SD2 (REQ-020): surface-level match arm (pattern fidelity kept minimal:
+/// variant path, wildcard, opaque literal — enough for the exhaustiveness
+/// face; the value-unification face is S1 scope).
+#[derive(Clone, Debug)]
+struct SurfaceArm {
+    pattern: SurfacePattern,
+    body: Block,
+}
+
+#[derive(Clone, Debug)]
+enum SurfacePattern {
+    Wildcard,
+    Variant { ty: String, name: String },
+    Opaque,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -786,6 +880,17 @@ fn conv_ty(t: &crate::frontend::Ty) -> Ty {
                 }
             }
             match name.as_str() {
+                // SD2: scalar type fidelity on the frontend/conv path. The
+                // legacy-native parser carries this table (parse ty, L1654+);
+                // conv used to fall through to Ty::Named("Int"), which Display's
+                // as `Int` but satisfies() rejects — every file that reaches
+                // the conv path (any construct the legacy parser lacks, e.g.
+                // `match`) got phantom TRAIT/TYPE errors on scalar annotations.
+                "Unit" if tys.is_empty() => Ty::Unit,
+                "Int" if tys.is_empty() => Ty::Int,
+                "U8" if tys.is_empty() => Ty::U8,
+                "Bool" if tys.is_empty() => Ty::Bool,
+                "Str" if tys.is_empty() => Ty::Str,
                 "Array" if tys.len() == 1 && int_args.len() == 1 => {
                     Ty::Array(Box::new(tys[0].clone()), int_args[0] as u32)
                 }
@@ -813,7 +918,6 @@ fn conv_expr(e: &crate::frontend::Expr) -> Expr {
 fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
     match e {
         crate::frontend::Expr::Lit(lit) => match lit {
-            crate::frontend::Literal::Unit => ExprKind::Int(0),
             crate::frontend::Literal::Unit => ExprKind::Int(0),
             crate::frontend::Literal::Int(n) => ExprKind::Int(*n),
             crate::frontend::Literal::Float(n) => ExprKind::Int(*n as i64),
@@ -879,6 +983,44 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
         crate::frontend::Expr::Freeze(e, _) => ExprKind::Freeze(Box::new(conv_expr(e))),
         crate::frontend::Expr::Spawn(e, _) => ExprKind::Spawn(Box::new(conv_expr(e))),
         crate::frontend::Expr::Move(e, _) => ExprKind::Move(Box::new(conv_expr(e))),
+        // SD2 (REQ-020): match surfaces with arm-body fidelity (previously
+        // the whole match collapsed to `Int(0)` — the exhaustiveness face
+        // had nothing to run on). Value-type unification of arms is S1.
+        crate::frontend::Expr::Match { scrutinee, arms, .. } => ExprKind::Match {
+            scrutinee: Box::new(conv_expr(scrutinee)),
+            arms: arms
+                .iter()
+                .map(|a| SurfaceArm {
+                    pattern: match &a.pattern {
+                        crate::frontend::Pattern::Wildcard => SurfacePattern::Wildcard,
+                        crate::frontend::Pattern::Variant { path, .. } => {
+                            // Type.Variant is the canonical two-segment form
+                            // (00 §5.11 rule 1); a one-segment path keeps
+                            // whatever appeared, the checker reports the
+                            // shape mismatch.
+                            if path.len() >= 2 {
+                                SurfacePattern::Variant { ty: path[0].clone(), name: path[1].clone() }
+                            } else if path.len() == 1 {
+                                SurfacePattern::Variant { ty: String::new(), name: path[0].clone() }
+                            } else {
+                                SurfacePattern::Opaque
+                            }
+                        }
+                        other => match other {
+                            crate::frontend::Pattern::Wildcard => SurfacePattern::Wildcard,
+                            _ => SurfacePattern::Opaque,
+                        },
+                    },
+                    body: match &a.body {
+                        crate::frontend::MatchArmBody::Block(b) => conv_block(b),
+                        crate::frontend::MatchArmBody::Expr(e) => Block {
+                            stmts: vec![Stmt::Expr(conv_expr(e))],
+                            span: Span::new(0, 0),
+                        },
+                    },
+                })
+                .collect(),
+        },
         crate::frontend::Expr::If { then_blk, .. } => {
             let then = conv_block(then_blk);
             then.stmts.last().and_then(|s| match s {
@@ -2242,6 +2384,7 @@ impl Checker {
     fn finish(self, functions: usize) -> CheckReport {
         CheckReport {
             diagnostics: self.diagnostics,
+            warnings: Vec::new(),
             arena: self.arena.report(),
             functions,
             regions: self.region_count,
@@ -3526,6 +3669,106 @@ impl Checker {
             );
         }
         match &expr.kind {
+            // SD2 (REQ-020): E-LS-MATCH — exhaustiveness over
+            // program-declared enums. Built-in parametric enums
+            // (Option/Result — dedicated Ty variants) and value-type
+            // scrutinees are out of scope here (S1 face): skipping them
+            // keeps this check sound without false positives (e.g. the
+            // slab dossier `match l.head { Option.Some… }` must stay 0-diag).
+            ExprKind::Match { scrutinee, arms } => {
+                let scrut = self.infer(scrutinee, ctx, effects);
+                let enum_variants: Option<(String, Vec<String>)> =
+                    if let Ty::Named(name, _) = &scrut.ty {
+                        self.enums.get(name).map(|info| {
+                            (name.clone(), info.variants.iter().map(|v| v.name.clone()).collect())
+                        })
+                    } else {
+                        None
+                    };
+                if let Some((enum_name, variants)) = enum_variants {
+                    let mut covered: Vec<String> = Vec::new();
+                    let mut has_catch_all = false;
+                    for arm in arms {
+                        match &arm.pattern {
+                            SurfacePattern::Wildcard => has_catch_all = true,
+                            SurfacePattern::Variant { ty, name } => {
+                                if ty.is_empty() {
+                                    self.error(
+                                        "E-LS-MATCH",
+                                        expr.span,
+                                        format!(
+                                            "variant pattern must be written `{}.…`, found bare `{}`",
+                                            enum_name, name
+                                        ),
+                                    );
+                                } else if ty != &enum_name {
+                                    self.error(
+                                        "E-LS-MATCH",
+                                        expr.span,
+                                        format!(
+                                            "pattern `{}.{}` does not match the match scrutinee type `{}`",
+                                            ty, name, enum_name
+                                        ),
+                                    );
+                                } else if !variants.contains(name) {
+                                    self.error(
+                                        "E-LS-MATCH",
+                                        expr.span,
+                                        format!(
+                                            "`{}` has no variant `{}`",
+                                            enum_name, name
+                                        ),
+                                    );
+                                } else if !covered.contains(name) {
+                                    covered.push(name.clone());
+                                }
+                            }
+                            SurfacePattern::Opaque => {
+                                // 00 §5.11 rule 1: variant patterns are the
+                                // only form on an enum scrutinee (Type.Variant)
+                                self.error(
+                                    "E-LS-MATCH",
+                                    expr.span,
+                                    format!(
+                                        "literal patterns cannot match enum scrutinee `{}` (use `{}.Variant` or `_`)",
+                                        enum_name, enum_name
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    if !has_catch_all {
+                        let missing: Vec<String> = variants
+                            .iter()
+                            .filter(|v| !covered.contains(v))
+                            .cloned()
+                            .collect();
+                        if !missing.is_empty() {
+                            let arms_txt = missing
+                                .iter()
+                                .map(|m| format!("`{}.{}`", enum_name, m))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            self.error_fix(
+                                "E-LS-MATCH",
+                                expr.span,
+                                format!(
+                                    "match on `{}` is not exhaustive; missing arm(s): {}",
+                                    enum_name, arms_txt
+                                ),
+                                format!("add a match arm for: {}", arms_txt),
+                            );
+                        }
+                    }
+                }
+                // Arm bodies surface as blocks (previously invisible).
+                for arm in arms {
+                    self.check_block(&arm.body, ctx);
+                }
+                // Value unification of arms is S1 scope; the match
+                // expression itself infers as Unit.
+                Inferred::plain(Ty::Unit)
+            }
             ExprKind::Int(_) => Inferred::plain(Ty::Int),
             ExprKind::Bool(_) => Inferred::plain(Ty::Bool),
             ExprKind::Str(_) => Inferred::new(Ty::Str, Some(self.region_static.clone())),

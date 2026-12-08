@@ -40,6 +40,9 @@ BLS = ROOT / "spec" / "bls.md"
 
 DIAG_DEF_RE = re.compile(r"^\|\s*`?([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)`?\s*\|", re.M)
 EXPECT_RE = re.compile(r"^//\s*EXPECT:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
+# SD2: third judgment state — warning expectations (warn/ corpus; a
+# W code's negative-example form IS the warning-expectation file).
+EXPECT_WARN_RE = re.compile(r"^//\s*EXPECT-WARN:\s*(W-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 
 # Corpus roots whose `// EXPECT:` codes must be registered (SDD-Plus §4.6).
 # 2026-12-08 (C task): bootstrap/bls/tests/reject joined - the B-LS face
@@ -52,6 +55,9 @@ CORPUS_DIRS = [
     "tests/conformance/checker-spike/reject",
     "tests/conformance/pending",
     "bootstrap/bls/tests/reject",
+    # SD2: warning corpus — EXPECT-WARN is the W-code negative form
+    # (dual-form files also carry EXPECT, whose code counts once below).
+    "tests/conformance/warn",
 ]
 
 HEADER = """# spec/diagnostics.md · 诊断码登记处（发布版）
@@ -160,13 +166,16 @@ def registered_codes() -> tuple[set[str], set[str]]:
 
 
 def corpus_codes() -> dict[str, list[str]]:
-    """{code: [corpus files whose first `// EXPECT:` line names it]}."""
+    """{code: [corpus files whose first `// EXPECT:` line names it]}"""
     out: dict[str, list[str]] = {}
     for rel in CORPUS_DIRS:
         for path in sorted((ROOT / rel).glob("*.ls")):
             with path.open(encoding="utf-8") as f:
                 for line in f:
-                    m = EXPECT_RE.match(line.strip())
+                    s = line.strip()
+                    m = EXPECT_RE.match(s)
+                    if not m:
+                        m = EXPECT_WARN_RE.match(s)
                     if m:
                         out.setdefault(m.group(1), []).append(f"{rel}/{path.name}")
                         break
