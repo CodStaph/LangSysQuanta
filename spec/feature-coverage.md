@@ -161,18 +161,17 @@
 | | `E-LS-SLICE` | 解释器运行期面（interp 时触发，非静态 check 面）；同上豁免 |
 | | `E-LS-ABI` | 登记码但无检查器实发面；同上豁免（UB-15/FFI 界见 [`gs1-bench.md`](gs1-bench.md)） |
 | **B-LS 面跨面认可**（4，**已消账 2026-12-08**） | `E-LS-MAIN`、`E-LS-NO-IMPL`、`E-LS-UNSUPPORTED`（以上三码登记在 [`bls.md`](bls.md) §5.1）与 `E-LS-COHERENCE`（登记在 [`diagnostics.md`](diagnostics.md)，B-LS 是其首个实现面） | 负例在 `bootstrap/bls/tests/reject/`（行为级，`run-stage1.sh` 守护）；2026-12-08 已补 `// EXPECT:` 码位注解 32 文件（MAIN×2/NO-IMPL×3/COHERENCE×1/UNSUPPORTED×26，均为实测首诊断码，注解后全量回归 32/32 零失配）＋`tools/diag-extract` selfcheck 扫描域纳入 bls-reject——四码脱离「无负例」清单（selfcheck 24→20）；B-LS 面断言域经 `tools/corpus-coverage` 域校准（EXPECT 码计入跨面计数、不进 ls-sem 判定面；真正发码者 `names_stage.ls` 已在 BLS_SOURCES 注明） |
-| **S0″ 检查器任务——评审已承接**（1；2026-12-08 SP8 消账 3：`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP` 已随 A 组合入并携双例，行移除） | `W-LS-FIXIT-UNSAFE` | 评审 §4.9 #15 实现级（`FixIt::validate()`＋selftest）；独立语料随 S0″ 警告判定模式（见下方观察）建 |
-| **S0″ 检查器任务——本轮新列入**（2） | `E-LS-ATTR`（属性封闭集校验）、`E-LS-MATCH`（穷尽性） | 静态可判（§4 诊断优先级第 1 位）；建议随 A 组同批落地（同一 ls-sem 扩展），双例纪律同批 |
 | **分期持有——profile 依赖**（3） | `E-LS-OVERFLOW`、`W-LS-OVERFLOW`、`W-LS-STACK` | 语义仅在 `agent`（checked trap）/`kernel`（静态栈上界，00 §8.1 UB-13；`H-LS-29`）profile 下可判；profile 面未实现（本表 §2.2 E-17，待 S0″/S1） |
 | **分期持有——S1 单态化/布局面**（3） | `E-LS-LAYOUT`、`E-LS-MONO-SIZE`、`E-LS-ERROR-SIZE` | 单态化尺寸/布局哈希/错误域大小检查属代码生成期；随 S1（00 §9）落地 |
 | **分期持有——S1 审计/警告工具面**（4） | `E-LS-TRUST`、`W-LS-NONDET`、`W-LS-UNSAFE-DENSITY`、`W-LS-WCET` | `trusted.lock` 失败关闭与审计警告族随 `ls audit`（S1，[`trust.md`](trust.md)）；`W-LS-*` 依赖下方警告判定模式 |
 | **分期持有——运行期语义面**（1） | `E-LS-BOUNDS` | UB-1 主语义为运行期边界检查＋`abort`（00 §8.1）；静态可判子集（comptime 常量界）随 S1 comptime 求值器（06 SP2 G4-4） |
 
-**W 码第三判定模式观察**：`tools/conformance-run` 现仅有 accept（rc=0）/reject（期望码）
-两端；警告码的「负例」语义是**接受但发警告**（rc=0＋W 输出），需第三判定模式——首个
-W 码任务（`W-LS-FIXIT-UNSAFE`，随 S0″）落地时一并设计，避免七个 W 码七种口径。
+**W 码第三判定模式**（2026-12-08 随 SD2 落地）：`tools/conformance-run` 三态判定
+——accept（rc=0）/reject（期望 E 码）/warn（`warn/` 域＋`// EXPECT-WARN:` 首行）；两形态
+一约定七 W 码通用：纯形态＝rc=0＋仅 W 码（属性警告类）、双形态＝警告骑在错误诊断
+被拒修复上 rc=1 两码齐。首个语料 `W-LS-FIXIT-UNSAFE-unsafe-fixit-refused.ls`（双形态）。
 
-**消账判据**（何时可从本表移除）：结构豁免码——selfcheck INFO 停止列出；B-LS 面码——**已消账（2026-12-08，注解 32 文件＋diag-extract 扩域）**；S0″/S1 码——对应检查器实现合入时按 G4-07 双例纪律同批携带正负例（`tools/red-timing` 强制），合入即移除。本表行数只减不增。**已消账：`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP`（2026-12-08 S0′ SP8 A 组 #4/#7/#11 提前合入，评审裁定「补实现后收官」；提交 `acca4dd`/`e0bae99`/`e0d9d94`，双例齐，REQ-003/006/010 转「可执行」）**。
+**消账判据**（何时可从本表移除）：结构豁免码——selfcheck INFO 停止列出；B-LS 面码——**已消账（2026-12-08，注解 32 文件＋diag-extract 扩域）**；S0″/S1 码——对应检查器实现合入时按 G4-07 双例纪律同批携带正负例（`tools/red-timing` 强制），合入即移除。本表行数只减不增。**已消账：`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP`（2026-12-08 S0′ SP8 A 组 #4/#7/#11 提前合入，评审裁定「补实现后收官」；提交 `acca4dd`/`e0bae99`/`e0d9d94`，双例齐，REQ-003/006/010 转「可执行」）；`E-LS-ATTR`/`E-LS-MATCH`/`W-LS-FIXIT-UNSAFE`（2026-12-08 S0″ SD2 检查器静态批次合入，提交 `254a62d`，三码双例齐〔W 码双形态语料〕，REQ-020/033/039 转「可执行」，无负例清单 17→14；批次报告 [`../results/SD2-static-batch.md`](../results/SD2-static-batch.md)）**。
 
 ---
 
@@ -248,5 +247,6 @@ W 码任务（`W-LS-FIXIT-UNSAFE`，随 S0″）落地时一并设计，避免�
 | 2026-12-08 | 新增 §3.1「无负例码位分期表」：24 无负例在册码逐码登记（结构性豁免 3／B-LS 面 4／S0″ 检查器承接〔评审 A 组＋#15，不双计〕4／S0″ 新列入〔ATTR/MATCH〕2／分期持有〔profile 3＋S1 布局 3＋审计警告 4＋运行期 1〕11）＋W 码第三判定模式观察＋只减不增消账判据 | `tools/diag-extract --selfcheck` INFO 由「分期暗示」变「§3.1 已登记」；S0″ 立项首批输入 | G5-08 审计待裁定③处置（[`results/g5-08-s0prime-audit.md`](../results/g5-08-s0prime-audit.md) §6-3）；实测取证：ls-sem 实发面仅 3 码且全在 corpus-coverage 结构性豁免 |
 | 2026-12-08 | **B-LS 面消账落地（§3.1 B-LS 行）**：`bootstrap/bls/tests/reject/` 32 文件补 `// EXPECT:` 码位注解（实测首诊断码，注解后全量回归 32/32 零失配；行号漂移 +1 经核不碰任何 run-stage1 断言——通配或纯文本）；`tools/diag-extract` CORPUS_DIRS 纳入 bls-reject（selfcheck 跨面计数：32→36 码，无负例清单 24→**20**）；`tools/corpus-coverage` 域校准（BLS_SOURCES 改指真发码者 names_stage.ls——原 seed/interp 指向属死代码实为零命中；negative 判定面限 conformance 系目录，B-LS 面 EXPECT 仅 INFO 跨面报告，其行为面继续由 run-stage1.sh 守护） | 四码（MAIN/NO-IMPL/UNSUPPORTED/COHERENCE）脱离无负例清单；门禁语义域与判定器域对齐 | 任务 C（G5-08 待裁定③ B-LS 行执行） |
 | 2026-12-08 | **§3.1 S0″ 检查器承接行消账 3 码（A 组提前合入）**：评审 Go/No-Go 裁定「补实现后收官」，A 组 #4/#7/#11（`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP`）随 S0′ SP8 在收官前合入（`acca4dd`/`e0bae99`/`e0d9d94`），双例同批（reject+accept 各一）；随批 conv 层四修复（unsafe 块接入／fn 尾表达式补齐／profile 项接入／drop 名字存根接线）；REQ-003/006/010 状态 spec-only→可执行；§3.1 行移除（只减不增），组内余 W-LS-FIXIT-UNSAFE 一项 | 三码脱离无负例清单（20→17）；S0″ 首批检查器任务缩减至 ATTR/MATCH＋B 组两项 | [`results/s0-prime-review.md`](../results/s0-prime-review.md) §缺口承接＋[`06 §1`](../06-S0prime-执行计划.md) SP8 |
+| 2026-12-08 | **§3.1「S0″ 检查器任务」余项全消账（SD2 检查器静态批次）**：`E-LS-ATTR`（builtin_attr 28 名封闭集，frontend `top_attrs` 携带——此前解析后丢弃）、`E-LS-MATCH`（声明枚举穷尽性，`Type.Variant` 两段模式缺臂报缺集；Option/Result 内建参数枚举不查＝零误报子集，值类型穷尽性随 S1）、`W-LS-FIXIT-UNSAFE`（FixIt::WrapUnsafe 结构化＋validate 首拒路径）三码随 `254a62d` 合入，双例齐（W 码双形态语料）；**W 码第三判定模式同轮落地**（conformance-run warn 域＋EXPECT-WARN 首行约定，纯/双两形态一约定七码通用——原 §3.1 观察段转为已落地记录）；随批 conv 层实修两项（标量类型保真 Int/Bool/Str/U8/Unit——此前兜底 Named("Int") 产假 E-LS-TRAIT；match 表达式 conv 接入——此前整块丢为 Int(0)，即 E-LS-MATCH spec-only 根因）＋存量重复 arm 清理一处；REQ-020/033/039 spec-only→可执行；§3.1 两行移除（表渐空：S0″/S1 在册仅余分期持有 11 码），消账判据段同步 | 三码脱离无负例清单（17→**14**）；无负例欠账至此＝3 结构豁免（长驻）＋11 分期持有（S0″SD3+/S1）；conformance 面三态化（accept 24/reject 43/warn 1） | 08 §1 SD2（local-only）＋[`results/SD2-static-batch.md`](../results/SD2-static-batch.md) |
 
 > AI生成
