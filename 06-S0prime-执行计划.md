@@ -2,7 +2,7 @@
 
 > **上位**：[`00`](00-LangSysQuanta-设计初稿.md)（§9 实施路线 · S0′ 定义）、[`01`](01-初稿评审与修订建议.md)（§6.2）、
 > [`04`](04-S-1-执行计划.md)（§7.1 出口条件、§9 变更规则、§13 并行线）、[`05`](05-Bootstrap-实施计划.md)（§30 状态汇总）。
-> **状态**：`0.1.1` 草稿，随 S-1 Go/No-Go 签署建稿；修改必须走 §8 变更规则。
+> **状态**：**已收官**（0.1.27；S0′ Go/No-Go 签署「补实现后收官」，[`results/s0-prime-review.md`](results/s0-prime-review.md) 决定区 2026-12-08；SP1–SP7 全部完成＋SP8 补实现批次收口，可执行面 18/20）；修改必须走 §8 变更规则。
 > **入场**：S-1 五条出口全过（[`results/s1-review.md`](results/s1-review.md)，2026-11-27）。
 > **时间盒**：3–4 个月（`00 §9`）；超时按 §6 砍单，不延期。
 
@@ -171,5 +171,6 @@
 | 0.1.24 | 2026-12-08 | SP8 进展：#7 `E-LS-UNSAFE` **已合入**（首次发码）——随批 conv 层双修复：①`unsafe` 块接入 ls-sem（此前 conv_stmt 整块丢弃，块内语句对 Checker 不可见）；②`conv_block` 尾表达式丢失补齐（frontend Block.tail 此前被静默丢弃，表达式体函数零诊断可达）；Unary `*` arm：操作数 `Mode(Raw,_)` 且 `unsafe_depth==0` ⇒ E-LS-UNSAFE；reject +1（`E-LS-UNSAFE-deref-outside-unsafe-block.ls`）／accept +1（`accept-unsafe-deref-in-unsafe-block.ls`），conformance 21+40；fmt-idem 165→166；corpus-coverage POSITIVE_MAP 新增 E-LS-UNSAFE；差分零分歧（vacuous 面扩大系尾表达式启用，无新增分歧） |
 | 0.1.25 | 2026-12-08 | SP8 进展：#11 `E-LS-DROP` **已合入**（首次发码）——随批双修复：①`profile kernel;` 项 conv 接入（此前 conv_program 丢弃，对 Checker 不可见）；②`drop` 语句名宇存根接线（conv 丢名字换占位 Int(0)，被 drop 绑定永不被标 moved）；检查器：check_block 函数体层尾（pop 前）扫描 body 层＋参数层存活非 Copy owned 未 moved 绑定（`_` 豁免；嵌套块不扫——块级显式作用域非隐式 drop）；reject +1（`E-LS-DROP-kernel-implicit-drop.ls`）／accept +1（`accept-kernel-explicit-drop.ls`），conformance 22+41；fmt-idem 166→167；corpus-coverage POSITIVE_MAP 新增 E-LS-DROP；差分零分歧；A 组四项全部合入 |
 | 0.1.26 | 2026-12-08 | SP8 **完成**（A 组四项全合入，补实现后收官批次收口）：批次报告 [`results/SP8-agroup-escape-audit.md`](results/SP8-agroup-escape-audit.md)（规则设计、conv 四修复、验证矩阵、消账映射）；REQ-003/006/010 原地填路径 spec-only→可执行；feature-coverage §3.1 三码合入即移除（无负例清单 20→17，组内余 W-LS-FIXIT-UNSAFE）；评审文件追加 SP8 批次节（§4.9 判定更新：可执行 13→17＋实现级 1＝**18/20**，未实现 6→2）；B 组两项按裁定转 S0″；可执行面达评审「补实现后收官」17–18/20 目标带 |
+| 0.1.27 | 2026-12-08 | **S0′ 收官**：评审 [`results/s0-prime-review.md`](results/s0-prime-review.md) 决定区签署「补实现后收官」（2026-12-08，可执行面 18/20）；本计划状态行改「已收官」；后续转入 S0″ 计划建稿（00 §9：无锁队列/中断处理/MMIO 驱动三试点，解释器假 MMIO＋可注入 IRQ/DMA，真机验证推迟 S2；首批检查器任务＝ATTR/MATCH＋B 组两项＋W 码第三判定模式） |
 
 > AI生成
