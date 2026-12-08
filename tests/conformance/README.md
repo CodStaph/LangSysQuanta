@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：19 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：20 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -47,7 +47,10 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SP8 新增（2026-12-08 A 组 #17 存储站点，评审「补实现后收官」）：
   `accept-region-escape-store-in-region.ls`（外层 region 值流入嵌套
   region、同 region 存入字段均合法——store 站点正例）；
-- `reject/`：38 条，全部由 **ls-sem** 判定（含期望码）：
+  SP8 新增（2026-12-08 A 组 #4，E-LS-ESCAPE 首次发码）：
+  `accept-escape-ref-store-in-region.ls`（同 region 存入与外层→嵌套流入
+  双方向正例）；
+- `reject/`：39 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -81,6 +84,9 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SP8 新增（2026-12-08 A 组 #17，Assign 存储站点）：
   `E-LS-REGION-ESCAPE-alloc-store-field.ls`（`Alloc[R]` 存入 ambient
   所在 struct 字段——与 return/push 并列的第三站点）；
+  SP8 新增（2026-12-08 A 组 #4）：
+  `E-LS-ESCAPE-ref-into-longer-lived-field.ls`（R 内借出 ref 经 struct
+  装配后转入 ambient struct 字段——存活期超界）；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
@@ -115,6 +121,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-08 | SP8 A 组 #4：`E-LS-ESCAPE` 首次发码（store 站点按值形态分派：类型树/struct 字段展开含 `ref` ⇒ 存活期超界报 E-LS-ESCAPE，其余 footprint 逃逸报 E-LS-REGION-ESCAPE；裸 ref 直接 Assign/重绑被 E-LS-MODE 先拦，可执行负例经由 StructLit 装配＋Assign-Field 转移）；reject +1（`ref-into-longer-lived-field`）、accept +1（`escape-ref-store-in-region`：同层存入＋外层→嵌套流入）；conformance 20+39 |
 | 2026-12-08 | SP8 A 组 #17：`E-LS-REGION-ESCAPE` 第三站点（Assign 存储站点——值存入字段/下标/全局 static 时 dst region 须 outlives 值 footprint；此前仅 return 与 `Buffer.push` 两站点）；reject +1（`alloc-store-field`）、accept +1（`store-in-region`：外层→嵌套、同 region 两方向正例）；conformance 19+38 |
 | 2026-12-06 | DoD4 轮（C-1 接线＋scalar 骨架 unify 修复＋fix-it 面）：模块 cap 诊断接入报告（原 validate() 算后即丢＝C-1 存根，frontend 补保留 module attrs 并装载 cap/forbid/knobs）；reject +3（CAP/CAPCTX/DIAL 模块级负例）、accept +1（c1-module-caps 正例）；blinky 双子触发点修正（sum-string→counter-annotation，原形态依赖被修复的 `let x: Int = 0` 族误报）；`let x: Int = 0`/`let s: Str = "a"` 标量骨架误报根因修复；FixIt 扩展 3 变体（FixName/AddDecl/RemoveOp）与 7 发码点挂 fix-it；conformance 18+37 |
 | 2026-12-06 | G4-07 补嵌轮（TM-0 第二批）：reject +20（13 顶层 + 7 历史嵌补）、accept +5、checker-spike reject +8；ls-sem 内部码登记 51 码（00 §6.4 +9：TYPE/UNBOUND/UNKNOWN-TYPE/UNKNOWN-FIELD/TRAIT/REGION/QUESTION/INFER/ALLOC）；corpus-coverage 豁免 25→4（余项 PARSE/CAP/SLICE/ABI＝结构性豁免，理由内嵌工具注释）；red-timing 9 笔历史 G4-07 违例经历史手术清零（语料随 feat 提交嵌补，SP1 用 Corpus-Ref 引 TM-0 批） |

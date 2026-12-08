@@ -3107,15 +3107,37 @@ impl Checker {
                         .find(|src| !self.regions.can_store(src, &dst))
                     {
                         self.region_stats.failed += 1;
+                        // A-4 (s0-prime-review #4): a `ref`-typed value stored
+                        // beyond the lifetime of what it borrows is a lifetime
+                        // escape (E-LS-ESCAPE, 00 s4.9); every other
+                        // footprint-bearing value escapes by region
+                        // (E-LS-REGION-ESCAPE).
+                        let (code, msg, fixit) =
+                            if self.ty_has_ref(&self.resolve(&v.ty), 4) {
+                                (
+                                    "E-LS-ESCAPE",
+                                    format!(
+                                        "ref with lifetime `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
+                                        src.0, dst.0, dst.0, src.0
+                                    ),
+                                    "promote the value to a longer-lived region (e.g. `heap`), or copy it".to_string(),
+                                )
+                            } else {
+                                (
+                                    "E-LS-REGION-ESCAPE",
+                                    format!(
+                                        "value with region `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
+                                        src.0, dst.0, dst.0, src.0
+                                    ),
+                                    "store the value in a region that outlives it (e.g. `heap`), or copy it".to_string(),
+                                )
+                            };
                         self.diagnostics.push(err_fix(
-                            "E-LS-REGION-ESCAPE",
+                            code,
                             value.span.start,
                             value.span.end,
-                            format!(
-                                "value with region `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
-                                src.0, dst.0, dst.0, src.0
-                            ),
-                            "store the value in a region that outlives it (e.g. `heap`), or copy it".to_string(),
+                            msg,
+                            fixit,
                         ));
                     }
                 }
@@ -3232,6 +3254,42 @@ impl Checker {
                     "cross-domain transfer requires `iso`, `atom`, or a region-safe `val`",
                 ),
             }
+        }
+    }
+
+    /// A-4 (s0-prime-review #4): does this type mention a `ref` anywhere —
+    /// directly, through mode/slice/option wrappers, or through struct
+    /// fields?  Used to dispatch store-site violations between
+    /// `E-LS-ESCAPE` (lifetime escape of a reference) and
+    /// `E-LS-REGION-ESCAPE` (region escape of a value).
+    fn ty_has_ref(&self, ty: &Ty, depth: usize) -> bool {
+        match ty {
+            Ty::Mode(ModeTag::Ref, _) => true,
+            Ty::Mode(_, inner)
+            | Ty::Slice(inner)
+            | Ty::Buffer(inner)
+            | Ty::Option(inner)
+            | Ty::Atomic(inner)
+            | Ty::Array(inner, _)
+            | Ty::Lock(inner, _)
+            | Ty::Guard(inner, _) => self.ty_has_ref(inner, depth),
+            Ty::Result(a, b) => self.ty_has_ref(a, depth) || self.ty_has_ref(b, depth),
+            Ty::Named(name, args) => {
+                if depth == 0 {
+                    return false;
+                }
+                if let Some(info) = self.structs.get(name) {
+                    if info
+                        .fields
+                        .iter()
+                        .any(|(_, fty)| self.ty_has_ref(fty, depth - 1))
+                    {
+                        return true;
+                    }
+                }
+                args.iter().any(|t| self.ty_has_ref(t, depth - 1))
+            }
+            _ => false,
         }
     }
 

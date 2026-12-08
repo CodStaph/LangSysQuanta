@@ -990,3 +990,66 @@ fn store_site_accepts_outer_to_nested_flow() {
         "#,
     );
 }
+
+// -- SP8 A-4 (s0-prime-review #4): E-LS-ESCAPE store-site dispatch ---------
+
+#[test]
+fn store_site_dispatches_ref_lifetime_escape() {
+    let report = check(
+        r#"
+        struct Inner { v: Int }
+        struct Mid { h: ref[Inner] }
+        struct Outer { m: Mid }
+        fn bad() {
+            let a: Inner = Inner { v: 0 };
+            borrow mut a as r1 {
+                let m0: Mid = Mid { h: r1 };
+                let mut o: Outer = Outer { m: m0 };
+                region R {
+                    let b: Inner = Inner { v: 1 };
+                    borrow mut b as r2 {
+                        let m1: Mid = Mid { h: r2 };
+                        o.m = m1;
+                    }
+                }
+            }
+        }
+        "#,
+    );
+    assert!(!report.ok());
+    let d = report
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E-LS-ESCAPE")
+        .expect("store site must dispatch ref carries to E-LS-ESCAPE");
+    assert!(d.message.contains("store:"), "{}", d.message);
+    // the region-escape code must not double-fire for the same site
+    assert!(
+        !report.diagnostics.iter().any(|d| d.code == "E-LS-REGION-ESCAPE"),
+        "E-LS-REGION-ESCAPE must not double-fire: {:?}",
+        report.diagnostics
+    );
+    assert!(d.fixit.as_deref().unwrap_or_default().contains("longer-lived"));
+}
+
+#[test]
+fn store_site_ref_flow_into_nested_region_ok() {
+    assert_ok(
+        r#"
+        struct Inner { v: Int }
+        struct Mid { h: ref[Inner] }
+        struct Outer { m: Mid }
+        fn good() {
+            let a: Inner = Inner { v: 0 };
+            borrow mut a as r1 {
+                let mut h: Outer = Outer { m: Mid { h: r1 } };
+                h.m = Mid { h: r1 };
+                region R {
+                    let mut g: Outer = Outer { m: Mid { h: r1 } };
+                    g.m = Mid { h: r1 };
+                }
+            }
+        }
+        "#,
+    );
+}

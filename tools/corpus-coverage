@@ -102,6 +102,9 @@ POSITIVE_MAP: dict[str, list[str]] = {
     "E-LS-REGION-ESCAPE": [
         "accept/combined-region-borrow-contract.ls",
     ],
+    # SP8 A-4 (2026-12-08): E-LS-ESCAPE first emission in ls-sem, store-site
+    # dispatch (ref-carrying value => lifetime escape)
+    "E-LS-ESCAPE": ["accept/accept-escape-ref-store-in-region.ls"],
     # TM-0 second batch (2026-12-06, G4-07 backfill round): the ls-sem
     # registered internal codes arrived with dual examples in the same batch.
     "E-LS-ARITY": ["accept/combined-region-borrow-contract.ls"],
