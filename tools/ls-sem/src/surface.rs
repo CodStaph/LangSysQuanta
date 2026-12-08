@@ -608,6 +608,10 @@ enum Stmt {
         value: Expr,
         span: Span,
     },
+    Unsafe {
+        body: Block,
+        span: Span,
+    },
     Expr(Expr),
 }
 
@@ -888,8 +892,17 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
 }
 
 fn conv_block(b: &crate::frontend::Block) -> Block {
+    // A-7 fix: the frontend keeps a block's tail expression separate
+    // from its statements; converting only `stmts` silently dropped
+    // expression-bodied functions (e.g. `fn bad() -> U8 { *p }`), so
+    // no diagnostic could ever fire on the tail.  Surface `Block` has
+    // no tail slot, so the tail becomes a trailing `Stmt::Expr`.
+    let mut stmts: Vec<Stmt> = b.stmts.iter().filter_map(conv_stmt).collect();
+    if let Some(tail) = &b.tail {
+        stmts.push(Stmt::Expr(conv_expr(tail)));
+    }
     Block {
-        stmts: b.stmts.iter().filter_map(conv_stmt).collect(),
+        stmts,
         span: conv_span(b.span),
     }
 }
@@ -937,6 +950,10 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
             span: conv_span(*span),
         }),
         crate::frontend::Stmt::Defer(expr, span) => Some(Stmt::Expr(conv_expr(expr))),
+        crate::frontend::Stmt::Unsafe { body, span, .. } => Some(Stmt::Unsafe {
+            body: conv_block(body),
+            span: conv_span(*span),
+        }),
         _ => None,
     }
 }
@@ -2012,7 +2029,8 @@ fn nested_span(stmt: &Stmt) -> Span {
         | Stmt::Comptime { span, .. }
         | Stmt::Drop { span, .. }
         | Stmt::Borrow { span, .. }
-        | Stmt::Assign { span, .. } => *span,
+        | Stmt::Assign { span, .. }
+        | Stmt::Unsafe { span, .. } => *span,
         Stmt::Expr(e) => e.span,
     }
 }
@@ -2099,6 +2117,9 @@ struct FnCtx {
     used_effects: BTreeSet<String>,
     constraints: Vec<Constraint>,
     comptime_depth: usize,
+    /// A-7 (s0-prime-review #7): nesting depth of `unsafe` blocks;
+    /// raw-memory operations (rawptr dereference) are rejected when 0.
+    unsafe_depth: usize,
     frozen: BTreeSet<Place>,
     borrowed: BTreeSet<Place>,
     guards: Vec<(String, u32)>,
@@ -2423,6 +2444,7 @@ impl Checker {
             used_effects: BTreeSet::new(),
             constraints: Vec::new(),
             comptime_depth: 0,
+            unsafe_depth: 0,
             frozen: BTreeSet::new(),
             borrowed: BTreeSet::new(),
             guards: Vec::new(),
@@ -2584,6 +2606,7 @@ impl Checker {
             used_effects: BTreeSet::new(),
             constraints: Vec::new(),
             comptime_depth: 0,
+            unsafe_depth: 0,
             frozen: BTreeSet::new(),
             borrowed: BTreeSet::new(),
             guards: Vec::new(),
@@ -3144,6 +3167,14 @@ impl Checker {
                 self.check_move(value, &v.ty, ctx, value.span, "assignment");
                 self.merge_effects(ctx, &effects);
             }
+            Stmt::Unsafe { body, span } => {
+                // A-7: the body of an `unsafe` block is checked like any
+                // other block, but with the raw-memory allowance on.
+                let _ = span;
+                ctx.unsafe_depth += 1;
+                self.check_block(body, ctx);
+                ctx.unsafe_depth -= 1;
+            }
             Stmt::Expr(expr) => {
                 let mut effects = BTreeSet::new();
                 self.check_plain_shared(expr, expr.span, ctx);
@@ -3594,6 +3625,32 @@ impl Checker {
                             );
                         }
                         Inferred::plain(Ty::Int)
+                    }
+                    "*" => {
+                        // A-7 (s0-prime-review #7): dereferencing a rawptr is
+                        // a raw-memory operation and is only legal inside an
+                        // `unsafe` block (00 s4.9: E-LS-UNSAFE).
+                        match self.resolve(&v.ty) {
+                            Ty::Mode(ModeTag::Raw, inner) => {
+                                if ctx.unsafe_depth == 0 {
+                                    self.error_fix(
+                                        "E-LS-UNSAFE",
+                                        expr.span,
+                                        "rawptr dereference outside an `unsafe` block",
+                                        "wrap the dereference in `unsafe { ... }`".to_string(),
+                                    );
+                                }
+                                Inferred::plain(*inner)
+                            }
+                            other => {
+                                self.error(
+                                    "E-LS-TYPE",
+                                    expr.span,
+                                    format!("unary `*` requires a rawptr, found `{}`", other),
+                                );
+                                Inferred::plain(Ty::Error)
+                            }
+                        }
                     }
                     _ => Inferred::plain(Ty::Error),
                 }

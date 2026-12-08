@@ -26,7 +26,7 @@ e7aa2c80fe612fe7805531e9386622c44db215d9926c070671840157453d7e6e  spec/feature-c
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
-dee7d1ac778d6a17dda445896acbf6a6a2ec363f38cea1a89691fe8cb140aaac  tests/conformance/README.md
+09cbdedf84b0c3b8131c615a28540f51b48d81d0c5f72c3a7d629b64de9e5887  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -43,7 +43,7 @@ edb23906ef13bf28d9e39cd214f80982fe8d17d062bc4e6e591cc96c9a8b71c2  spec/gs5-bench
 fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-bench
 85a30b44f6736a3ad20709aeed4025d4d9d2e62d88222a4510ec5a22212ca920  spec/gs3-bench.md
 4a42bffd47b81bbc439480a85ac8820e60e2aef1897524ceb5c577f8548a80a6  tests/gs3/README.md
-135f89fafb8a4454d6a49ada6d4abd5049cb4ed978768ad89e996179a1fce128  tools/corpus-coverage
+b30812c2c00b0167c99806a687e6874e08cd92af205687533e3a1b1d1dcbe8df  tools/corpus-coverage
 d72ff2b0aa342debbac9238fce9bd94ec7604c94b200ed7561b7f8e2cd4a2d1a  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
@@ -79,6 +79,7 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 | 变更记录追加 | 2026-12-08 任务 C 落地（§3.1 B-LS 面行消账，四个 B-LS 专属码脱离无负例清单）：①`bootstrap/bls/tests/reject/` 32 文件补 `// EXPECT:` 码位注解（UNSUPPORTED×26/MAIN×2/NO-IMPL×3/COHERENCE×1；码值＝seed --run names_stage.ls 实测首诊断，注解后全量回归 **32/32 零失配**；行号漂移 +1 经核不触碰任何 run-stage1.sh 断言——其 grep 为纯文本或 [0-9]+ 通配，唯一写死行号 17:19 的断言在不注解的 diag_location.ls 上）；②`tools/diag-extract` CORPUS_DIRS 纳入 bootstrap/bls/tests/reject（selfcheck 跨面计数：corpus codes 32→36，无负例清单 **24→20**）；③`tools/corpus-coverage` 域校准：BLS_SOURCES 改指真发码者 bootstrap/src/names_stage.ls（grep 实证 seed.c/interp.inc 零 E-LS 字符串，原定义为从未被消费的死代码并带错误注释），negative_face 判定面限 REJECT_DIRS[:2]（conformance/spike 判定域；B-LS 面 EXPECT 仅 INFO 跨面报告——其行为有效性由 run-stage1.sh exit-code＋文本断言守护，判定器域与断言域对齐，非豁免）。B-LS reject 语料 32 文件非 SCOPE 条目（计数不变）；diag-extract/corpus-coverage/feature-coverage 三指纹随行重生成（SCOPE 37 不变） |
 | 变更记录追加 | 2026-12-08 SP8 A 组 #17 落地（评审裁定「补实现后收官」；里程碑 SP8 登记随 A 组四项收口批次入 [`06 §1`](../06-S0prime-执行计划.md)）：`E-LS-REGION-ESCAPE` 第三站点——ls-sem `Stmt::Assign` 存储站点（place 为字段/下标或全局 static 且值 footprint 含目标 region 不可存储者 ⇒ 拒绝；与 return/`Buffer.push` 并列；纯局部 Var 重绑不查，由 let/return/push 站点管辖）；conformance accept +1（`accept-region-escape-store-in-region.ls`：外层→嵌套流入＋同 region 存储）、reject +1（`E-LS-REGION-ESCAPE-alloc-store-field.ls`：`Alloc[R]` 存入 ambient 结构字段），**conformance 19+38 全绿、既有 59 语料判定零回归**；README 计数/迁移记录随行刷新，指纹重生成（SCOPE 37 不变；`E-LS-REGION-ESCAPE` POSITIVE_MAP 既有条目复用，corpus-coverage 无改动） |
 | 变更记录追加 | 2026-12-08 SP8 A 组 #4 落地（`E-LS-ESCAPE` 首次发码）：store 站点按值形态分派——`ty_has_ref` 递归判据（类型树/struct 字段展开含 `ref` ⇒ 存活期超界报 `E-LS-ESCAPE`，其余 footprint 逃逸报 `E-LS-REGION-ESCAPE`）；裸 ref 直接 Assign/重绑被既有 E-LS-MODE 先拦（借用不可 move，非检查缺口），可执行负例经 StructLit 装配＋Assign-Field 转移构造；conformance accept +1（`accept-escape-ref-store-in-region.ls`）、reject +1（`E-LS-ESCAPE-ref-into-longer-lived-field.ls`），**20+39 全绿、既有 60 语料判定零回归**；`tools/corpus-coverage` POSITIVE_MAP 新增 `E-LS-ESCAPE` 条目＋fmt-idem 语料面 164→165＋README 计数/迁移记录随行刷新，三指纹重生成（SCOPE 37 不变） |
+| 变更记录追加 | 2026-12-08 SP8 A 组 #7 落地（`E-LS-UNSAFE` 首次发码）：随批 conv 层双修复——①surface `Stmt::Unsafe` 变体接入（此前 `conv_stmt` 将 frontend `Stmt::Unsafe` 整块丢弃，块内语句对 Checker 不可见）；②`conv_block` 尾表达式丢失补齐（frontend `Block.tail` 此前被静默丢弃，表达式体函数零诊断可达——负例 `fn bad() -> U8 { *p }` 因此必须先修 conv 才可判）；Unary `*` arm 新增：操作数 `Mode(Raw,_)` 且 `unsafe_depth==0` ⇒ `E-LS-UNSAFE`（fix-it 包 unsafe 块）；`FnCtx` 增 `unsafe_depth` 计数。conformance accept +1（`accept-unsafe-deref-in-unsafe-block.ls`）、reject +1（`E-LS-UNSAFE-deref-outside-unsafe-block.ls`），**21+40 全绿、既有 61 语料判定零回归**；差分零分歧（vacuous 面扩大系尾表达式启用所致，无新增分歧）；`tools/corpus-coverage` POSITIVE_MAP 新增 `E-LS-UNSAFE`＋fmt-idem 165→166＋README 随行刷新，三指纹重生成（SCOPE 37 不变） |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。

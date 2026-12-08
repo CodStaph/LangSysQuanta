@@ -1053,3 +1053,38 @@ fn store_site_ref_flow_into_nested_region_ok() {
         "#,
     );
 }
+
+// -- SP8 A-7 (s0-prime-review #7): E-LS-UNSAFE rawptr deref -----------------
+
+#[test]
+fn rawptr_deref_outside_unsafe_is_rejected() {
+    let report = check(
+        r#"
+        fn bad(cap: Cap[Unsafe], p: rawptr[U8]) -> U8 {
+            *p
+        }
+        "#,
+    );
+    assert!(!report.ok());
+    let d = report
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E-LS-UNSAFE")
+        .expect("tail deref must hit E-LS-UNSAFE");
+    assert!(
+        d.fixit.as_deref().unwrap_or_default().contains("unsafe"),
+        "fix-it must suggest the unsafe block: {:?}",
+        d.fixit
+    );
+}
+
+#[test]
+fn rawptr_deref_inside_unsafe_block_is_ok() {
+    assert_ok(
+        r#"
+        fn good(cap: Cap[Unsafe], p: rawptr[U8]) -> U8 {
+            unsafe { *p }
+        }
+        "#,
+    );
+}
