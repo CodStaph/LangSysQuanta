@@ -127,4 +127,36 @@ bls-reject 32 文件 EXPECT 实测码注解，selfcheck 24→20〕＋4 S0″ 承
 ＋2 新列入〔ATTR/MATCH〕＋11 分期持有）；④报告计数口径
 统一——**已处置**（dag-check 排除 TEMPLATE＋自标口径，AGENTS v1.6.2）。
 
+---
+
+## SP8 补实现批次记录（2026-12-08 追加）
+
+> 所有者 Go/No-Go 裁定「**补实现后收官**」（2026-12-08）：A 组四项先行补实现、
+> B 组两项转 S0″，之后再签署本文件决定区。批次报告：
+> [`SP8-agroup-escape-audit.md`](SP8-agroup-escape-audit.md)；里程碑登记
+> [`06 §1`](../06-S0prime-执行计划.md) SP8。
+
+**§4.9 逐条判定更新**（原文保留、以本节为准）：
+
+| # | 原判定 | 现判定 | 双例 |
+|---|---|---|---|
+| #4 `E-LS-ESCAPE` | ❌ 未实现 | **✅**（`acca4dd`） | reject `E-LS-ESCAPE-ref-into-longer-lived-field.ls`＋accept `accept-escape-ref-store-in-region.ls` |
+| #7 `E-LS-UNSAFE` | ❌ 未实现 | **✅**（`e0bae99`） | reject `E-LS-UNSAFE-deref-outside-unsafe-block.ls`＋accept `accept-unsafe-deref-in-unsafe-block.ls` |
+| #11 `E-LS-DROP` | ❌ 未实现 | **✅**（`e0d9d94`） | reject `E-LS-DROP-kernel-implicit-drop.ls`＋accept `accept-kernel-explicit-drop.ls` |
+| #17 `E-LS-REGION-ESCAPE` | ❌ 未实现 | **✅**（`0abc6ee`） | reject `E-LS-REGION-ESCAPE-alloc-store-field.ls`＋accept `accept-region-escape-store-in-region.ls` |
+
+**小计更新**：可执行拒绝 13→**17**（含 3 条族面）；实现级 1（#15）；
+未实现 6→**2**（#18/#20，B 组转 S0″）。**DoD1b 口径达成 18/20**（17＋1 实现级），
+处评审「补实现后收官」选项给定的 17–18/20 目标带内。
+
+**随批 conv 层四修复**（`unsafe` 块接入／fn 尾表达式补齐／profile 项接入／drop 名字存根
+接线，详见批次报告 §3）——四项均为「负例不可达」所证实的实装缺口，非语料问题。
+
+**验证**：conformance 22+41 全绿（既有 59 语料判定零回归）；fmt-idem 167/167；
+差分零分歧；ls-sem 73 单测零回归；session-gate 十二门全绿；
+REQ-003/006/010 状态 spec-only→可执行；§3.1 三码合入即移除（无负例清单 20→17）。
+
+**未尽事项**（不阻塞本评审收官，转 S0″）：#18/#20（B 组）；表面基线 C 类 2 项消化
+路径（审计待裁定②，倾向维持 D2＋定位声明）；`E-LS-ATTR`/`E-LS-MATCH`（§3.1 新列入）。
+
 > AI生成

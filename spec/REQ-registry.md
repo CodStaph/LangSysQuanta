@@ -26,14 +26,14 @@
 |---|---|---|---|---|---|---|---|
 | REQ-001 | diagnostics.md §1＋bls.md §5.1 | AC·诊断码 | `E-LS-REGION-ESCAPE` | dossiers/views/accept.ls | tests/conformance/reject/E-LS-REGION-ESCAPE-a5-ref-field.ls、bootstrap/bls/tests/reject/ref_escape_return.ls | ls-sem R8/A5；bootstrap B5-8/B5-9 | 可执行 |
 | REQ-002 | diagnostics.md §1 | AC·诊断码 | `E-LS-ALIAS` | tests/conformance/accept/accept-r2-borrow-then-write.ls、tests/conformance/accept/accept-r5-sibling-index-write.ls | tests/conformance/reject/ E-LS-ALIAS-*.ls 共 3（r2-write-during-borrow、r5-nested-write-site、r5-frozen-place-write） | ls-sem R2/R5（W1，2026-10-19） | 可执行 |
-| REQ-003 | diagnostics.md §1 | AC·诊断码 | `E-LS-ESCAPE` | — | 语料未建 | — | spec-only |
+| REQ-003 | diagnostics.md §1 | AC·诊断码 | `E-LS-ESCAPE` | tests/conformance/accept/accept-escape-ref-store-in-region.ls | tests/conformance/reject/E-LS-ESCAPE-ref-into-longer-lived-field.ls | S0′ SP8（A 组 #4，store 站点存活期分派，06 §1） | 可执行 |
 | REQ-004 | diagnostics.md §1 | AC·诊断码 | `E-LS-RACE` | tests/conformance/accept/ E-LS 无警告正例共 3（r6-atomic-fetch-add、r8-iso-spawn、r8-val-static-spawn） | tests/conformance/reject/ E-LS-RACE-*.ls 共 5 | ls-sem R6/R8（W1） | 可执行 |
 | REQ-005 | diagnostics.md §1 | AC·诊断码 | `E-LS-CAP` | bootstrap/bls/tests/effects.ls（Cap 令牌正例） | bootstrap/bls/tests/reject/cap_missing.ls、bootstrap/bls/tests/reject/cap_unknown.ls | bootstrap B5-10 | 可执行（B-LS） |
-| REQ-006 | diagnostics.md §1 | AC·诊断码 | `E-LS-UNSAFE` | — | 语料未建（R7 由 spike 效果门承证） | checker-spike R7 子集 | spec-only |
+| REQ-006 | diagnostics.md §1 | AC·诊断码 | `E-LS-UNSAFE` | tests/conformance/accept/accept-unsafe-deref-in-unsafe-block.ls | tests/conformance/reject/E-LS-UNSAFE-deref-outside-unsafe-block.ls（checker-spike R7 子集先例同存） | checker-spike R7 子集；S0′ SP8（A 组 #7，unsafe conv 接入，06 §1） | 可执行 |
 | REQ-007 | diagnostics.md §1 | AC·诊断码 | `E-LS-INIT` | tests/conformance/checker-spike/accept/accept-init-first-assignment.ls | tests/conformance/checker-spike/reject/E-LS-INIT-read-uninitialized.ls | checker-spike Q9；S0′ SP2（M-5 路径敏感，06 §1） | 可执行 |
 | REQ-008 | diagnostics.md §1 | AC·诊断码 | `E-LS-MOVE` | dossiers/slab/accept.ls | tests/conformance/checker-spike/reject/E-LS-MOVE-use-after-move.ls | checker-spike R1；dossiers/slab | 可执行 |
 | REQ-009 | diagnostics.md §1 | AC·诊断码 | `E-LS-UNIQ` | tests/conformance/checker-spike/accept/accept-unsafe-termination.ls | tests/conformance/checker-spike/reject/E-LS-UNIQ-val-alias-field.ls | checker-spike R3 | 可执行 |
-| REQ-010 | diagnostics.md §1 | AC·诊断码 | `E-LS-DROP` | — | 语料未建 | — | spec-only |
+| REQ-010 | diagnostics.md §1 | AC·诊断码 | `E-LS-DROP` | tests/conformance/accept/accept-kernel-explicit-drop.ls | tests/conformance/reject/E-LS-DROP-kernel-implicit-drop.ls（同码覆盖 UB-3/UB-14 两行） | S0′ SP8（A 组 #11，profile 接入，06 §1） | 可执行 |
 | REQ-011 | diagnostics.md §1 | AC·诊断码 | `E-LS-EFFECT` | tests/conformance/checker-spike/accept/accept-unsafe-trusted-lock.ls、tests/conformance/checker-spike/accept/accept-boundary-effect-union.ls | tests/conformance/checker-spike/reject/ E-LS-EFFECT-* 共 4；bootstrap/bls/tests/reject/eff_call.ls、bootstrap/bls/tests/reject/eff_missing.ls、bootstrap/bls/tests/reject/eff_unknown.ls | checker-spike Q4；bootstrap B5-10 | 可执行 |
 | REQ-012 | diagnostics.md §1 | AC·诊断码 | `E-LS-LAYOUT` | — | 语料未建 | — | spec-only |
 | REQ-013 | diagnostics.md §1 | AC·诊断码 | `E-LS-ABI` | — | 语料未建 | — | spec-only |
