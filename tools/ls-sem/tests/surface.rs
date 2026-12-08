@@ -947,3 +947,46 @@ fn unsat_core_fixture_is_reproducible() {
     assert!(d.message.contains("witness:"), "{}", d.message);
     assert!(d.fixit.is_some());
 }
+
+// -- SP8 A-17 (s0-prime-review #17): store-site region escape ---------------
+
+#[test]
+fn store_site_rejects_alloc_field_escape() {
+    let report = check(
+        r#"
+        struct Holder { slot: Alloc[Region] }
+        fn bad() eff(Alloc) {
+            let mut h: Holder = Holder { slot: heap.allocator() };
+            region R {
+                let a: Alloc[Region] = R.allocator();
+                h.slot = a;
+            }
+        }
+        "#,
+    );
+    assert!(!report.ok());
+    let d = report
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E-LS-REGION-ESCAPE")
+        .expect("store site must hit E-LS-REGION-ESCAPE");
+    assert!(d.message.contains("store:"), "{}", d.message);
+    assert!(d.fixit.is_some());
+}
+
+#[test]
+fn store_site_accepts_outer_to_nested_flow() {
+    assert_ok(
+        r#"
+        struct Holder { slot: Alloc[Region] }
+        fn good() eff(Alloc) {
+            region R {
+                let mut h: Holder = Holder { slot: heap.allocator() };
+                let a: Alloc[Region] = R.allocator();
+                h.slot = a;
+                h.slot = heap.allocator();
+            }
+        }
+        "#,
+    );
+}

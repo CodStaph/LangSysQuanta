@@ -3080,6 +3080,45 @@ impl Checker {
                 }
                 let v = self.infer(value, ctx, &mut effects);
                 self.unify(&base.ty, &v.ty, value.span);
+                // A-17 (s0-prime-review #17): store-site region escape
+                // (E-LS-REGION-ESCAPE, third site next to return/Buffer.push).
+                // A value whose footprint contains R may only be stored into
+                // a field/element of a place whose root region outlives R, or
+                // into a global static (which never does).  Plain local
+                // rebinding is not checked here: that path is covered by the
+                // let-binding/return/push sites.
+                let store_target = match &place.kind {
+                    ExprKind::Field(..) | ExprKind::Index { .. } => true,
+                    ExprKind::Var(name) => ctx.lookup(name).is_none(),
+                    _ => false,
+                };
+                if store_target {
+                    let dst = base
+                        .region
+                        .clone()
+                        .unwrap_or_else(|| ctx.current_region.clone());
+                    // Region constraint `∃src ∈ footprint: src ⊑ dst` (06 DoD 5)
+                    if !v.footprint.is_empty() {
+                        self.region_stats.constraints += 1;
+                    }
+                    if let Some(src) = v
+                        .footprint
+                        .iter()
+                        .find(|src| !self.regions.can_store(src, &dst))
+                    {
+                        self.region_stats.failed += 1;
+                        self.diagnostics.push(err_fix(
+                            "E-LS-REGION-ESCAPE",
+                            value.span.start,
+                            value.span.end,
+                            format!(
+                                "value with region `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
+                                src.0, dst.0, dst.0, src.0
+                            ),
+                            "store the value in a region that outlives it (e.g. `heap`), or copy it".to_string(),
+                        ));
+                    }
+                }
                 self.check_move(value, &v.ty, ctx, value.span, "assignment");
                 self.merge_effects(ctx, &effects);
             }
