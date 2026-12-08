@@ -1088,3 +1088,58 @@ fn rawptr_deref_inside_unsafe_block_is_ok() {
         "#,
     );
 }
+
+// -- SP8 A-11 (s0-prime-review #11): E-LS-DROP kernel implicit drop --------
+
+#[test]
+fn kernel_profile_rejects_implicit_drop() {
+    let report = check(
+        r#"
+        profile kernel;
+        fn leak() -> Int {
+            let a: Alloc[Region] = heap.allocator();
+            0
+        }
+        "#,
+    );
+    assert!(!report.ok());
+    let d = report
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E-LS-DROP")
+        .expect("kernel profile must reject the implicit drop");
+    assert!(d.message.contains("implicitly dropped"), "{}", d.message);
+    assert!(
+        d.fixit.as_deref().unwrap_or_default().contains("drop a;"),
+        "fix-it must suggest the explicit drop: {:?}",
+        d.fixit
+    );
+}
+
+#[test]
+fn kernel_profile_explicit_drop_is_ok() {
+    assert_ok(
+        r#"
+        profile kernel;
+        fn ok() -> Int {
+            let a: Alloc[Region] = heap.allocator();
+            drop a;
+            0
+        }
+        "#,
+    );
+}
+
+#[test]
+fn agent_profile_implicit_drop_stays_ok() {
+    // No `profile kernel;` declaration: implicit drops are unrestricted —
+    // the entire accept corpus relies on this face.
+    assert_ok(
+        r#"
+        fn agent_side() -> Int {
+            let a: Alloc[Region] = heap.allocator();
+            0
+        }
+        "#,
+    );
+}

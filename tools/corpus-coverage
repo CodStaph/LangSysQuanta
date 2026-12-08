@@ -108,6 +108,9 @@ POSITIVE_MAP: dict[str, list[str]] = {
     # SP8 A-7 (2026-12-08): E-LS-UNSAFE first emission in ls-sem, rawptr
     # dereference outside an unsafe block (conv wiring landed with it)
     "E-LS-UNSAFE": ["accept/accept-unsafe-deref-in-unsafe-block.ls"],
+    # SP8 A-11 (2026-12-08): E-LS-DROP first emission in ls-sem, kernel
+    # profile implicit-drop scan (profile + drop-name wiring landed with it)
+    "E-LS-DROP": ["accept/accept-kernel-explicit-drop.ls"],
     # TM-0 second batch (2026-12-06, G4-07 backfill round): the ls-sem
     # registered internal codes arrived with dual examples in the same batch.
     "E-LS-ARITY": ["accept/combined-region-borrow-contract.ls"],

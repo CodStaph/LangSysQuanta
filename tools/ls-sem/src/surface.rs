@@ -446,6 +446,9 @@ struct Program {
     functions: Vec<FnDef>,
     statics: Vec<StaticDef>,
     consts: Vec<ConstDef>,
+    /// A-11 (s0-prime-review #11): true when the file declares
+    /// `profile kernel;` — the kernel profile forbids implicit drops.
+    profile_kernel: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -946,7 +949,12 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
             Some(Stmt::Expr(tail))
         }
         crate::frontend::Stmt::Drop(name, span) => Some(Stmt::Drop {
-            value: Expr { kind: ExprKind::Int(0), span: conv_span(*span) },
+            // A-11 fix: the drop target name was replaced by a placeholder
+            // Int(0) — the drop check ran on a literal and could never
+            // mark the dropped binding as consumed.  Restore the name so
+            // `drop b;` really moves `b` (kernel implicit-drop positive
+            // relies on the moved flag).
+            value: Expr { kind: ExprKind::Var(name.clone()), span: conv_span(*span) },
             span: conv_span(*span),
         }),
         crate::frontend::Stmt::Defer(expr, span) => Some(Stmt::Expr(conv_expr(expr))),
@@ -959,13 +967,14 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
 }
 
 fn conv_program(fprog: crate::frontend::Program) -> Program {
-    let mut program = Program {
-        structs: Vec::new(),
-        enums: Vec::new(),
-        functions: Vec::new(),
-        statics: Vec::new(),
-        consts: Vec::new(),
-    };
+        let mut program = Program {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: Vec::new(),
+            statics: Vec::new(),
+            consts: Vec::new(),
+            profile_kernel: false,
+        };
     for item in fprog.items {
         match item {
             crate::frontend::Item::Struct(s) => program.structs.push(StructDef {
@@ -1063,6 +1072,12 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
                 init: conv_expr(&c.init),
                 span: conv_span(c.span),
             }),
+            // A-11: profile wiring — `profile kernel;` marks the whole
+            // file (previously dropped by conv, invisible to the Checker).
+            crate::frontend::Item::Profile { kind, .. } => {
+                program.profile_kernel =
+                    matches!(kind, crate::frontend::ProfileKind::Kernel);
+            }
             _ => {}
         }
     }
@@ -1202,6 +1217,7 @@ impl<'a> Parser<'a> {
             functions: Vec::new(),
             statics: Vec::new(),
             consts: Vec::new(),
+            profile_kernel: false,
         };
         while !matches!(self.peek().kind, TokKind::Eof) {
             if self.eat_punct(";") {
@@ -2177,6 +2193,15 @@ struct Checker {
     statics: BTreeMap<String, VarInfo>,
     /// G4-4: comptime evaluation fuel (max steps per comptime block)
     comptime_fuel: u32,
+    /// A-11 (s0-prime-review #11): the file-level profile (`profile
+    /// kernel;`) forbids implicit drops at the end of each function.
+    profile_kernel: bool,
+    /// A-11: true only while the function's own body block is checked;
+    /// the implicit-drop scan runs once, at that block's end, before
+    /// its scope is popped (bindings of nested region/if/borrow blocks
+    /// die with their block — that is the explicit region/borrow model,
+    /// not an implicit drop).
+    in_fn_body: bool,
     /// 06 DoD 5: region constraint stats, accumulated at the three
     /// region-subordination check sites (spawn / escape / Buffer store).
     region_stats: RegionStats,
@@ -2208,6 +2233,8 @@ impl Checker {
             region_count: 0,
             statics: BTreeMap::new(),
             comptime_fuel: 10000,
+            profile_kernel: false,
+            in_fn_body: false,
             region_stats: RegionStats::default(),
         }
     }
@@ -2235,6 +2262,7 @@ impl Checker {
     }
 
     fn check_program(&mut self, program: &Program) {
+        self.profile_kernel = program.profile_kernel;
         // Register const names first
         for def in &program.consts {
             self.statics.insert(def.name.clone(), VarInfo {
@@ -2558,7 +2586,9 @@ impl Checker {
         }
 
         let mark = self.arena.mark();
+        self.in_fn_body = true;
         self.check_block(&def.body, &mut ctx);
+        self.in_fn_body = false;
         let _ = self.arena.reset_to(mark);
         if ctx.used_effects.iter().any(|e| !def.effects.contains(e)) {
             let missing = ctx
@@ -2742,6 +2772,41 @@ impl Checker {
         let mark = self.arena.mark();
         for stmt in &block.stmts {
             self.check_stmt(stmt, ctx);
+        }
+        // A-11 (s0-prime-review #11): at the end of the function's own
+        // body block — before its scope is popped — scan the body's
+        // bindings (plus the parameter layer) for non-Copy owned values
+        // that were never moved or explicitly dropped.  `_` bindings are
+        // deliberate sinks.  Nested blocks never run this scan: their
+        // bindings die with the block, which is the explicit scope
+        // model, not an implicit drop.
+        if self.in_fn_body && self.profile_kernel {
+            self.in_fn_body = false; // run once, at the function body only
+            let mut body = ctx.scopes.last().cloned().unwrap_or_default();
+            if ctx.scopes.len() >= 2 {
+                if let Some(params) = ctx.scopes.first().cloned() {
+                    for (n, v) in params {
+                        body.entry(n).or_insert(v);
+                    }
+                }
+            }
+            let fn_span = block.span;
+            for (name, info) in body {
+                if name == "_" || !info.init {
+                    continue;
+                }
+                if info.mode == ParamMode::Owned && !info.moved && !self.is_copy(&info.ty) {
+                    self.error_fix(
+                        "E-LS-DROP",
+                        fn_span,
+                        format!(
+                            "kernel profile: `{}` is implicitly dropped at the end of the function; non-Copy owned values need an explicit `drop`",
+                            name
+                        ),
+                        format!("add `drop {name};` before the end of the function"),
+                    );
+                }
+            }
         }
         let _ = self.arena.reset_to(mark);
         ctx.guards.truncate(guard_mark);
