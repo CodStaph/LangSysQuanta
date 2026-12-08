@@ -1,0 +1,512 @@
+# assertions.tsv — environment-agnostic guest assertion list · format v1
+#
+# SD1 / F1 (decision 24 of the user-mode WSL1 baseline): the guest assertion
+# set is extracted from bootstrap/ci/run-linux.sh, run-interp.sh and
+# run-stage1.sh into this single data file; the reference consumer is
+# bootstrap/ci/assert-run.sh (QEMU Linux guest). The WSL base implements its
+# own consumer of the SAME list and the dual-run per-assertion results must
+# diff to zero. Paths are guest-relative POSIX paths from the repo root.
+#
+# Format v1 (frozen; changes require a freeze-manifest change record):
+#   * one entry per line, TAB-separated columns; '#' comment lines ignored.
+#   * first three columns are fixed:  id, kind, group.
+#   * ids are stable keys (diff-layer identifier); groups select driver
+#     phases: linux | interp | s1i | s1c | s1m  (s1c is Linux-host only).
+#   * kind-specific columns ('-' = unset):
+#       run      f1=argv (space-split tokens)  f2=rc spec (=N | ne0 | gt0)
+#                f3=stdout spec eq:<bytes> | re:<ERE> | eq: (empty string)
+#                f4=log spec re:<ERE> on stdout+stderr combined; multiple
+#                  patterns joined with ';;' (ALL must match)
+#                f5=post spec nonempty:<path>
+#     Patterns are POSIX EXTENDED regular expressions (grep -Eq semantics):
+#     a literal ( ) must be escaped as \( \) — the source scripts used BRE
+#     greps, extraction escapes those literals.
+#       write    f1=path  f2=content as printf(1) FORMAT ('%' not allowed)
+#       copy     f1=src  f2=dst
+#       delete   f1=path
+#       file_eq  f1=path_a  f2=path_b          (byte-identical, cmp -s)
+#       nonempty f1=path                       (test -s)
+#       elf_exec f1=path                       (ELF magic + e_type ET_EXEC,
+#                                                byte-level, no readelf)
+#   * TAB/newline never occur inside a field.
+#
+# --- group linux : run-linux.sh (seed builds + executed artifacts) ---------
+# 16 seed compiles (seed as guest ELF; rc must be 0; no -s assertion here,
+# matching the original script).
+rl-c-hello	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/hello.ls -o bootstrap/build/hello	=0	-	-	-
+rl-c-unicode	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/unicode.ls -o bootstrap/build/unicode	=0	-	-	-
+rl-c-str	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/str.ls -o bootstrap/build/str	=0	-	-	-
+rl-c-calc	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/calc.ls -o bootstrap/build/calc	=0	-	-	-
+rl-c-funcs	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/funcs.ls -o bootstrap/build/funcs	=0	-	-	-
+rl-c-arrays	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/arrays.ls -o bootstrap/build/arrays	=0	-	-	-
+rl-c-enums	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/enums.ls -o bootstrap/build/enums	=0	-	-	-
+rl-c-structs	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/structs.ls -o bootstrap/build/structs	=0	-	-	-
+rl-c-slices	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/slices.ls -o bootstrap/build/slices	=0	-	-	-
+rl-c-io	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/io.ls -o bootstrap/build/io	=0	-	-	-
+rl-c-sparam	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/slice_params.ls -o bootstrap/build/slice_params	=0	-	-	-
+rl-c-ops	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/ops.ls -o bootstrap/build/ops	=0	-	-	-
+rl-c-match	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/match.ls -o bootstrap/build/match	=0	-	-	-
+rl-c-payload	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/payload.ls -o bootstrap/build/payload	=0	-	-	-
+rl-c-argv	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/argv.ls -o bootstrap/build/argv	=0	-	-	-
+rl-c-dynpath	run	linux	./bootstrap/seed/seed bootstrap/bls/tests/dynpath.ls -o bootstrap/build/dynpath	=0	-	-	-
+# executed artifacts: rc + stdout (first three by byte equality, the loop
+# batch by rc + stdout substring, matching grep -q on the redirected outs).
+rl-x-hello	run	linux	./bootstrap/build/hello	=0	eq:hello from L-Sys bootstrap	-	-
+rl-x-unicode	run	linux	./bootstrap/build/unicode	=42	eq:你好，L-Sys ✅	-	-
+rl-x-str	run	linux	./bootstrap/build/str	=10	eq:你好, Str ✅	-	-
+rl-x-calc	run	linux	./bootstrap/build/calc	=14	re:calc ok	-	-
+rl-x-funcs	run	linux	./bootstrap/build/funcs	=7	re:funcs ok	-	-
+rl-x-arrays	run	linux	./bootstrap/build/arrays	=7	re:arr ok	-	-
+rl-x-enums	run	linux	./bootstrap/build/enums	=1	re:enum ok	-	-
+rl-x-structs	run	linux	./bootstrap/build/structs	=7	re:struct ok	-	-
+rl-x-slices	run	linux	./bootstrap/build/slices	=177	re:slice ok	-	-
+rl-x-io	run	linux	./bootstrap/build/io	=0	re:io ok	-	-
+rl-x-sparam	run	linux	./bootstrap/build/slice_params	=177	re:sparam ok	-	-
+rl-x-ops	run	linux	./bootstrap/build/ops	=12	re:ops ok	-	-
+rl-x-match	run	linux	./bootstrap/build/match	=1	re:green	-	-
+rl-x-payload	run	linux	./bootstrap/build/payload	=42	re:some	-	-
+rl-x-argv	run	linux	./bootstrap/build/argv foo boo	=0	re:argv ok	-	-
+rl-x-dynpath	run	linux	./bootstrap/build/dynpath bootstrap/bls/tests/hello.ls	=0	re:dynpath ok	-	-
+rl-f-copy	file_eq	linux	bootstrap/bls/tests/hello.ls	bootstrap/build/copy.ls
+# --- group interp : run-interp.sh (seed --run interpreter face) -----------
+in-x-hello	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/hello.ls	=0	eq:hello from L-Sys bootstrap	-	-
+in-x-unicode	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/unicode.ls	=42	eq:你好，L-Sys ✅	-	-
+in-x-str	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/str.ls	=10	eq:你好, Str ✅	-	-
+in-x-calc	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/calc.ls	=14	eq:calc ok	-	-
+in-x-funcs	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/funcs.ls	=7	eq:funcs ok	-	-
+in-x-arrays	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/arrays.ls	=7	eq:arr ok	-	-
+in-x-enums	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/enums.ls	=1	eq:enum ok	-	-
+in-x-structs	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/structs.ls	=7	eq:struct ok	-	-
+in-x-slices	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/slices.ls	=177	eq:slice ok	-	-
+in-x-sparam	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/slice_params.ls	=177	eq:sparam ok	-	-
+in-x-high-offset	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/high_offset.ls	=177	eq:	-	-
+in-x-logic-ops	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/logic_ops.ls	=202	eq:	-	-
+in-x-break-nested	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/break_nested.ls	=103	eq:	-	-
+in-x-divmod	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/divmod.ls	=132	eq:	-	-
+in-x-ops	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/ops.ls	=12	eq:ops ok	-	-
+in-x-match	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/match.ls	=1	eq:green	-	-
+in-x-payload	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/payload.ls	=42	eq:some	-	-
+in-x-slice-at	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/slice_at.ls	=88	eq:	-	-
+in-x-argv	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/argv.ls foo boo	=0	eq:argv ok	-	-
+in-x-dynpath	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/dynpath.ls bootstrap/bls/tests/hello.ls	=0	eq:dynpath ok	-	-
+in-d-copy	delete	interp	bootstrap/build/copy.ls
+in-x-io	run	interp	./bootstrap/seed/seed --run bootstrap/bls/tests/io.ls	=0	eq:io ok	-	-
+in-f-copy	file_eq	interp	bootstrap/bls/tests/hello.ls	bootstrap/build/copy.ls
+# interpreter diagnostics: two inline fixtures, then compile-reject + grep.
+in-w-unicode-err	write	interp	bootstrap/build/unicode_err.ls	fn main() -> Int {\n    let 变量 = 1; @\n}\n
+in-c-unicode-err	run	interp	./bootstrap/seed/seed bootstrap/build/unicode_err.ls -o bootstrap/build/unicode_err.out	ne0	-	re:line 2, column 17 \(character\)	-
+in-w-bad-utf8	write	interp	bootstrap/build/bad_utf8.ls	fn main() -> Int {\n    let x = 1; \377\n}\n
+in-c-bad-utf8	run	interp	./bootstrap/seed/seed bootstrap/build/bad_utf8.ls -o bootstrap/build/bad_utf8.out	ne0	-	re:invalid UTF-8	-
+# --- group s1i : run-stage1.sh interpreted half (works on Windows/MSYS) ----
+# front batch: compile via interpreter, artifact must be non-empty.
+s1i-c-hello	run	s1i	./bootstrap/seed/seed --run bootstrap/src/main.ls bootstrap/bls/tests/hello.ls bootstrap/build/hello_stage1	=0	-	-	nonempty:bootstrap/build/hello_stage1
+s1i-e-hello-stage1	elf_exec	s1i	bootstrap/build/hello_stage1
+s1i-c-arith	run	s1i	./bootstrap/seed/seed --run bootstrap/src/arith.ls bootstrap/bls/tests/arith.ls bootstrap/build/arith_stage1	=0	-	-	nonempty:bootstrap/build/arith_stage1
+s1i-c-calc	run	s1i	./bootstrap/seed/seed --run bootstrap/src/calc.ls bootstrap/bls/tests/calc.ls bootstrap/build/calc_stage1	=0	-	-	nonempty:bootstrap/build/calc_stage1
+s1i-c-funcs2	run	s1i	./bootstrap/seed/seed --run bootstrap/src/funcs.ls bootstrap/bls/tests/funcs2.ls bootstrap/build/funcs2_stage1	=0	-	-	nonempty:bootstrap/build/funcs2_stage1
+s1i-c-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/slice_stage.ls bootstrap/bls/tests/stage1_slice.ls bootstrap/build/stage1_slice_stage1	=0	-	-	nonempty:bootstrap/build/stage1_slice_stage1
+s1i-c-struct-enum	run	s1i	./bootstrap/seed/seed --run bootstrap/src/struct_stage.ls bootstrap/bls/tests/stage1_struct_enum.ls bootstrap/build/stage1_struct_enum_stage1	=0	-	-	nonempty:bootstrap/build/stage1_struct_enum_stage1
+s1i-c-names	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_names.ls bootstrap/build/stage1_names_stage1	=0	-	-	nonempty:bootstrap/build/stage1_names_stage1
+s1i-c-unicode-names	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_unicode_names.ls bootstrap/build/stage1_unicode_names_stage1	=0	-	-	nonempty:bootstrap/build/stage1_unicode_names_stage1
+s1i-c-long-name	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_long_name.ls bootstrap/build/stage1_long_name_stage1	=0	-	-	nonempty:bootstrap/build/stage1_long_name_stage1
+s1i-c-stage1-io	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_io.ls bootstrap/build/stage1_io_stage1	=0	-	-	nonempty:bootstrap/build/stage1_io_stage1
+s1i-c-str	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/str.ls bootstrap/build/str_stage1	=0	-	-	nonempty:bootstrap/build/str_stage1
+s1i-c-str-io	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_str_io.ls bootstrap/build/stage1_str_io_stage1	=0	-	-	nonempty:bootstrap/build/stage1_str_io_stage1
+s1i-c-nested-call	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_nested_call.ls bootstrap/build/stage1_nested_call_stage1	=0	-	-	nonempty:bootstrap/build/stage1_nested_call_stage1
+s1i-c-control	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_control.ls bootstrap/build/stage1_control_stage1	=0	-	-	nonempty:bootstrap/build/stage1_control_stage1
+s1i-c-region-empty	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_region_empty.ls bootstrap/build/stage1_region_empty	=0	-	-	nonempty:bootstrap/build/stage1_region_empty
+s1i-c-region-let	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_region_let.ls bootstrap/build/stage1_region_let_stage1	=0	-	-	-
+s1i-c-region-body	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_region_body.ls bootstrap/build/stage1_region_body_stage1	=0	-	-	-
+s1i-c-val-param	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_val_param.ls bootstrap/build/stage1_val_param_stage1	=0	-	-	nonempty:bootstrap/build/stage1_val_param_stage1
+s1i-c-scope-shadow	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_scope_shadow.ls bootstrap/build/stage1_scope_shadow_stage1	=0	-	-	nonempty:bootstrap/build/stage1_scope_shadow_stage1
+s1i-c-val-shadow	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_val_shadow.ls bootstrap/build/stage1_val_shadow_stage1	=0	-	-	nonempty:bootstrap/build/stage1_val_shadow_stage1
+s1i-c-arena	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena.ls bootstrap/build/stage1_arena_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_stage1
+s1i-c-buffer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer.ls bootstrap/build/stage1_buffer_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_stage1
+s1i-c-buffer-surface	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer_surface.ls bootstrap/build/stage1_buffer_surface_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_surface_stage1
+s1i-c-buffer-try	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer_try.ls bootstrap/build/stage1_buffer_try_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_try_stage1
+s1i-c-buffer-index	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer_index.ls bootstrap/build/stage1_buffer_index_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_index_stage1
+s1i-c-buffer-release	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer_release.ls bootstrap/build/stage1_buffer_release_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_release_stage1
+s1i-c-buffer-region	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_buffer_region.ls bootstrap/build/stage1_buffer_region_stage1	=0	-	-	nonempty:bootstrap/build/stage1_buffer_region_stage1
+s1i-c-region-return	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_region_return.ls bootstrap/build/stage1_region_return_stage1	=0	-	-	nonempty:bootstrap/build/stage1_region_return_stage1
+s1i-c-str-budget	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_str_budget.ls bootstrap/build/stage1_str_budget_stage1	=0	-	-	nonempty:bootstrap/build/stage1_str_budget_stage1
+s1i-c-arena-stats	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena_stats.ls bootstrap/build/stage1_arena_stats_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_stats_stage1
+s1i-c-arena-region	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena_region.ls bootstrap/build/stage1_arena_region_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_region_stage1
+s1i-c-arena-mark	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena_mark.ls bootstrap/build/stage1_arena_mark_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_mark_stage1
+s1i-c-arena-free	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena_free.ls bootstrap/build/stage1_arena_free_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_free_stage1
+s1i-c-alloc-fail	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_alloc_fail.ls bootstrap/build/stage1_alloc_fail_stage1	=0	-	-	nonempty:bootstrap/build/stage1_alloc_fail_stage1
+s1i-c-arena-compact	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_arena_compact.ls bootstrap/build/stage1_arena_compact_stage1	=0	-	-	nonempty:bootstrap/build/stage1_arena_compact_stage1
+s1i-c-region-quota	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_region_quota.ls bootstrap/build/stage1_region_quota_stage1	=0	-	-	nonempty:bootstrap/build/stage1_region_quota_stage1
+# reject batch 1: region/scope/val diagnostics.
+s1i-r-region-dup	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_region_dup.ls bootstrap/build/reject_bls_region_dup	ne0	-	re:duplicate active region name	-
+s1i-r-scope-escape	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_scope_escape.ls bootstrap/build/reject_bls_scope_escape	ne0	-	-	-
+s1i-r-val-assign	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_val_assign.ls bootstrap/build/reject_bls_val_assign	ne0	-	re:val binding is immutable	-
+s1i-c-comptime-empty	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_comptime_empty.ls bootstrap/build/stage1_comptime_empty	=0	-	-	nonempty:bootstrap/build/stage1_comptime_empty
+# stage-2 positive corpus (58 programs, names_stage interpreter).
+s1i-g-result-option	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/result_option.ls bootstrap/build/result_option_stage1	=0	-	-	nonempty:bootstrap/build/result_option_stage1
+s1i-g-result-err	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/result_err.ls bootstrap/build/result_err_stage1	=0	-	-	nonempty:bootstrap/build/result_err_stage1
+s1i-g-option-chain	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_chain.ls bootstrap/build/option_chain_stage1	=0	-	-	nonempty:bootstrap/build/option_chain_stage1
+s1i-g-option-none	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_none.ls bootstrap/build/option_none_stage1	=0	-	-	nonempty:bootstrap/build/option_none_stage1
+s1i-g-option-u8	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_u8.ls bootstrap/build/option_u8_stage1	=0	-	-	nonempty:bootstrap/build/option_u8_stage1
+s1i-g-result-u8-err	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/result_u8_err.ls bootstrap/build/result_u8_err_stage1	=0	-	-	nonempty:bootstrap/build/result_u8_err_stage1
+s1i-g-option-str	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_str.ls bootstrap/build/option_str_stage1	=0	-	-	nonempty:bootstrap/build/option_str_stage1
+s1i-g-option-str-none	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_str_none.ls bootstrap/build/option_str_none_stage1	=0	-	-	nonempty:bootstrap/build/option_str_none_stage1
+s1i-g-result-str-ok	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/result_str_ok.ls bootstrap/build/result_str_ok_stage1	=0	-	-	nonempty:bootstrap/build/result_str_ok_stage1
+s1i-g-result-str-err	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/result_str_err.ls bootstrap/build/result_str_err_stage1	=0	-	-	nonempty:bootstrap/build/result_str_err_stage1
+s1i-g-option-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_slice.ls bootstrap/build/option_slice_stage1	=0	-	-	nonempty:bootstrap/build/option_slice_stage1
+s1i-g-option-slice-chain	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_slice_chain.ls bootstrap/build/option_slice_chain_stage1	=0	-	-	nonempty:bootstrap/build/option_slice_chain_stage1
+s1i-g-option-infer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_infer.ls bootstrap/build/option_infer_stage1	=0	-	-	nonempty:bootstrap/build/option_infer_stage1
+s1i-g-option-str-infer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/option_str_infer.ls bootstrap/build/option_str_infer_stage1	=0	-	-	nonempty:bootstrap/build/option_str_infer_stage1
+s1i-g-gen-enum	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum.ls bootstrap/build/gen_enum_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_stage1
+s1i-g-gen-enum-fn	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_fn.ls bootstrap/build/gen_enum_fn_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_fn_stage1
+s1i-g-gen-enum-typed	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_typed.ls bootstrap/build/gen_enum_typed_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_typed_stage1
+s1i-g-gen-enum-empty	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_empty.ls bootstrap/build/gen_enum_empty_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_empty_stage1
+s1i-g-gen-fn	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_fn.ls bootstrap/build/gen_fn_stage1	=0	-	-	nonempty:bootstrap/build/gen_fn_stage1
+s1i-g-gen-fn-str	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_fn_str.ls bootstrap/build/gen_fn_str_stage1	=0	-	-	nonempty:bootstrap/build/gen_fn_str_stage1
+s1i-g-gen-fn-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_fn_slice.ls bootstrap/build/gen_fn_slice_stage1	=0	-	-	nonempty:bootstrap/build/gen_fn_slice_stage1
+s1i-g-gen-enum-str	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_str.ls bootstrap/build/gen_enum_str_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_str_stage1
+s1i-g-gen-enum-str-fn	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_str_fn.ls bootstrap/build/gen_enum_str_fn_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_str_fn_stage1
+s1i-g-gen-enum-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_enum_slice.ls bootstrap/build/gen_enum_slice_stage1	=0	-	-	nonempty:bootstrap/build/gen_enum_slice_stage1
+s1i-g-gen-multi	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_multi.ls bootstrap/build/gen_multi_stage1	=0	-	-	nonempty:bootstrap/build/gen_multi_stage1
+s1i-g-gen-multi-where	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_multi_where.ls bootstrap/build/gen_multi_where_stage1	=0	-	-	nonempty:bootstrap/build/gen_multi_where_stage1
+s1i-g-gen-struct	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_struct.ls bootstrap/build/gen_struct_stage1	=0	-	-	nonempty:bootstrap/build/gen_struct_stage1
+s1i-g-gen-struct-fields	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_struct_fields.ls bootstrap/build/gen_struct_fields_stage1	=0	-	-	nonempty:bootstrap/build/gen_struct_fields_stage1
+s1i-g-stage1-struct-value	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_struct_value.ls bootstrap/build/stage1_struct_value_stage1	=0	-	-	nonempty:bootstrap/build/stage1_struct_value_stage1
+s1i-g-stage1-gen-struct-param	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_gen_struct_param.ls bootstrap/build/stage1_gen_struct_param_stage1	=0	-	-	nonempty:bootstrap/build/stage1_gen_struct_param_stage1
+s1i-g-stage1-gen-struct-new	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_gen_struct_new.ls bootstrap/build/stage1_gen_struct_new_stage1	=0	-	-	nonempty:bootstrap/build/stage1_gen_struct_new_stage1
+s1i-g-stage1-trait-calls	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_trait_calls.ls bootstrap/build/stage1_trait_calls_stage1	=0	-	-	nonempty:bootstrap/build/stage1_trait_calls_stage1
+s1i-g-ref-int	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_int.ls bootstrap/build/ref_int_stage1	=0	-	-	nonempty:bootstrap/build/ref_int_stage1
+s1i-g-ref-str-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_str_slice.ls bootstrap/build/ref_str_slice_stage1	=0	-	-	nonempty:bootstrap/build/ref_str_slice_stage1
+s1i-g-ref-buffer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_buffer.ls bootstrap/build/ref_buffer_stage1	=0	-	-	nonempty:bootstrap/build/ref_buffer_stage1
+s1i-g-ref-slice-index	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_slice_index.ls bootstrap/build/ref_slice_index_stage1	=0	-	-	nonempty:bootstrap/build/ref_slice_index_stage1
+s1i-g-ref-str-write	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_str_write.ls bootstrap/build/ref_str_write_stage1	=0	-	-	nonempty:bootstrap/build/ref_str_write_stage1
+s1i-g-ref-slice-write	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_slice_write.ls bootstrap/build/ref_slice_write_stage1	=0	-	-	nonempty:bootstrap/build/ref_slice_write_stage1
+s1i-g-ref-values	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_values.ls bootstrap/build/ref_values_stage1	=0	-	-	nonempty:bootstrap/build/ref_values_stage1
+s1i-g-ref-fields	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_fields.ls bootstrap/build/ref_fields_stage1	=0	-	-	nonempty:bootstrap/build/ref_fields_stage1
+s1i-g-ref-escape-ok	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_escape_ok.ls bootstrap/build/ref_escape_ok_stage1	=0	-	-	nonempty:bootstrap/build/ref_escape_ok_stage1
+s1i-g-ref-array	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_array.ls bootstrap/build/ref_array_stage1	=0	-	-	nonempty:bootstrap/build/ref_array_stage1
+s1i-g-ref-payload	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/ref_payload.ls bootstrap/build/ref_payload_stage1	=0	-	-	nonempty:bootstrap/build/ref_payload_stage1
+s1i-g-effects	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/effects.ls bootstrap/build/effects_stage1	=0	-	-	nonempty:bootstrap/build/effects_stage1
+s1i-g-contracts	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/contracts.ls bootstrap/build/contracts_stage1	=0	-	-	nonempty:bootstrap/build/contracts_stage1
+s1i-g-contract-requires	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/contract_requires.ls bootstrap/build/contract_requires_stage1	=0	-	-	nonempty:bootstrap/build/contract_requires_stage1
+s1i-g-contract-ensures	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/contract_ensures.ls bootstrap/build/contract_ensures_stage1	=0	-	-	nonempty:bootstrap/build/contract_ensures_stage1
+s1i-g-struct-payload	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/struct_payload.ls bootstrap/build/struct_payload_stage1	=0	-	-	nonempty:bootstrap/build/struct_payload_stage1
+s1i-g-gen-op	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_op.ls bootstrap/build/gen_op_stage1	=0	-	-	nonempty:bootstrap/build/gen_op_stage1
+s1i-g-gen-op-u8	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_op_u8.ls bootstrap/build/gen_op_u8_stage1	=0	-	-	nonempty:bootstrap/build/gen_op_u8_stage1
+s1i-g-gen-op-str	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_op_str.ls bootstrap/build/gen_op_str_stage1	=0	-	-	nonempty:bootstrap/build/gen_op_str_stage1
+s1i-g-gen-op-str-unicode	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_op_str_unicode.ls bootstrap/build/gen_op_str_unicode_stage1	=0	-	-	nonempty:bootstrap/build/gen_op_str_unicode_stage1
+s1i-g-gen-slice-cmp	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_slice_cmp.ls bootstrap/build/gen_slice_cmp_stage1	=0	-	-	nonempty:bootstrap/build/gen_slice_cmp_stage1
+s1i-g-gen-slice-cmp-int	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/gen_slice_cmp_int.ls bootstrap/build/gen_slice_cmp_int_stage1	=0	-	-	nonempty:bootstrap/build/gen_slice_cmp_int_stage1
+s1i-g-slice-concat	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/slice_concat.ls bootstrap/build/slice_concat_stage1	=0	-	-	nonempty:bootstrap/build/slice_concat_stage1
+s1i-g-slice-concat-int	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/slice_concat_int.ls bootstrap/build/slice_concat_int_stage1	=0	-	-	nonempty:bootstrap/build/slice_concat_int_stage1
+s1i-g-slice-concat-cap	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/slice_concat_cap.ls bootstrap/build/slice_concat_cap_stage1	=0	-	-	nonempty:bootstrap/build/slice_concat_cap_stage1
+s1i-g-arena-reset	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/arena_reset.ls bootstrap/build/arena_reset_stage1	=0	-	-	nonempty:bootstrap/build/arena_reset_stage1
+# stage-2 negative corpus (9; trait_call_no_impl carries the appended
+# L425 structural greps folded into its log spec).
+s1i-r-qmark-mismatch	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/qmark_mismatch.ls bootstrap/build/reject_qmark_mismatch	ne0	-	-	-
+s1i-r-none-no-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/none_no_type.ls bootstrap/build/reject_none_no_type	ne0	-	-	-
+s1i-r-gen-enum-payload	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_enum_payload.ls bootstrap/build/reject_gen_enum_payload	ne0	-	-	-
+s1i-r-gen-op-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_op_slice.ls bootstrap/build/reject_gen_op_slice	ne0	-	-	-
+s1i-r-gen-struct-new-arity	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_struct_new_arity.ls bootstrap/build/reject_gen_struct_new_arity	ne0	-	-	-
+s1i-r-gen-struct-new-fieldty	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_struct_new_fieldty.ls bootstrap/build/reject_gen_struct_new_fieldty	ne0	-	-	-
+s1i-r-trait-call-no-impl	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/trait_call_no_impl.ls bootstrap/build/reject_trait_call_no_impl	ne0	-	re:E-LS-NO-IMPL: [0-9]+:[0-9]+: trait method call has no impl for this type;;  fix-it: add an impl of Eq/Ord for this struct	-
+s1i-r-trait-call-argty	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/trait_call_argty.ls bootstrap/build/reject_trait_call_argty	ne0	-	-	-
+s1i-r-impl-add-int	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/impl_add_int.ls bootstrap/build/reject_impl_add_int	ne0	-	-	-
+s1i-r-buffer-index-value	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_index_value.ls bootstrap/build/reject_bls_buffer_index_value	ne0	-	re:value must be Int	-
+s1i-r-gen-struct-new-strfield	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_struct_new_strfield.ls bootstrap/build/reject_gen_struct_new_strfield	ne0	-	re:field type not storable	-
+s1i-r-ddc-unknown-field	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ddc_unknown_field.ls bootstrap/build/reject_ddc_unknown_field	ne0	-	re:struct: unknown field	-
+# B-LS unsupported surfaces (21) — must fail AND emit E-LS-UNSUPPORTED.
+s1i-u-bls-buffer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer.ls bootstrap/build/reject_bls_buffer	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-ret	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_ret.ls bootstrap/build/reject_bls_buffer_ret	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-field	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_field.ls bootstrap/build/reject_bls_buffer_field	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-expr	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_expr.ls bootstrap/build/reject_bls_buffer_expr	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-try	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_try.ls bootstrap/build/reject_bls_buffer_try	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-drop-int	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_drop_int.ls bootstrap/build/reject_bls_buffer_drop_int	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-region-escape	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_region_escape.ls bootstrap/build/reject_bls_buffer_region_escape	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-region-return	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_region_return.ls bootstrap/build/reject_bls_region_return	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-region-break	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_region_break.ls bootstrap/build/reject_bls_region_break	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-str-plus	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_str_plus.ls bootstrap/build/reject_bls_str_plus	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-slice-buffer	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_slice_buffer.ls bootstrap/build/reject_bls_slice_buffer	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-buffer-array	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_buffer_array.ls bootstrap/build/reject_bls_buffer_array	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-enum-multi	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_enum_multi.ls bootstrap/build/reject_bls_enum_multi	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-comptime	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_comptime.ls bootstrap/build/reject_bls_comptime	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-bls-generic-multi	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_generic_multi.ls bootstrap/build/reject_bls_generic_multi	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-gen-multi-bound	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_multi_bound.ls bootstrap/build/reject_gen_multi_bound	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-gen-bound-unknown	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_bound_unknown.ls bootstrap/build/reject_gen_bound_unknown	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-gen-enum-bound	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_enum_bound.ls bootstrap/build/reject_gen_enum_bound	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-ref-generic	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_generic.ls bootstrap/build/reject_ref_generic	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-ref-field-direct	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_field_direct.ls bootstrap/build/reject_ref_field_direct	ne0	-	re:E-LS-UNSUPPORTED	-
+s1i-u-ref-array-slice	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_array_slice.ls bootstrap/build/reject_ref_array_slice	ne0	-	re:E-LS-UNSUPPORTED	-
+# remaining reject families.
+s1i-r-dup-fn	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_dup_fn.ls bootstrap/build/reject_bls_dup_fn	ne0	-	re:E-LS-DUP	-
+s1i-r-main-params	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_main_params.ls bootstrap/build/reject_bls_main_params	ne0	-	re:E-LS-MAIN	-
+s1i-r-main-ret	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_main_ret.ls bootstrap/build/reject_bls_main_ret	ne0	-	re:E-LS-MAIN	-
+s1i-r-arity	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_arity.ls bootstrap/build/reject_bls_arity	ne0	-	re:E-LS-ARITY;;E-LS-ARITY: [0-9]+:[0-9]+: function call argument count mismatch;;  fix-it: expected [0-9]+ argument\(s\), call has [0-9]+	-
+s1i-r-gen-multi-mismatch	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_multi_mismatch.ls bootstrap/build/reject_gen_multi_mismatch	ne0	-	re:generic	-
+s1i-r-gen-multi-bound-call	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/gen_multi_bound_call.ls bootstrap/build/reject_gen_multi_bound_call	ne0	-	re:generic	-
+s1i-r-ref-alias	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_alias.ls bootstrap/build/reject_ref_alias	ne0	-	re:ref	-
+s1i-r-ref-val	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_val.ls bootstrap/build/reject_ref_val	ne0	-	re:ref	-
+s1i-r-ref-literal	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_literal.ls bootstrap/build/reject_ref_literal	ne0	-	re:ref	-
+s1i-r-ref-mismatch	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_mismatch.ls bootstrap/build/reject_ref_mismatch	ne0	-	re:ref	-
+s1i-r-ref-slice-write-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_slice_write_type.ls bootstrap/build/reject_ref_slice_write_type	ne0	-	re:ref	-
+s1i-r-ref-str-write-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_str_write_type.ls bootstrap/build/reject_ref_str_write_type	ne0	-	re:ref	-
+s1i-r-ref-buffer-mismatch	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_buffer_mismatch.ls bootstrap/build/reject_ref_buffer_mismatch	ne0	-	re:ref	-
+s1i-r-ref-local-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_local_type.ls bootstrap/build/reject_ref_local_type	ne0	-	re:ref	-
+s1i-r-ref-return-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_return_type.ls bootstrap/build/reject_ref_return_type	ne0	-	re:ref	-
+s1i-r-ref-field-mismatch	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_field_mismatch.ls bootstrap/build/reject_ref_field_mismatch	ne0	-	re:ref	-
+s1i-r-ref-array-u8	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_array_u8.ls bootstrap/build/reject_ref_array_u8	ne0	-	re:ref	-
+s1i-r-ref-escape-return	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_escape_return.ls bootstrap/build/reject_ref_escape_return	ne0	-	re:E-LS-REGION-ESCAPE: [0-9]+:[0-9]+: ;;E-LS-REGION-ESCAPE;;  fix-it: return a copy of the value, or receive/forward it as a ref parameter \(reborrow\)	-
+s1i-r-ref-escape-field	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_escape_field.ls bootstrap/build/reject_ref_escape_field	ne0	-	re:E-LS-REGION-ESCAPE	-
+s1i-r-ref-escape-call	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_escape_call.ls bootstrap/build/reject_ref_escape_call	ne0	-	re:E-LS-REGION-ESCAPE	-
+s1i-r-ref-escape-field-local	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_escape_field_local.ls bootstrap/build/reject_ref_escape_field_local	ne0	-	re:E-LS-REGION-ESCAPE	-
+s1i-r-ref-array-escape	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_array_escape.ls bootstrap/build/reject_ref_array_escape	ne0	-	re:E-LS-REGION-ESCAPE	-
+s1i-r-ref-payload-type	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/ref_payload_type.ls bootstrap/build/reject_ref_payload_type	ne0	-	re:payload	-
+# eff/cap/mode family (6; cap_missing/eff_call fold the R3.6 structural
+# location + fix-it greps into their log specs).
+s1i-r-eff-missing	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/eff_missing.ls bootstrap/build/reject_eff_missing	ne0	-	re:E-LS-EFFECT	-
+s1i-r-eff-call	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/eff_call.ls bootstrap/build/reject_eff_call	ne0	-	re:E-LS-EFFECT;;E-LS-EFFECT: [0-9]+:[0-9]+: ;;  fix-it: declare alloc in this function	-
+s1i-r-cap-missing	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/cap_missing.ls bootstrap/build/reject_cap_missing	ne0	-	re:E-LS-CAP;;E-LS-CAP: [0-9]+:[0-9]+: ;;  fix-it: add parameter\(s\) c: Cap\[Alloc\] and pass them from callers	-
+s1i-r-eff-unknown	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/eff_unknown.ls bootstrap/build/reject_eff_unknown	ne0	-	re:unknown effect	-
+s1i-r-cap-unknown	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/cap_unknown.ls bootstrap/build/reject_cap_unknown	ne0	-	re:unknown capability	-
+s1i-r-val-write	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/val_write.ls bootstrap/build/reject_val_write	ne0	-	re:val binding is immutable	-
+# comptime/contract family (comptime_nonconst folds its R3.6 greps).
+s1i-r-comptime-nonconst	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/comptime_nonconst.ls bootstrap/build/reject_comptime_nonconst	ne0	-	re:E-LS-COMPTIME;;E-LS-COMPTIME: [0-9]+:[0-9]+: ;;  fix-it: comptime folds literals and constant arithmetic only	-
+s1i-r-comptime-assert	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/comptime_assert.ls bootstrap/build/reject_comptime_assert	ne0	-	re:E-LS-COMPTIME	-
+s1i-r-diag-location	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/diag_location.ls bootstrap/build/reject_diag_location	ne0	-	re:E-LS-COMPTIME: 17:19: comptime assertion failed;;  fix-it: the constant folded to 0 - adjust the expression or delete the assertion	-
+s1i-r-struct-payload-u8	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/struct_payload_u8.ls bootstrap/build/reject_struct_payload_u8	ne0	-	re:bad Option type	-
+s1i-r-struct-payload-expr	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/struct_payload_expr.ls bootstrap/build/reject_struct_payload_expr	ne0	-	re:bad expr	-
+s1i-r-error-unknown	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/error_unknown.ls bootstrap/build/reject_error_unknown	ne0	-	re:unknown Error variant	-
+# B7 traits: positive compiles + structured no-impl rejects.
+s1i-g-stage1-trait-eq-ord	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_trait_eq_ord.ls bootstrap/build/stage1_trait_eq_ord_stage1	=0	-	-	nonempty:bootstrap/build/stage1_trait_eq_ord_stage1
+s1i-g-stage1-trait-bound	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_trait_bound.ls bootstrap/build/stage1_trait_bound_stage1	=0	-	-	nonempty:bootstrap/build/stage1_trait_bound_stage1
+s1i-r-bls-no-impl	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_no_impl.ls bootstrap/build/reject_bls_no_impl	ne0	-	re:E-LS-NO-IMPL: [0-9]+:[0-9]+: struct comparison has no impl of Eq/Ord for this type;;  fix-it: add an impl of Eq/Ord for this struct \(fn eq/lt\(ref a, ref b\) -> Int\)	-
+s1i-r-struct-add-no-impl	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/struct_add_no_impl.ls bootstrap/build/reject_struct_add_no_impl	ne0	-	re:E-LS-NO-IMPL: [0-9]+:[0-9]+: struct addition has no impl of Add for this type;;  fix-it: add an impl of Add for this struct \(fn add\(ref a, ref b\) -> Int\)	-
+s1i-r-bls-dup-impl	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_dup_impl.ls bootstrap/build/reject_bls_dup_impl	ne0	-	re:E-LS-COHERENCE: duplicate impl	-
+s1i-r-bls-impl-target	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_impl_target.ls bootstrap/build/reject_bls_impl_target	ne0	-	re:impl target - Eq/Ord/Copy	-
+s1i-r-bls-trait-clash	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_trait_clash.ls bootstrap/build/reject_bls_trait_clash	ne0	-	re:E-LS-DUP: trait name is predefined	-
+s1i-r-bls-struct-param	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/reject/bls_struct_param.ls bootstrap/build/reject_bls_struct_param	ne0	-	re:E-LS-UNSUPPORTED: struct parameters must sit in the first four argument slots	-
+# tail interpreted batch (nested-index, offsets, logic, break, divmod).
+s1i-c-nested-index	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/stage1_nested_index.ls bootstrap/build/stage1_nested_index_stage1	=0	-	-	nonempty:bootstrap/build/stage1_nested_index_stage1
+s1i-c-high-offset	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/high_offset.ls bootstrap/build/high_offset_stage1	=0	-	-	nonempty:bootstrap/build/high_offset_stage1
+s1i-c-big-offset	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/big_offset.ls bootstrap/build/big_offset_stage1	=0	-	-	nonempty:bootstrap/build/big_offset_stage1
+s1i-c-logic-ops	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/logic_ops.ls bootstrap/build/logic_ops_stage1	=0	-	-	nonempty:bootstrap/build/logic_ops_stage1
+s1i-c-break-nested	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/break_nested.ls bootstrap/build/break_nested_stage1	=0	-	-	nonempty:bootstrap/build/break_nested_stage1
+s1i-c-divmod	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/bls/tests/divmod.ls bootstrap/build/divmod_stage1	=0	-	-	nonempty:bootstrap/build/divmod_stage1
+# self-compile + interpreted determinism.
+s1i-c-selfhost-interpreted	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/src/names_stage.ls bootstrap/build/stage2_selfhost_interpreted	=0	-	-	nonempty:bootstrap/build/stage2_selfhost_interpreted
+s1i-c-interp-det-a	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/src/names_stage.ls bootstrap/build/stage2_interp_a	=0	-	-	-
+s1i-c-interp-det-b	run	s1i	./bootstrap/seed/seed --run bootstrap/src/names_stage.ls bootstrap/src/names_stage.ls bootstrap/build/stage2_interp_b	=0	-	-	-
+s1i-f-interp-det	file_eq	s1i	bootstrap/build/stage2_interp_a	bootstrap/build/stage2_interp_b
+# --- group s1c : run-stage1.sh compiled half (Linux guest only) -----------
+s1c-c-seed-names	run	s1c	./bootstrap/seed/seed bootstrap/src/names_stage.ls -o bootstrap/build/stage1-seed	=0	-	-	-
+s1c-c-names	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_names.ls bootstrap/build/stage1_names_b	=0	-	-	-
+s1c-x-names	run	s1c	./bootstrap/build/stage1_names_b	=177	-	-	-
+s1c-c-slice-at	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/slice_at.ls bootstrap/build/slice_at_b	=0	-	-	-
+s1c-x-slice-at	run	s1c	./bootstrap/build/slice_at_b	=88	-	-	-
+s1c-c-val-param	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_val_param.ls bootstrap/build/stage1_val_param_b	=0	-	-	-
+s1c-x-val-param	run	s1c	./bootstrap/build/stage1_val_param_b	=7	-	-	-
+s1c-c-scope-shadow	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_scope_shadow.ls bootstrap/build/stage1_scope_shadow_b	=0	-	-	-
+s1c-x-scope-shadow	run	s1c	./bootstrap/build/stage1_scope_shadow_b	=7	-	-	-
+s1c-c-val-shadow	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_val_shadow.ls bootstrap/build/stage1_val_shadow_b	=0	-	-	-
+s1c-x-val-shadow	run	s1c	./bootstrap/build/stage1_val_shadow_b	=3	-	-	-
+s1c-c-arena	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena.ls bootstrap/build/stage1_arena_b	=0	-	-	-
+s1c-x-arena	run	s1c	./bootstrap/build/stage1_arena_b	=7	-	-	-
+s1c-c-buffer	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer.ls bootstrap/build/stage1_buffer_b	=0	-	-	-
+s1c-x-buffer	run	s1c	./bootstrap/build/stage1_buffer_b	=7	-	-	-
+s1c-c-buffer-surface	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer_surface.ls bootstrap/build/stage1_buffer_surface_b	=0	-	-	-
+s1c-x-buffer-surface	run	s1c	./bootstrap/build/stage1_buffer_surface_b	=7	-	-	-
+s1c-c-buffer-try	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer_try.ls bootstrap/build/stage1_buffer_try_b	=0	-	-	-
+s1c-x-buffer-try	run	s1c	./bootstrap/build/stage1_buffer_try_b	=7	-	-	-
+s1c-c-buffer-index	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer_index.ls bootstrap/build/stage1_buffer_index_b	=0	-	-	-
+s1c-x-buffer-index	run	s1c	./bootstrap/build/stage1_buffer_index_b	=7	-	-	-
+s1c-c-buffer-release	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer_release.ls bootstrap/build/stage1_buffer_release_b	=0	-	-	-
+s1c-x-buffer-release	run	s1c	./bootstrap/build/stage1_buffer_release_b	=7	-	-	-
+s1c-c-buffer-region	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_buffer_region.ls bootstrap/build/stage1_buffer_region_b	=0	-	-	-
+s1c-x-buffer-region	run	s1c	./bootstrap/build/stage1_buffer_region_b	=7	-	-	-
+s1c-c-region-return	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_region_return.ls bootstrap/build/stage1_region_return_b	=0	-	-	-
+s1c-x-region-return	run	s1c	./bootstrap/build/stage1_region_return_b	=7	-	-	-
+s1c-c-str-budget	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_str_budget.ls bootstrap/build/stage1_str_budget_b	=0	-	-	-
+s1c-x-str-budget	run	s1c	./bootstrap/build/stage1_str_budget_b	=7	-	-	-
+s1c-c-arena-stats	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena_stats.ls bootstrap/build/stage1_arena_stats_b	=0	-	-	-
+s1c-x-arena-stats	run	s1c	./bootstrap/build/stage1_arena_stats_b	=7	-	-	-
+s1c-c-arena-region	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena_region.ls bootstrap/build/stage1_arena_region_b	=0	-	-	-
+s1c-x-arena-region	run	s1c	./bootstrap/build/stage1_arena_region_b	=7	-	-	-
+s1c-c-arena-mark	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena_mark.ls bootstrap/build/stage1_arena_mark_b	=0	-	-	-
+s1c-x-arena-mark	run	s1c	./bootstrap/build/stage1_arena_mark_b	=7	-	-	-
+s1c-c-arena-free	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena_free.ls bootstrap/build/stage1_arena_free_b	=0	-	-	-
+s1c-x-arena-free	run	s1c	./bootstrap/build/stage1_arena_free_b	=7	-	-	-
+s1c-c-alloc-fail	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_alloc_fail.ls bootstrap/build/stage1_alloc_fail_b	=0	-	-	-
+s1c-x-alloc-fail	run	s1c	./bootstrap/build/stage1_alloc_fail_b	=7	-	-	-
+s1c-c-arena-compact	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_arena_compact.ls bootstrap/build/stage1_arena_compact_b	=0	-	-	-
+s1c-x-arena-compact	run	s1c	./bootstrap/build/stage1_arena_compact_b	=7	-	-	-
+s1c-c-region-quota	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_region_quota.ls bootstrap/build/stage1_region_quota_b	=0	-	-	-
+s1c-x-region-quota	run	s1c	./bootstrap/build/stage1_region_quota_b	=7	-	-	-
+s1c-c-unicode-names	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_unicode_names.ls bootstrap/build/stage1_unicode_names_b	=0	-	-	-
+s1c-x-unicode-names	run	s1c	./bootstrap/build/stage1_unicode_names_b	=177	-	-	-
+s1c-c-long-name	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_long_name.ls bootstrap/build/stage1_long_name_b	=0	-	-	-
+s1c-x-long-name	run	s1c	./bootstrap/build/stage1_long_name_b	=177	-	-	-
+s1c-c-comptime-empty	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_comptime_empty.ls bootstrap/build/stage1_comptime_empty_b	=0	-	-	-
+s1c-x-comptime-empty	run	s1c	./bootstrap/build/stage1_comptime_empty_b	=0	-	-	-
+s1c-p-copy-io-in	copy	s1c	bootstrap/bls/tests/hello.ls	bootstrap/build/io_in.txt
+s1c-c-stage1-io	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_io.ls bootstrap/build/stage1_io_b	=0	-	-	-
+s1c-x-stage1-io	run	s1c	./bootstrap/build/stage1_io_b bootstrap/build/io_in.txt bootstrap/build/io_out.txt	=0	-	-	-
+s1c-f-io	file_eq	s1c	bootstrap/build/io_in.txt	bootstrap/build/io_out.txt
+s1c-c-str	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/str.ls bootstrap/build/str_b	=0	-	-	-
+s1c-x-str	run	s1c	./bootstrap/build/str_b	=10	eq:你好, Str ✅	-	-
+s1c-c-str-io	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_str_io.ls bootstrap/build/stage1_str_io_b	=0	-	-	-
+s1c-x-str-io	run	s1c	./bootstrap/build/stage1_str_io_b	gt0	-	-	-
+s1c-f-str-io	file_eq	s1c	bootstrap/bls/tests/hello.ls	bootstrap/build/str_io_out.txt
+s1c-c-nested-call	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_nested_call.ls bootstrap/build/stage1_nested_call_b	=0	-	-	-
+s1c-x-nested-call	run	s1c	./bootstrap/build/stage1_nested_call_b	=7	-	-	-
+s1c-c-control	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_control.ls bootstrap/build/stage1_control_b	=0	-	-	-
+s1c-x-control	run	s1c	./bootstrap/build/stage1_control_b	=14	eq:ctl ok	-	-
+s1c-g-result-option	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/result_option.ls bootstrap/build/result_option_b	=0	-	-	-
+s1c-g-result-option-x	run	s1c	./bootstrap/build/result_option_b	=13	-	-	-
+s1c-g-result-err	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/result_err.ls bootstrap/build/result_err_b	=0	-	-	-
+s1c-g-result-err-x	run	s1c	./bootstrap/build/result_err_b	=7	-	-	-
+s1c-g-option-chain	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_chain.ls bootstrap/build/option_chain_b	=0	-	-	-
+s1c-g-option-chain-x	run	s1c	./bootstrap/build/option_chain_b	=6	-	-	-
+s1c-g-option-none	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_none.ls bootstrap/build/option_none_b	=0	-	-	-
+s1c-g-option-none-x	run	s1c	./bootstrap/build/option_none_b	=9	-	-	-
+s1c-g-option-u8	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_u8.ls bootstrap/build/option_u8_b	=0	-	-	-
+s1c-g-option-u8-x	run	s1c	./bootstrap/build/option_u8_b	=200	-	-	-
+s1c-g-result-u8-err	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/result_u8_err.ls bootstrap/build/result_u8_err_b	=0	-	-	-
+s1c-g-result-u8-err-x	run	s1c	./bootstrap/build/result_u8_err_b	=5	-	-	-
+s1c-g-option-str	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_str.ls bootstrap/build/option_str_b	=0	-	-	-
+s1c-g-option-str-x	run	s1c	./bootstrap/build/option_str_b	=3	-	-	-
+s1c-g-option-str-none	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_str_none.ls bootstrap/build/option_str_none_b	=0	-	-	-
+s1c-g-option-str-none-x	run	s1c	./bootstrap/build/option_str_none_b	=9	-	-	-
+s1c-g-result-str-ok	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/result_str_ok.ls bootstrap/build/result_str_ok_b	=0	-	-	-
+s1c-g-result-str-ok-x	run	s1c	./bootstrap/build/result_str_ok_b	=2	-	-	-
+s1c-g-result-str-err	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/result_str_err.ls bootstrap/build/result_str_err_b	=0	-	-	-
+s1c-g-result-str-err-x	run	s1c	./bootstrap/build/result_str_err_b	=207	-	-	-
+s1c-g-option-slice	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_slice.ls bootstrap/build/option_slice_b	=0	-	-	-
+s1c-g-option-slice-x	run	s1c	./bootstrap/build/option_slice_b	=10	-	-	-
+s1c-g-option-slice-chain	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_slice_chain.ls bootstrap/build/option_slice_chain_b	=0	-	-	-
+s1c-g-option-slice-chain-x	run	s1c	./bootstrap/build/option_slice_chain_b	=10	-	-	-
+s1c-g-option-infer	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_infer.ls bootstrap/build/option_infer_b	=0	-	-	-
+s1c-g-option-infer-x	run	s1c	./bootstrap/build/option_infer_b	=1	-	-	-
+s1c-g-option-str-infer	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/option_str_infer.ls bootstrap/build/option_str_infer_b	=0	-	-	-
+s1c-g-option-str-infer-x	run	s1c	./bootstrap/build/option_str_infer_b	=2	-	-	-
+s1c-g-gen-enum	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum.ls bootstrap/build/gen_enum_b	=0	-	-	-
+s1c-g-gen-enum-x	run	s1c	./bootstrap/build/gen_enum_b	=1	-	-	-
+s1c-g-gen-enum-fn	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_fn.ls bootstrap/build/gen_enum_fn_b	=0	-	-	-
+s1c-g-gen-enum-fn-x	run	s1c	./bootstrap/build/gen_enum_fn_b	=7	-	-	-
+s1c-g-gen-enum-typed	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_typed.ls bootstrap/build/gen_enum_typed_b	=0	-	-	-
+s1c-g-gen-enum-typed-x	run	s1c	./bootstrap/build/gen_enum_typed_b	=7	-	-	-
+s1c-g-gen-enum-empty	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_empty.ls bootstrap/build/gen_enum_empty_b	=0	-	-	-
+s1c-g-gen-enum-empty-x	run	s1c	./bootstrap/build/gen_enum_empty_b	=9	-	-	-
+s1c-g-gen-fn	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_fn.ls bootstrap/build/gen_fn_b	=0	-	-	-
+s1c-g-gen-fn-x	run	s1c	./bootstrap/build/gen_fn_b	=5	-	-	-
+s1c-g-gen-fn-str	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_fn_str.ls bootstrap/build/gen_fn_str_b	=0	-	-	-
+s1c-g-gen-fn-str-x	run	s1c	./bootstrap/build/gen_fn_str_b	=2	-	-	-
+s1c-g-gen-fn-slice	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_fn_slice.ls bootstrap/build/gen_fn_slice_b	=0	-	-	-
+s1c-g-gen-fn-slice-x	run	s1c	./bootstrap/build/gen_fn_slice_b	=10	-	-	-
+s1c-g-gen-enum-str	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_str.ls bootstrap/build/gen_enum_str_b	=0	-	-	-
+s1c-g-gen-enum-str-x	run	s1c	./bootstrap/build/gen_enum_str_b	=2	-	-	-
+s1c-g-gen-enum-str-fn	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_str_fn.ls bootstrap/build/gen_enum_str_fn_b	=0	-	-	-
+s1c-g-gen-enum-str-fn-x	run	s1c	./bootstrap/build/gen_enum_str_fn_b	=2	-	-	-
+s1c-g-gen-enum-slice	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_enum_slice.ls bootstrap/build/gen_enum_slice_b	=0	-	-	-
+s1c-g-gen-enum-slice-x	run	s1c	./bootstrap/build/gen_enum_slice_b	=10	-	-	-
+s1c-g-gen-multi	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_multi.ls bootstrap/build/gen_multi_b	=0	-	-	-
+s1c-g-gen-multi-x	run	s1c	./bootstrap/build/gen_multi_b	=7	-	-	-
+s1c-g-gen-multi-where	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_multi_where.ls bootstrap/build/gen_multi_where_b	=0	-	-	-
+s1c-g-gen-multi-where-x	run	s1c	./bootstrap/build/gen_multi_where_b	=7	-	-	-
+s1c-g-gen-struct	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_struct.ls bootstrap/build/gen_struct_b	=0	-	-	-
+s1c-g-gen-struct-x	run	s1c	./bootstrap/build/gen_struct_b	=7	-	-	-
+s1c-g-gen-struct-fields	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_struct_fields.ls bootstrap/build/gen_struct_fields_b	=0	-	-	-
+s1c-g-gen-struct-fields-x	run	s1c	./bootstrap/build/gen_struct_fields_b	=7	-	-	-
+s1c-g-stage1-struct-value	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_struct_value.ls bootstrap/build/stage1_struct_value_b	=0	-	-	-
+s1c-g-stage1-struct-value-x	run	s1c	./bootstrap/build/stage1_struct_value_b	=7	-	-	-
+s1c-g-stage1-gen-struct-param	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_gen_struct_param.ls bootstrap/build/stage1_gen_struct_param_b	=0	-	-	-
+s1c-g-stage1-gen-struct-param-x	run	s1c	./bootstrap/build/stage1_gen_struct_param_b	=7	-	-	-
+s1c-g-stage1-gen-struct-new	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_gen_struct_new.ls bootstrap/build/stage1_gen_struct_new_b	=0	-	-	-
+s1c-g-stage1-gen-struct-new-x	run	s1c	./bootstrap/build/stage1_gen_struct_new_b	=7	-	-	-
+s1c-g-stage1-trait-calls	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_trait_calls.ls bootstrap/build/stage1_trait_calls_b	=0	-	-	-
+s1c-g-stage1-trait-calls-x	run	s1c	./bootstrap/build/stage1_trait_calls_b	=7	-	-	-
+s1c-g-ref-int	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_int.ls bootstrap/build/ref_int_b	=0	-	-	-
+s1c-g-ref-int-x	run	s1c	./bootstrap/build/ref_int_b	=7	-	-	-
+s1c-g-ref-str-slice	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_str_slice.ls bootstrap/build/ref_str_slice_b	=0	-	-	-
+s1c-g-ref-str-slice-x	run	s1c	./bootstrap/build/ref_str_slice_b	=7	-	-	-
+s1c-g-ref-buffer	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_buffer.ls bootstrap/build/ref_buffer_b	=0	-	-	-
+s1c-g-ref-buffer-x	run	s1c	./bootstrap/build/ref_buffer_b	=7	-	-	-
+s1c-g-ref-slice-index	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_slice_index.ls bootstrap/build/ref_slice_index_b	=0	-	-	-
+s1c-g-ref-slice-index-x	run	s1c	./bootstrap/build/ref_slice_index_b	=7	-	-	-
+s1c-g-ref-str-write	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_str_write.ls bootstrap/build/ref_str_write_b	=0	-	-	-
+s1c-g-ref-str-write-x	run	s1c	./bootstrap/build/ref_str_write_b	=7	-	-	-
+s1c-g-ref-slice-write	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_slice_write.ls bootstrap/build/ref_slice_write_b	=0	-	-	-
+s1c-g-ref-slice-write-x	run	s1c	./bootstrap/build/ref_slice_write_b	=7	-	-	-
+s1c-g-ref-values	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_values.ls bootstrap/build/ref_values_b	=0	-	-	-
+s1c-g-ref-values-x	run	s1c	./bootstrap/build/ref_values_b	=7	-	-	-
+s1c-g-ref-fields	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_fields.ls bootstrap/build/ref_fields_b	=0	-	-	-
+s1c-g-ref-fields-x	run	s1c	./bootstrap/build/ref_fields_b	=7	-	-	-
+s1c-g-ref-escape-ok	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_escape_ok.ls bootstrap/build/ref_escape_ok_b	=0	-	-	-
+s1c-g-ref-escape-ok-x	run	s1c	./bootstrap/build/ref_escape_ok_b	=7	-	-	-
+s1c-g-ref-array	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_array.ls bootstrap/build/ref_array_b	=0	-	-	-
+s1c-g-ref-array-x	run	s1c	./bootstrap/build/ref_array_b	=7	-	-	-
+s1c-g-ref-payload	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/ref_payload.ls bootstrap/build/ref_payload_b	=0	-	-	-
+s1c-g-ref-payload-x	run	s1c	./bootstrap/build/ref_payload_b	=7	-	-	-
+s1c-g-effects	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/effects.ls bootstrap/build/effects_b	=0	-	-	-
+s1c-g-effects-x	run	s1c	./bootstrap/build/effects_b	=7	-	-	-
+s1c-g-contracts	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/contracts.ls bootstrap/build/contracts_b	=0	-	-	-
+s1c-g-contracts-x	run	s1c	./bootstrap/build/contracts_b	=7	-	-	-
+s1c-g-struct-payload	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/struct_payload.ls bootstrap/build/struct_payload_b	=0	-	-	-
+s1c-g-struct-payload-x	run	s1c	./bootstrap/build/struct_payload_b	=7	-	-	-
+s1c-g-contract-requires	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/contract_requires.ls bootstrap/build/contract_requires_b	=0	-	-	-
+s1c-g-contract-requires-x	run	s1c	./bootstrap/build/contract_requires_b	=73	-	-	-
+s1c-g-contract-ensures	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/contract_ensures.ls bootstrap/build/contract_ensures_b	=0	-	-	-
+s1c-g-contract-ensures-x	run	s1c	./bootstrap/build/contract_ensures_b	=74	-	-	-
+s1c-g-gen-op	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_op.ls bootstrap/build/gen_op_b	=0	-	-	-
+s1c-g-gen-op-x	run	s1c	./bootstrap/build/gen_op_b	=7	-	-	-
+s1c-g-gen-op-u8	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_op_u8.ls bootstrap/build/gen_op_u8_b	=0	-	-	-
+s1c-g-gen-op-u8-x	run	s1c	./bootstrap/build/gen_op_u8_b	=4	-	-	-
+s1c-g-gen-op-str	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_op_str.ls bootstrap/build/gen_op_str_b	=0	-	-	-
+s1c-g-gen-op-str-x	run	s1c	./bootstrap/build/gen_op_str_b	=2	-	-	-
+s1c-g-gen-op-str-unicode	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_op_str_unicode.ls bootstrap/build/gen_op_str_unicode_b	=0	-	-	-
+s1c-g-gen-op-str-unicode-x	run	s1c	./bootstrap/build/gen_op_str_unicode_b	=2	-	-	-
+s1c-g-gen-slice-cmp	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_slice_cmp.ls bootstrap/build/gen_slice_cmp_b	=0	-	-	-
+s1c-g-gen-slice-cmp-x	run	s1c	./bootstrap/build/gen_slice_cmp_b	=5	-	-	-
+s1c-g-gen-slice-cmp-int	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/gen_slice_cmp_int.ls bootstrap/build/gen_slice_cmp_int_b	=0	-	-	-
+s1c-g-gen-slice-cmp-int-x	run	s1c	./bootstrap/build/gen_slice_cmp_int_b	=6	-	-	-
+s1c-g-slice-concat	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/slice_concat.ls bootstrap/build/slice_concat_b	=0	-	-	-
+s1c-g-slice-concat-x	run	s1c	./bootstrap/build/slice_concat_b	=15	-	-	-
+s1c-g-slice-concat-int	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/slice_concat_int.ls bootstrap/build/slice_concat_int_b	=0	-	-	-
+s1c-g-slice-concat-int-x	run	s1c	./bootstrap/build/slice_concat_int_b	=110	-	-	-
+s1c-g-slice-concat-cap	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/slice_concat_cap.ls bootstrap/build/slice_concat_cap_b	=0	-	-	-
+s1c-g-slice-concat-cap-x	run	s1c	./bootstrap/build/slice_concat_cap_b	=7	-	-	-
+s1c-g-arena-reset	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/arena_reset.ls bootstrap/build/arena_reset_b	=0	-	-	-
+s1c-g-arena-reset-x	run	s1c	./bootstrap/build/arena_reset_b	=2	-	-	-
+s1c-g-stage1-trait-eq-ord	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_trait_eq_ord.ls bootstrap/build/stage1_trait_eq_ord_b	=0	-	-	-
+s1c-g-stage1-trait-eq-ord-x	run	s1c	./bootstrap/build/stage1_trait_eq_ord_b	=9	-	-	-
+s1c-g-stage1-trait-bound	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_trait_bound.ls bootstrap/build/stage1_trait_bound_b	=0	-	-	-
+s1c-g-stage1-trait-bound-x	run	s1c	./bootstrap/build/stage1_trait_bound_b	=7	-	-	-
+# tail compiled batch.
+s1c-c-nested-index	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/stage1_nested_index.ls bootstrap/build/stage1_nested_index_b	=0	-	-	-
+s1c-x-nested-index	run	s1c	./bootstrap/build/stage1_nested_index_b	=177	-	-	-
+s1c-c-high-offset	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/high_offset.ls bootstrap/build/high_offset_b	=0	-	-	-
+s1c-x-high-offset	run	s1c	./bootstrap/build/high_offset_b	=177	-	-	-
+s1c-c-big-offset	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/big_offset.ls bootstrap/build/big_offset_b	=0	-	-	-
+s1c-x-big-offset	run	s1c	./bootstrap/build/big_offset_b	=177	-	-	-
+s1c-c-logic-ops	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/logic_ops.ls bootstrap/build/logic_ops_b	=0	-	-	-
+s1c-x-logic-ops	run	s1c	./bootstrap/build/logic_ops_b	=202	-	-	-
+s1c-c-break-nested	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/break_nested.ls bootstrap/build/break_nested_b	=0	-	-	-
+s1c-x-break-nested	run	s1c	./bootstrap/build/break_nested_b	=103	-	-	-
+s1c-c-divmod	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/divmod.ls bootstrap/build/divmod_b	=0	-	-	-
+s1c-x-divmod	run	s1c	./bootstrap/build/divmod_b	=132	-	-	-
+# self-host determinism + fixed point.
+s1c-c-stage2-self-b	run	s1c	./bootstrap/build/stage1-names bootstrap/src/names_stage.ls bootstrap/build/stage2_self_b	=0	-	-	nonempty:bootstrap/build/stage2_self_b
+s1c-f-stage2-self	file_eq	s1c	bootstrap/build/stage2_self_b	bootstrap/build/stage2_self
+s1c-c-calc-by-stage2	run	s1c	./bootstrap/build/stage2_self bootstrap/bls/tests/calc.ls bootstrap/build/calc_by_stage2	=0	-	-	-
+s1c-x-calc-by-stage2	run	s1c	./bootstrap/build/calc_by_stage2	=14	eq:calc ok	-	-
+s1c-c-high-offset-by-stage2	run	s1c	./bootstrap/build/stage2_self bootstrap/bls/tests/high_offset.ls bootstrap/build/high_offset_by_stage2	=0	-	-	-
+s1c-x-high-offset-by-stage2	run	s1c	./bootstrap/build/high_offset_by_stage2	=177	-	-	-
+s1c-c-big-offset-by-stage2	run	s1c	./bootstrap/build/stage2_self bootstrap/bls/tests/big_offset.ls bootstrap/build/big_offset_by_stage2	=0	-	-	-
+s1c-x-big-offset-by-stage2	run	s1c	./bootstrap/build/big_offset_by_stage2	=177	-	-	-
+s1c-c-huge-offset	run	s1c	./bootstrap/build/stage1-seed bootstrap/bls/tests/huge_offset.ls bootstrap/build/huge_offset_b	=0	-	-	-
+s1c-x-huge-offset	run	s1c	./bootstrap/build/huge_offset_b	=177	-	-	-
+s1c-c-huge-offset-by-stage2	run	s1c	./bootstrap/build/stage2_self bootstrap/bls/tests/huge_offset.ls bootstrap/build/huge_offset_by_stage2	=0	-	-	-
+s1c-x-huge-offset-by-stage2	run	s1c	./bootstrap/build/huge_offset_by_stage2	=177	-	-	-
+s1c-c-stage3-self	run	s1c	./bootstrap/build/stage2_self bootstrap/src/names_stage.ls bootstrap/build/stage3_self	=0	-	-	-
+s1c-f-fixed-point	file_eq	s1c	bootstrap/build/stage2_self	bootstrap/build/stage3_self
+# --- group s1m : main-path re-verification after the second build ----------
+s1m-c-calc-mainpath	run	s1m	./bootstrap/build/stage2_self bootstrap/bls/tests/calc.ls /tmp/calc_mainpath	=0	-	-	-
+s1m-x-calc-mainpath	run	s1m	/tmp/calc_mainpath	=14	eq:calc ok	-	-
