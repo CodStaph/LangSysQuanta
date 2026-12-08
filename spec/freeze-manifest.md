@@ -44,12 +44,12 @@ fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-benc
 85a30b44f6736a3ad20709aeed4025d4d9d2e62d88222a4510ec5a22212ca920  spec/gs3-bench.md
 4a42bffd47b81bbc439480a85ac8820e60e2aef1897524ceb5c577f8548a80a6  tests/gs3/README.md
 ab098df6ef1b4480dbf7578b905e6b90f3feadb5712fc50dfcb47b152ff496d2  tools/corpus-coverage
-d72ff2b0aa342debbac9238fce9bd94ec7604c94b200ed7561b7f8e2cd4a2d1a  spec/test-matrix.md
+1733e9b78125271dd71471221cf76f16f7ab17cf13ec3aaf531e64eb70649ab2  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
 d5811b8dd46170b7d01f6dffb8dc569fa71f1a511300a7d0271672156ab2a68c  tests/gs1/README.md
 a8e0d9d55a4e5438faac140a8ab5c2b042f9195890a866b47b88bfeac19c017e  tools/trailer-check
-350d764a6aa3446f5b68003cef4cf59da5e0f91c3493f8825c3038cc716b9e1e  tools/surface-coverage
+198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
 ```
 <!-- freeze-hash:end -->
@@ -82,6 +82,7 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 | 变更记录追加 | 2026-12-08 SP8 A 组 #7 落地（`E-LS-UNSAFE` 首次发码）：随批 conv 层双修复——①surface `Stmt::Unsafe` 变体接入（此前 `conv_stmt` 将 frontend `Stmt::Unsafe` 整块丢弃，块内语句对 Checker 不可见）；②`conv_block` 尾表达式丢失补齐（frontend `Block.tail` 此前被静默丢弃，表达式体函数零诊断可达——负例 `fn bad() -> U8 { *p }` 因此必须先修 conv 才可判）；Unary `*` arm 新增：操作数 `Mode(Raw,_)` 且 `unsafe_depth==0` ⇒ `E-LS-UNSAFE`（fix-it 包 unsafe 块）；`FnCtx` 增 `unsafe_depth` 计数。conformance accept +1（`accept-unsafe-deref-in-unsafe-block.ls`）、reject +1（`E-LS-UNSAFE-deref-outside-unsafe-block.ls`），**21+40 全绿、既有 61 语料判定零回归**；差分零分歧（vacuous 面扩大系尾表达式启用所致，无新增分歧）；`tools/corpus-coverage` POSITIVE_MAP 新增 `E-LS-UNSAFE`＋fmt-idem 165→166＋README 随行刷新，三指纹重生成（SCOPE 37 不变） |
 | 变更记录追加 | 2026-12-08 SP8 A 组 #11 落地（`E-LS-DROP` 首次发码）：随批双修复——①`profile kernel;` 项 conv 接入（此前 `conv_program` 于 `_ => {}` 丢弃，profile 对 Checker 完全不可见）；②`drop` 语句名宇存根接线（`conv_stmt` 将 `Stmt::Drop` 的名宇换为占位 `Int(0)`，检查器对字面量做无意义检查、被 drop 绑定永不被标 moved）；检查器新增：`check_block` 函数体层尾（scope pop 之前）扫描 body 层＋参数层中存活、已初始化、非 Copy、owned、未 moved 的绑定（`_` 通配豁免；嵌套 region/if/borrow 块不扫——块级绑定随块死为显式作用域模型，非隐式 drop）⇒ `E-LS-DROP`（fix-it 补 `drop x;`）。conformance accept +1（`accept-kernel-explicit-drop.ls`）、reject +1（`E-LS-DROP-kernel-implicit-drop.ls`），**22+41 全绿、既有 63 语料判定零回归**；差分零分歧；`tools/corpus-coverage` POSITIVE_MAP 新增 `E-LS-DROP`（同时满足 UB 矩阵 UB-3/UB-14 两行的负例要求）＋fmt-idem 166→167＋README 随行刷新，三指纹重生成（SCOPE 37 不变） |
 | 变更记录追加 | 2026-12-08 SP8 消账批次（A 组四项收口，评审「补实现后收官」）：`spec/feature-coverage.md` §3.1「S0″ 检查器任务」三码行**合入即移除**——`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP` 随 `acca4dd`/`e0bae99`/`e0d9d94` 携双例合入（组内余 `W-LS-FIXIT-UNSAFE`；无负例清单 20→17），标题与消账判据行同步、§7 变更记录追加；`spec/REQ-registry.md` REQ-003/006/010 原地填路径、状态 spec-only→可执行（本表自声明不在冻结面）；批次报告 [`../results/SP8-agroup-escape-audit.md`](../results/SP8-agroup-escape-audit.md)＋[`../results/s0-prime-review.md`](../results/s0-prime-review.md) 追加节（§4.9 判定 ❌→✅×4，可执行面 14→**18/20**）；`06 §1` SP8 行收口「已完成」＋CL 0.1.26。feature-coverage 指纹随行重生成（SCOPE 37 不变） |
+| 变更记录追加 | 2026-12-08 SD1 F1 差分断言环境无关化（**任务号 SD1**，08 §1 S0″ 计划首里程碑——工程先导，不入 06 里程碑表；批次报告 [`../results/SD1-assertion-extraction.md`](../results/SD1-assertion-extraction.md)）：guest 断言全集（`bootstrap/ci/run-linux.sh`/`run-interp.sh`/`run-stage1.sh`，455 条）抽离为环境无关数据清单 `bootstrap/ci/assertions.tsv`（**格式 v1**：七 kind〔run/write/copy/delete/file_eq/nonempty/elf_exec〕/POSIX ERE 口径/`id PASS` 逐条差分接口）＋参考消费者 `bootstrap/ci/assert-run.sh`（纯 bash+coreutils+grep，无 python/jq/readelf）；三驱动重构为编排层（断言零丢失：for 令牌对账＋case rc 映射＋产物链自检全过；实修三项——BRE→ERE 括号转义×3、bash 保留字 GROUPS 重命名、s1i-c-arith 源笔误）；QEMU 基线（重构前）与回归（重构后）全量双跑 RESULT=PASS（基线 101 min，DDC self-diff 102 程序 0 分歧）——「零变化」证据；`spec/test-matrix.md` 新增 §7 将契约登记为 **O5 oracle**（guest 执行行为真值集，QEMU 基准臂；底座同清单双跑 diff=0＝WSL1 基线决策 24）＋CL 1.1.0；`tools/surface-coverage` SURFACE_BASELINE `regions_generics_alloc.ls` 条目补 08 §8 裁定 3 方案②定位声明（ls-sem 受限子集面**非权威面**，fixture 豁免合法、长驻不候消化）；test-matrix/surface-coverage 两指纹随行重生成（SCOPE 37 不变）；bootstrap/ 实现层不在冻结清单，断言清单/runner 属实现面同例无指纹 |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。

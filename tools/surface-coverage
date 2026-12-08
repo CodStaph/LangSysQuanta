@@ -45,7 +45,14 @@ SURFACE_BASELINE: frozenset[str] = frozenset({
         # call-site type arguments (Pair.new[A, B] / Buffer.try_new[Int] /
         # Result.Ok[...]) - conflicts with 00 §5.2 D2 "no turbofish" by
         # design ruling; SP1 completed 2026-12-06 without absorbing it,
-        # lives on as an ls-sem tests-fixture surface only
+        # lives on as an ls-sem tests-fixture surface only.
+        # SD1 adjudication (08 §8 item 3, 2026-12-08, option 2 adopted): D2
+        # stands; the ls-sem restricted-subset face (incl. its tests/fixtures)
+        # is declared NON-AUTHORITATIVE for L-Sys surface syntax - same
+        # standing as bls.md §1 for the B-LS face - so the fixture-face
+        # exemption is legitimate. Long-lived exemption, NOT waiting for
+        # digestion; leaves this set only via an EBNF evolution (02 ADR /
+        # 04 §9 + refreeze) that reopens D2 itself.
 })
 
 

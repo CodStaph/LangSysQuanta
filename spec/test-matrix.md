@@ -115,10 +115,36 @@ L1 语料体是 G-S1 的回归底座，但存在两类不对称：
 | O3 | M4 解释器 × 检查器差分 | 判定一致；不一致即缺陷单（06 SP4 口径） | 待 SP4 |
 | O4 | 变异器（D-TM-2 spike） | accept 语料按算子变异 → 候选负例人审 | `.temp/` spike |
 
+## 7. Guest 执行断言清单（F1 差分层，SD1）
+
+**背景**（任务号 SD1，08 §1 里程碑；WSL1 基线决策 24）：guest 断言集
+（run-linux.sh / run-interp.sh / run-stage1.sh 的全部断言）抽离为**数据文件**
+[`bootstrap/ci/assertions.tsv`](../bootstrap/ci/assertions.tsv)（格式 v1），参考消费者＝
+[`bootstrap/ci/assert-run.sh`](../bootstrap/ci/assert-run.sh)（QEMU Linux guest，纯 POSIX 工具集）；
+底座（用户态 WSL）实现自己的消费者消费同一清单，双环境逐条结果 **diff=0**——
+这是 O1–O4 之外的第 O5 oracle：**guest 执行行为真值集**（QEMU 为基准臂）。
+
+**格式 v1 契约要点**（冻结，变更须 freeze-manifest 变更记录）：
+
+- 固定三列 `id、kind、group` ＋ kind 专属尾列（TAB 分隔，'-'＝未设）；
+- 七 kind：`run`（argv ＋ rc/stdout/log/post 四类期望）、`write`（printf 格式内联夹具）、
+  `copy`、`delete`、`file_eq`（cmp -s）、`nonempty`、`elf_exec`（字节级 ELF 魔数＋
+  e_type==ET_EXEC，替代 readelf 依赖）；
+- rc 语义 `=N`/`ne0`/`gt0`；stdout `eq:`（字节相等，命令替换尾换行剥离语义）/
+  `re:`；log `re:` 对 stdout+stderr 合并流，多模式 `;;` 分隔全须命中；
+- **正则一律 POSIX ERE**（grep -Eq 语义；字面括号须 `\(` `\)`——原脚本 BRE 转义注记）；
+- 组（linux/interp/s1i/s1c/s1m）＝驱动阶段选择器，s1c 仅 Linux；`--map` 承载环境适配
+  （如 seed.exe），断言本体环境无关；
+- **输出契约（差分接口）**：每条目一行 `id PASS|FAIL`，驱动端 --report 汇集全管线一文件，
+  双环境报告可字节 diff；
+- 消费者义务：POSIX shell 语义执行（命令替换尾换行、`$?`、cmp -s、printf 格式串），
+  不引入 python/jq/readelf；依赖集合＝bash+coreutils+grep。
+
 ## Change Log
 
 | 版本 | 日期 | 变更摘要 |
 |---|---|---|
 | 1.0.0 | 2026-11-28 | 首次冻结：三项裁定（D-TM-1 双例升门禁入十门 / D-TM-2 变异器先 spike 不入库 / D-TM-3 组合正例进 accept/）；双例规则机读口径与断言算法（实现面即双例面、未实现码自动豁免）；等价类矩阵方法 + 首批落地表（全部探针实测定形：ALIAS 动态下标、MOVE 重绑、MODE 直返 ref；正例 MODE/MOVE/IRQ 边界内侧 ×3 + 组合 ×2；探针结论 2 项——R4 写路径未实现转正待 surface、frozen/val surface 映射实现自洽）；分级收紧节奏（收 0–3）；oracle 四层（O1–O4）；任务号 TM-0（工程先导，不入 06 里程碑表）。D-TM-2 spike 首批数据：4 算子 ×11 accept 语料 → 7 候选、3 实拒（42%），M1 零产出/M3 全放行系算子模板与语义边界限制，转正评审待更多数据 |
+| 1.1.0 | 2026-12-08 | 新增 §7「Guest 执行断言清单（F1 差分层，SD1）」：assertions.tsv 格式 v1 契约（七 kind/ERE 口径/id+PASS 差分接口/POSIX 消费者义务）登记为 O5 oracle——guest 执行行为真值集（QEMU 基准臂），底座同清单双跑 diff=0；承接 WSL1 基线决策 24 与 08 §1 SD1（任务号 SD1，工程先导，不入 06 里程碑表）；驱动层重构为编排层，断言面全部数据化（455 条） |
 
 > AI生成
