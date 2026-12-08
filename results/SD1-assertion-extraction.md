@@ -2,6 +2,8 @@
 
 > **任务**：SD1（[`08-S0dprime-执行计划.md`](../08-S0dprime-执行计划.md) §1 首里程碑；07 §6 F1；
 > 工程先导任务号 **SD1**，不入 06 里程碑表——同 TM-0/GS1-0 先例，注册面＝freeze-manifest 任务号标记）。
+> commit：`55821ed`（feat 实现）＋`05243e0`（docs 契约冻结；本字段为 G5-07 机检补录，同
+> P2-SDD `b342dc3` 先例——补录提交为 `634d671` 后续批次）。
 > **交付日**：2026-12-08（solo）。
 > **上位契约**：用户态 WSL1 基线决策 24（guest 断言双环境 diff=0）；[
 > spec/test-matrix.md](../spec/test-matrix.md) §7（格式 v1 契约，本轮随批冻结）。
