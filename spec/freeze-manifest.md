@@ -26,7 +26,7 @@ c1cb16480680705d76e46c4012810173f8808ab0c887fc7dae832523ffa750e7  spec/feature-c
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
-9d143656aaf5dd21acc5379d12622bd4011e0e6839f27a74a8be5683fecaaec7  tests/conformance/README.md
+80f79eaff6ff985645c3d4593d31f0bb8056e5f11231c5ebf31e8e6585791917  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -47,7 +47,7 @@ fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-benc
 1733e9b78125271dd71471221cf76f16f7ab17cf13ec3aaf531e64eb70649ab2  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
-d5811b8dd46170b7d01f6dffb8dc569fa71f1a511300a7d0271672156ab2a68c  tests/gs1/README.md
+f5ea40acb79485b59a9e0b77707dbbee9f60c57a058d2975bd25a6ff9d7e10ee  tests/gs1/README.md
 a8e0d9d55a4e5438faac140a8ab5c2b042f9195890a866b47b88bfeac19c017e  tools/trailer-check
 198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
@@ -87,6 +87,7 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 
 | 变更记录追加 | 2026-12-11 SD3 P-A 宿主 ABI 试点（**任务号 SD3**，08 §1 S0″ 计划；实现提交 `bb5e2bc`；批次报告 [`../results/SD3-host-abi.md`](../results/SD3-host-abi.md)——任务号经 REQ-registry REQ-013 承接任务列在册）：`E-LS-ABI` 首次机判发码（宽义「FFI/ABI 界静态检查族」口径，08 §8 裁定 1 候选 A）——①声明面：abi 字符串不在试点已知集 `{"C","host"}`／extern 名与本地 fn/static/const/他 extern 冲突；②调用面：元数／参数类型绑定（`infer_extern`）；conv extern 接线落地（此前 `Item::Extern` 被整批丢弃——extern 声明与调用对检查器不可见，即 E-LS-ABI spec-only 根因）；解释器内建宿主表（`host_puts`/`host_add`）＋运行期绑定镜像（`call_host`）；语料 accept 24→25、reject 43→45（conformance 双例＋`dossiers/hostabi/` 试点档案）；REQ-013 spec-only→可执行（不在冻结面）；`spec/diagnostics.md` 宽义口径随批写入（`00 §6.4` 同步，diag-extract 重生成，53 码不变）；`spec/feature-coverage.md` §3.1 结构性豁免行消账（3→2）＋§7 变更记录；`tools/corpus-coverage` POSITIVE_MAP 增条目＋EXEMPT_BASELINE 移除 E-LS-ABI（3→2）；`tools/fmt-idem` EXPECTED_TOTAL 169→172（不在 SCOPE）；`tests/conformance/README.md` 计数与双例行随行——diagnostics/feature-coverage/corpus-coverage/conformance-README 四 SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 
+| 变更记录追加 | 2026-12-11 SD5 P-C 中断处理试点（**任务号 SD5**，08 §1；实现提交 `b12dbcd`；批次报告 [`../results/SD5-interrupt-pilot.md`](../results/SD5-interrupt-pilot.md)——任务号经 REQ-registry REQ-019 承接任务列在册）：`E-LS-IRQ` 新站点（ISR 声明面：`#[irq(level = N)]` level 封闭 0..=7／ISR 签名必含 `eff(Irq)`，00 §4.7 规则 4）；frontend fn 级 attrs 携带落地（此前 fn 项 attrs 解析后丢弃）；解释器 IRQ 注入模型（`raise_irq(level, arg)` 派发注册 ISR 当帧调用）；UB-7 面结论（除零 trap＝定义行为 abort，selftest 探针实证）；语料 `dossiers/irq/` 试点对＋conformance 负例 `E-LS-IRQ-isr-no-eff.ls`；同批 SD4 feat 补登机器面负例 `E-LS-RACE-lockfree-plain-access.ls`（red-timing G4-07 同批）；`tests/conformance/README.md` 计数随行（reject 45→47）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
 > tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。
