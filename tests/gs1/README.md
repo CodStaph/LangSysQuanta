@@ -9,6 +9,22 @@
 |---|---|
 | `rust-ref/` | Rust 对照参照实现（`LS-07` 对照臂 y 轴数据点） |
 
+## rust-ref/lockfree.rs
+
+无锁队列试金石（`dossiers/lockfree/accept.ls`，SD4/08 §1 试点一）的 Rust
+参照：SPSC 环（head/tail `AtomicU64::fetch_add` RMW 同步，队体
+`RefCell<[u64; 4]>` 承载内部可变——L-Sys 解释器共享可变模型的安全对照）。
+编译验证：
+
+```bash
+rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/lockfree.rs -o <tmp>/lockfree.rlib
+```
+
+度量结论（SD4 交付）：unsafe 原语种类 **0**——L-Sys 试点为安全子集目标形态
+（零 unsafe 原语），与本参照全程安全原子同级；`cargo test` FIFO 校验
+（加权和 300＋元素和 100）与 L-Sys 解释器返回 0 一致。**D-GS1-3 试金石面
+slab→无锁队列已交付**（环形缓冲/中断/MMIO/调度器随 SD5/SD6/后续批）。
+
 ## rust-ref/slab.rs
 
 slab 分配器档案（`dossiers/slab/accept.ls`）的 Rust 参照：三个审计原语

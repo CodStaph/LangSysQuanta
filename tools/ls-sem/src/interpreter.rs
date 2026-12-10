@@ -9,8 +9,10 @@
 //! (value or trap). The differential test harness compares the interpreter's
 //! accept/reject with the checker's verdict.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 use crate::frontend::{self, Expr, Item, Program, Stmt as FStmt, Ty as FTy};
 
@@ -28,13 +30,25 @@ pub enum Value {
     /// Struct value: field name -> value
     Struct(BTreeMap<String, Value>),
     /// Array value: fixed-length vec
-    Array(Vec<Value>),
+    /// SD4 (08 milestone): array of values - shared mutable storage
+    /// (Rc<RefCell>): element stores through one alias are visible to all
+    /// aliases - the single-threaded model of shared visibility.
+    Array(std::rc::Rc<std::cell::RefCell<Vec<Value>>>),
     /// Slice value: reference to array portion (start, end)
     Slice { data: Vec<Value>, start: usize, end: usize },
     /// Tuple value
     Tuple(Vec<Value>),
     /// Enum variant: name + payload values
     Variant { name: String, payload: Vec<Value> },
+    /// SD4 (08 milestone): atomic cell - the runtime twin of
+    /// `shared[Atomic[T]]`. A shared mutable cell (Rc<RefCell>): all
+    /// aliases of one declaration see one location - the single-
+    /// threaded model of shared visibility. The ordering surface is
+    /// statically gated (eff(Atomic)); RMW semantics are mirrored
+    /// (borrow conflict traps = the atomically-undefined overlap).
+    Atomic(std::rc::Rc<std::cell::RefCell<i64>>),
+    /// SD4: order token (`Order.SeqCst` path value).
+    Order(String),
     /// Function closure (name + captured env)
     Func { name: String, env: Env },
 }
@@ -52,6 +66,8 @@ impl Value {
             Value::Slice { .. } => "Slice",
             Value::Tuple(_) => "Tuple",
             Value::Variant { .. } => "Variant",
+            Value::Atomic(_) => "Atomic",
+            Value::Order(_) => "Order",
             Value::Func { .. } => "Fn",
         }
     }
@@ -73,7 +89,11 @@ impl fmt::Display for Value {
                 write!(f, "{{ {} }}", parts.join(", "))
             }
             Value::Array(items) => {
-                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                let parts: Vec<String> = items
+                    .borrow()
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect();
                 write!(f, "[{}]", parts.join(", "))
             }
             Value::Slice { data, start, end } => {
@@ -88,6 +108,8 @@ impl fmt::Display for Value {
                 let parts: Vec<String> = payload.iter().map(|v| v.to_string()).collect();
                 write!(f, "{}.({})", name, parts.join(", "))
             }
+            Value::Atomic(c) => write!(f, "Atomic({})", c.borrow()),
+            Value::Order(o) => write!(f, "Order.{}", o),
             Value::Func { name, .. } => write!(f, "<fn {}>", name),
         }
     }
@@ -263,6 +285,94 @@ impl Interpreter {
     /// checker's static E-LS-ABI binding validation. The table is the
     /// base host-ABI table's isomorphic predecessor (07 §3.1 R2): the
     /// module only ever sees declarations; the host side owns the bodies.
+    fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value>) -> InterpResult {
+        // Honest single-threaded atomicity: an overlapping borrow
+        // (a re-entrant RMW on the same cell) is the undefined case -
+        // trap rather than panic.
+        let mut b = match cell.try_borrow_mut() {
+            Ok(b) => b,
+            Err(_) => {
+                return InterpResult::Trap(format!(
+                    "`{}` on an already-borrowed atomic cell (overlap = UB)",
+                    method
+                ));
+            }
+        };
+        match method {
+            "load" => {
+                if args.len() != 1 {
+                    drop(b);
+                    return InterpResult::Trap(format!(
+                        "`load` expects (order), got {}",
+                        args.len()
+                    ));
+                }
+                drop(b);
+                InterpResult::Value(Value::Int(*cell.borrow()))
+            }
+            "store" => {
+                if args.len() != 2 {
+                    drop(b);
+                    return InterpResult::Trap(format!(
+                        "`store` expects (value, order), got {}",
+                        args.len()
+                    ));
+                }
+                let v = match &args[0] {
+                    Value::Int(n) => *n,
+                    other => {
+                        drop(b);
+                        return InterpResult::Trap(format!(
+                            "`store` expects an Int value, found `{}`",
+                            other.ty()
+                        ));
+                    }
+                };
+                *b = v;
+                InterpResult::Value(Value::Unit)
+            }
+            "fetch_add" | "fetch_or" | "fetch_sub" => {
+                if args.len() != 2 {
+                    drop(b);
+                    return InterpResult::Trap(format!(
+                        "`{}` expects (value, order), got {}",
+                        method,
+                        args.len()
+                    ));
+                }
+                let v = match &args[0] {
+                    Value::Int(n) => *n,
+                    other => {
+                        drop(b);
+                        return InterpResult::Trap(format!(
+                            "`{}` expects an Int value, found `{}`",
+                            method,
+                            other.ty()
+                        ));
+                    }
+                };
+                let old = *b;
+                let new = match method {
+                    "fetch_add" => old.checked_add(v),
+                    "fetch_or" => Some(old | v),
+                    _ => old.checked_sub(v),
+                };
+                match new {
+                    Some(n) => {
+                        *b = n;
+                        // RMW: the caller observes the pre-op value.
+                        InterpResult::Value(Value::Int(old))
+                    }
+                    None => {
+                        drop(b);
+                        InterpResult::Trap(format!("`{}` overflows", method))
+                    }
+                }
+            }
+            _ => InterpResult::Trap(format!("unknown atomic method `{}`", method)),
+        }
+    }
+
     fn call_host(
         &mut self,
         name: &str,
@@ -451,6 +561,130 @@ impl Interpreter {
                 self.eval_unary(op_str, v)
             }
             Expr::Call { callee, args, .. } => {
+                // SD4 (08 milestone): Atomic.new(v) builtin constructor -
+                // the surface spelling of a fresh atomic cell.
+                if let Expr::Field(inner, name, _) = callee.as_ref() {
+                    if name == "new"
+                        && matches!(inner.as_ref(), Expr::Var(path) if path.len() == 1 && path[0] == "Atomic")
+                    {
+                        if args.len() != 1 {
+                            return InterpResult::Trap(
+                                "Atomic.new expects exactly one argument".to_string(),
+                            );
+                        }
+                        let v = match self.eval_expr(&args[0]) {
+                            InterpResult::Value(Value::Int(n)) => n,
+                            InterpResult::Value(other) => {
+                                return InterpResult::Trap(format!(
+                                    "Atomic.new expects an Int value, found `{}`",
+                                    other.ty()
+                                ));
+                            }
+                            other => return other,
+                        };
+                        return InterpResult::Value(Value::Atomic(Rc::new(RefCell::new(v))));
+                    }
+                }
+                // SD4 (08 milestone): declared-struct constructor - `Type.new(args...)`
+                // builds a struct literal positionally (the checker's
+                // infer_struct_new twin).
+                if let Expr::Field(inner, name, _) = callee.as_ref() {
+                    if name == "new" {
+                        if let Expr::Var(path) = inner.as_ref() {
+                            if path.len() == 1 {
+                                let sname = &path[0];
+                                let fields: Vec<(String, String)> =
+                                    match self.state.structs.get(sname) {
+                                        Some(f) => f.clone(),
+                                        None => {
+                                            return InterpResult::Trap(format!(
+                                                "unknown struct `{}` for constructor",
+                                                sname
+                                            ));
+                                        }
+                                    };
+                                if args.len() != fields.len() {
+                                    return InterpResult::Trap(format!(
+                                        "`{}::new` expects {} argument(s), got {}",
+                                        sname,
+                                        fields.len(),
+                                        args.len()
+                                    ));
+                                }
+                                let mut values = BTreeMap::new();
+                                for ((fname, _), arg) in fields.iter().zip(args.iter()) {
+                                    let v = match self.eval_expr(arg) {
+                                        InterpResult::Value(v) => v,
+                                        other => return other,
+                                    };
+                                    values.insert(fname.clone(), v);
+                                }
+                                return InterpResult::Value(Value::Struct(values));
+                            }
+                        }
+                    }
+                }
+                // SD4 (08 milestone): Array.zeroed(n) builtin - zero-filled
+                // array of length n (the checker returns a fresh type
+                // variable that unifies with the field type).
+                if let Expr::Field(inner, name, _) = callee.as_ref() {
+                    if name == "zeroed" {
+                        if let Expr::Var(path) = inner.as_ref() {
+                            if path.len() == 1 && path[0] == "Array" {
+                                if args.len() > 1 {
+                                    return InterpResult::Trap(
+                                        "unsupported: Array.zeroed expects at most one argument".to_string(),
+                                    );
+                                }
+                                let n = match args.first() {
+                                    Some(arg) => match self.eval_expr(arg) {
+                                        InterpResult::Value(Value::Int(n)) if n >= 0 => n as usize,
+                                        InterpResult::Value(other) => {
+                                            return InterpResult::Trap(format!(
+                                                "unsupported: Array.zeroed expects a non-negative Int, found `{}`",
+                                                other.ty()
+                                            ));
+                                        }
+                                        other => return other,
+                                    },
+                            // Zero-arg form: the length lives in the type
+                            // annotation (outside the interpreter's value
+                            // surface) - unsupported surface family.
+                            None => {
+                                return InterpResult::Trap(
+                                    "unsupported: Array.zeroed() without a length argument (type-annotated form)".to_string(),
+                                );
+                            }
+                        };
+                                return InterpResult::Value(Value::Array(Rc::new(RefCell::new(vec![Value::Int(0); n]))));
+                            }
+                        }
+                    }
+                }
+                // SD4: atomic method dispatch - `cell.op(args)` where the
+                // callee is a field access on an atomic cell
+                // (elaboration E21: p.op(a) lowers to atomic(ord, op, p, a)).
+                if let Expr::Field(recv_expr, method, _) = callee.as_ref() {
+                    if matches!(method.as_str(), "load" | "store" | "fetch_add" | "fetch_or" | "fetch_sub")
+                    {
+                        let recv = match self.eval_expr(recv_expr) {
+                            InterpResult::Value(v) => v,
+                            other => return other,
+                        };
+                        if let Value::Atomic(cell) = recv {
+                            let mut arg_vals = Vec::new();
+                            for arg in args {
+                                match self.eval_expr(arg) {
+                                    InterpResult::Value(v) => arg_vals.push(v),
+                                    other => return other,
+                                }
+                            }
+                            return self.call_atomic(method, &cell, arg_vals);
+                        }
+                        // Not an atomic cell - fall through to the normal
+                        // call path (the field access then traps honestly).
+                    }
+                }
                 // If callee is a simple variable name, look up in functions table
                 let func_name = if let Expr::Var(path) = callee.as_ref() {
                     if path.len() == 1 { Some(path[0].clone()) } else { None }
@@ -478,6 +712,15 @@ impl Interpreter {
                 }
             }
             Expr::Field(base, name, _) => {
+                // SD4: `Order.SeqCst` path value - the order token the
+                // atomic methods consume (single-threaded simulation: the
+                // token is required for arity, its value is observationally
+                // neutral - the ordering surface is statically gated).
+                if let Expr::Var(path) = base.as_ref() {
+                    if path.len() == 1 && path[0] == "Order" {
+                        return InterpResult::Value(Value::Order(name.clone()));
+                    }
+                }
                 let base_val = match self.eval_expr(base) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -527,10 +770,11 @@ impl Interpreter {
                 };
                 match base_val {
                     Value::Array(items) => {
-                        if idx_int < items.len() {
-                            InterpResult::Value(items[idx_int].clone())
+                        let borrowed = items.borrow();
+                        if idx_int < borrowed.len() {
+                            InterpResult::Value(borrowed[idx_int].clone())
                         } else {
-                            InterpResult::Trap(format!("array index {} out of bounds (len {})", idx_int, items.len()))
+                            InterpResult::Trap(format!("array index {} out of bounds (len {})", idx_int, borrowed.len()))
                         }
                     }
                     Value::Slice { data, start, end } => {
@@ -543,6 +787,162 @@ impl Interpreter {
                     }
                     _ => InterpResult::Trap(format!("cannot index `{}`", base_val.ty())),
                 }
+            }
+            // SD4 (08 milestone): assignment expression - Var rebind /
+            // struct field store / array element store. Field/Index
+            // targets rooted at a Var go through the env binding (the
+            // owned payload must be mutated in place - a cloned Struct
+            // map would lose the store).
+            Expr::Assign { place, value, .. } => {
+                let v = match self.eval_expr(value) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                match place.as_ref() {
+                    Expr::Var(path) => {
+                        let name = path.last().unwrap();
+                        self.state.env.insert(name.clone(), v);
+                    }
+                    Expr::Field(inner, name, _) => {
+                        let path = match inner.as_ref() {
+                            Expr::Var(path) => path,
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "unsupported: assignment to field `{}` - receiver is not a variable",
+                                    name
+                                ));
+                            }
+                        };
+                        let recv = path.last().unwrap();
+                        let entry = match self.state.env.get_mut(recv) {
+                            Some(Value::Struct(fields)) => fields,
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "unsupported: assignment to field `{}` of non-struct binding `{}` (uninitialized or non-struct surface)",
+                                    name, recv
+                                ));
+                            }
+                        };
+                        entry.insert(name.clone(), v);
+                    }
+                    Expr::Index(base, idx, _) => {
+                        let (path, fname) = match base.as_ref() {
+                            Expr::Field(inner, fname, _) => match inner.as_ref() {
+                                Expr::Var(path) => (path, fname),
+                                _ => {
+                                    return InterpResult::Trap(format!(
+                                        "cannot index-store - array receiver is not a variable"
+                                    ));
+                                }
+                            },
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "cannot index-store - target is not array[index]"
+                                ));
+                            }
+                        };
+                        let recv = path.last().unwrap();
+                        let items = match self.state.env.get(recv) {
+                            Some(Value::Struct(fields)) => match fields.get(fname) {
+                                Some(Value::Array(items)) => items.clone(),
+                                _ => {
+                                    return InterpResult::Trap(format!(
+                                        "unsupported: index-store into `{}` - not an array field",
+                                        fname
+                                    ));
+                                }
+                            },
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "unsupported: index-store into `{}` - receiver is not a struct binding",
+                                    fname
+                                ));
+                            }
+                        };
+                        let idx_int = match self.eval_expr(idx) {
+                            InterpResult::Value(Value::Int(n)) if n >= 0 => n as usize,
+                            InterpResult::Value(other) => {
+                                return InterpResult::Trap(format!(
+                                    "index-store index is not a non-negative Int, found `{}`",
+                                    other.ty()
+                                ));
+                            }
+                            other => return other,
+                        };
+                        let mut borrowed = match items.try_borrow_mut() {
+                            Ok(b) => b,
+                            Err(_) => {
+                                return InterpResult::Trap(format!(
+                                    "array `{}` is already borrowed (overlap = UB)",
+                                    fname
+                                ));
+                            }
+                        };
+                        if idx_int < borrowed.len() {
+                            borrowed[idx_int] = v;
+                        } else {
+                            return InterpResult::Trap(format!(
+                                "array index-store {} out of bounds (len {})",
+                                idx_int,
+                                borrowed.len()
+                            ));
+                        }
+                    }
+                    Expr::Index(inner, idx, _) => {
+                        let path = match inner.as_ref() {
+                            Expr::Var(path) => path,
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "cannot index-store - target is not array[index] on a variable"
+                                ));
+                            }
+                        };
+                        let name = path.last().unwrap();
+                        let items = match self.state.env.get(name) {
+                            Some(Value::Array(items)) => items.clone(),
+                            _ => {
+                                return InterpResult::Trap(format!(
+                                    "unsupported: index-store into `{}` - not an array binding",
+                                    name
+                                ));
+                            }
+                        };
+                        let idx_int = match self.eval_expr(idx) {
+                            InterpResult::Value(Value::Int(n)) if n >= 0 => n as usize,
+                            InterpResult::Value(other) => {
+                                return InterpResult::Trap(format!(
+                                    "index-store index is not a non-negative Int, found `{}`",
+                                    other.ty()
+                                ));
+                            }
+                            other => return other,
+                        };
+                        let mut borrowed = match items.try_borrow_mut() {
+                            Ok(b) => b,
+                            Err(_) => {
+                                return InterpResult::Trap(format!(
+                                    "array `{}` is already borrowed (overlap = UB)",
+                                    name
+                                ));
+                            }
+                        };
+                        if idx_int < borrowed.len() {
+                            borrowed[idx_int] = v;
+                        } else {
+                            return InterpResult::Trap(format!(
+                                "array index-store {} out of bounds (len {})",
+                                idx_int,
+                                borrowed.len()
+                            ));
+                        }
+                    }
+                    other => {
+                        return InterpResult::Trap(format!(
+                            "unsupported assignment target (outside the SD4 pilot surface)"
+                        ));
+                    }
+                }
+                InterpResult::Value(Value::Unit)
             }
             Expr::StructLit { path, fields, .. } => {
                 let name = path.last().unwrap();
@@ -583,7 +983,7 @@ impl Interpreter {
                         other => return other,
                     }
                 }
-                InterpResult::Value(Value::Array(vals))
+                InterpResult::Value(Value::Array(Rc::new(RefCell::new(vals))))
             }
             Expr::If { cond, then_blk, .. } => {
                 let cond_val = match self.eval_expr(cond) {
@@ -1040,6 +1440,27 @@ pub fn selftest() -> Result<(), String> {
     match interp.run(&program) {
         InterpResult::Trap(_) => {}
         other => return Err(format!("test 8 failed: expected trap, got {:?}", other)),
+    }
+
+    // Test 9 (SD4): atomic RMW - fetch_add returns the pre-op value and
+    // the shared cell updates (the lock-free pilot's synchronization core).
+    let src = "fn main() -> Int { let c = Atomic.new(10); let old = c.fetch_add(5, Order.SeqCst); old + c.load(Order.SeqCst) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        // old=10, cell=15 -> 25
+        InterpResult::Value(Value::Int(25)) => {}
+        other => return Err(format!("test 9 failed: {:?}", other)),
+    }
+
+    // Test 10 (SD4): shared visibility - two aliases of one atomic cell
+    // see one location (the single-threaded shared-visibility model).
+    let src = "struct Holder { cell: shared[Atomic[Int]] }\nfn main() -> Int { let h = Holder.new(Atomic.new(7)); let a = h.cell; let b = h.cell; a.store(9, Order.SeqCst); b.load(Order.SeqCst) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Value(Value::Int(9)) => {}
+        other => return Err(format!("test 10 failed: {:?}", other)),
     }
 
     Ok(())

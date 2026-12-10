@@ -4239,6 +4239,25 @@ impl Checker {
         if path_key.as_deref() == Some("Buffer.slice") {
             return self.infer_buffer_slice(whole, type_args, args, ctx, effects);
         }
+        // SD4 (08 §1): Atomic.new(v) builtin constructor — the surface
+        // spelling of a fresh atomic cell (`shared[Atomic[T]]`); the
+        // lock-free pilot needs one (otherwise atomic cells only enter
+        // via FFI/params). Type: shared[Atomic[T-of-arg]].
+        if path_key.as_deref() == Some("Atomic.new") {
+            if args.len() != 1 {
+                self.error(
+                    "E-LS-ARITY",
+                    whole.span,
+                    "Atomic.new expects exactly one argument",
+                );
+                return Inferred::plain(Ty::Error);
+            }
+            let got = self.infer(&args[0], ctx, effects);
+            return Inferred::plain(Ty::Mode(
+                ModeTag::Shared,
+                Box::new(Ty::Atomic(Box::new(got.ty))),
+            ));
+        }
         // u16_be: builtin function (big-endian U16 from two U8 bytes)
         if path_key.as_deref() == Some("u16_be") {
             if args.len() != 2 {
