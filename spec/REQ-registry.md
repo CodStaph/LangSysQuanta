@@ -36,7 +36,7 @@
 | REQ-010 | diagnostics.md §1 | AC·诊断码 | `E-LS-DROP` | tests/conformance/accept/accept-kernel-explicit-drop.ls | tests/conformance/reject/E-LS-DROP-kernel-implicit-drop.ls（同码覆盖 UB-3/UB-14 两行） | S0′ SP8（A 组 #11，profile 接入，06 §1） | 可执行 |
 | REQ-011 | diagnostics.md §1 | AC·诊断码 | `E-LS-EFFECT` | tests/conformance/checker-spike/accept/accept-unsafe-trusted-lock.ls、tests/conformance/checker-spike/accept/accept-boundary-effect-union.ls | tests/conformance/checker-spike/reject/ E-LS-EFFECT-* 共 4；bootstrap/bls/tests/reject/eff_call.ls、bootstrap/bls/tests/reject/eff_missing.ls、bootstrap/bls/tests/reject/eff_unknown.ls | checker-spike Q4；bootstrap B5-10 | 可执行 |
 | REQ-012 | diagnostics.md §1 | AC·诊断码 | `E-LS-LAYOUT` | — | 语料未建 | — | spec-only |
-| REQ-013 | diagnostics.md §1 | AC·诊断码 | `E-LS-ABI` | — | 语料未建 | — | spec-only |
+| REQ-013 | diagnostics.md §1 | AC·诊断码 | `E-LS-ABI` | tests/conformance/accept/accept-host-abi-table-call.ls | tests/conformance/reject/E-LS-ABI-unknown-abi.ls、tests/conformance/reject/E-LS-ABI-binding-mismatch.ls | SD3（P-A 宿主 ABI 试点，08 §1） | 可执行 |
 | REQ-014 | diagnostics.md §1 | AC·诊断码 | `E-LS-BOUNDS` | — | 语料未建（UB-1 oracle 路径规划中） | — | spec-only |
 | REQ-015 | diagnostics.md §1 | AC·诊断码 | `E-LS-OVERFLOW` | — | 语料未建（UB-6：语言定义 wrapping） | — | spec-only |
 | REQ-016 | diagnostics.md §1 | AC·诊断码 | `E-LS-RECURSION` | — | tests/conformance/checker-spike/reject/E-LS-RECURSION-unbounded.ls | checker-spike（Dossier B：无界自调用；2026-12-06 G4-07 补嵌轮） | 可执行（checker-spike） |

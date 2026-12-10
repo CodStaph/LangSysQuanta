@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LSFMT_DIR = ROOT / "tools" / "lsfmt"
-EXPECTED_TOTAL = 169  # SD2: accept corpus +2 (attr-closed-set, match-exhaustive-enum)
+EXPECTED_TOTAL = 172  # SD3: accept corpus +1 (host-abi-table-call), reject +2 (ABI unknown-abi, binding-mismatch)
 
 
 def binary() -> Path:

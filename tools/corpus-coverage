@@ -119,6 +119,10 @@ POSITIVE_MAP: dict[str, list[str]] = {
     # SD2 (2026-12-08, REQ-020): E-LS-MATCH first emission — declared-enum
     # exhaustiveness (match conv wiring landed with it)
     "E-LS-MATCH": ["accept/accept-match-exhaustive-enum.ls"],
+    # SD3 (2026-12-11, REQ-013): E-LS-ABI first emission — extern
+    # declaration/call-site host-table binding validation (P-A pilot,
+    # 08 §1; conv extern wiring landed with it)
+    "E-LS-ABI": ["accept/accept-host-abi-table-call.ls"],
     # TM-0 second batch (2026-12-06, G4-07 backfill round): the ls-sem
     # registered internal codes arrived with dual examples in the same batch.
     "E-LS-ARITY": ["accept/combined-region-borrow-contract.ls"],
@@ -161,9 +165,11 @@ POSITIVE_MAP: dict[str, list[str]] = {
 #   * E-LS-SLICE  - ls-sem runtime (interp) face: fires at interpreter run
 #     time, not at check time; conformance-run's reject harness cannot
 #     observe it;
-#   * E-LS-ABI    - registered code, not emitted by either checker today.
+#   * E-LS-ABI    - REMOVED 2026-12-11 (SD3): now emitted by ls-sem
+#     (extern declaration/call-site binding validation, REQ-013),
+#     dual examples landed (accept + 2 reject). No longer exempt.
 EXEMPT_BASELINE: set[str] = {
-    "E-LS-ABI", "E-LS-PARSE", "E-LS-SLICE",
+    "E-LS-PARSE", "E-LS-SLICE",
 }
 
 # B-LS codes are adjudicated by bootstrap/ci scripts, not by ls-sem;

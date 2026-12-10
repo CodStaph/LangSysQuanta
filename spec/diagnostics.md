@@ -26,7 +26,7 @@
 | `E-LS-DROP` | 重复 drop / profile 禁止隐式 drop | Enforced | 显式 `release` |
 | `E-LS-EFFECT` | 边界效果缺失 | Enforced(seal) | 补 `eff(...)` |
 | `E-LS-LAYOUT` | 布局/ABI 不符 | Enforced | 改 `#[repr]` |
-| `E-LS-ABI` | 泛型/布局跨 FFI 不稳定 | Enforced | 改 `extern "C"` 签名 |
+| `E-LS-ABI` | FFI/ABI 界静态检查（extern 声明/调用点绑定；布局稳定站点随 S1） | Enforced | 改 `extern "C"` 签名/ABI 字符串 |
 | `E-LS-BOUNDS` | 越界 | Enforced | 加长度检查/契约 |
 | `E-LS-OVERFLOW` | 常量溢出 | Enforced | `wrapping_*`/`checked_*` |
 | `E-LS-RECURSION` | kernel 递归 | Enforced | 改迭代/展开 |
@@ -87,5 +87,3 @@
   重新生成：`python tools/diag-extract --write`。
 - 发布/CI 检出没有 `00`，`--check` 输出 INFO 并退出 0：无法比较，不是失败。
 - 抽取范围：`00 §6.4` 的整张表（53 个码位）；B-LS 专属码另计。
-
-> AI生成

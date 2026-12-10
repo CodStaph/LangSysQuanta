@@ -515,9 +515,27 @@ struct Program {
     functions: Vec<FnDef>,
     statics: Vec<StaticDef>,
     consts: Vec<ConstDef>,
+    externs: Vec<ExternDef>,
     /// A-11 (s0-prime-review #11): true when the file declares
     /// `profile kernel;` — the kernel profile forbids implicit drops.
     profile_kernel: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ExternDef {
+    name: String,
+    abi: String,
+    params: Vec<ParamDef>,
+    ret: Option<Ty>,
+    span: Span,
+}
+
+#[derive(Clone, Debug)]
+struct ParamDef {
+    mode: ParamMode,
+    name: String,
+    ty: Ty,
+    span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -596,14 +614,6 @@ impl fmt::Display for ModeTag {
             ModeTag::Raw => "rawptr",
         })
     }
-}
-
-#[derive(Clone, Debug)]
-struct ParamDef {
-    mode: ParamMode,
-    name: String,
-    ty: Ty,
-    span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -1115,6 +1125,7 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             functions: Vec::new(),
             statics: Vec::new(),
             consts: Vec::new(),
+            externs: Vec::new(),
             profile_kernel: false,
         };
     for item in fprog.items {
@@ -1213,6 +1224,23 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
                 ty: conv_ty(&c.ty),
                 init: conv_expr(&c.init),
                 span: conv_span(c.span),
+            }),
+            crate::frontend::Item::Extern(e) => program.externs.push(ExternDef {
+                name: e.name.clone(),
+                abi: e.abi.clone(),
+                params: e.params.iter().map(|p| ParamDef {
+                    mode: match p.modifier {
+                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                        crate::frontend::ParamModifier::Val => ParamMode::Val,
+                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                    },
+                    name: p.name.clone(),
+                    ty: conv_ty(&p.ty),
+                    span: conv_span(p.span),
+                }).collect(),
+                ret: e.ret.as_ref().map(conv_ty),
+                span: conv_span(e.span),
             }),
             // A-11: profile wiring — `profile kernel;` marks the whole
             // file (previously dropped by conv, invisible to the Checker).
@@ -1359,6 +1387,7 @@ impl<'a> Parser<'a> {
             functions: Vec::new(),
             statics: Vec::new(),
             consts: Vec::new(),
+            externs: Vec::new(),
             profile_kernel: false,
         };
         while !matches!(self.peek().kind, TokKind::Eof) {
@@ -2333,6 +2362,10 @@ struct Checker {
     region_serial: usize,
     region_count: usize,
     statics: BTreeMap<String, VarInfo>,
+    /// SD3 (08 §1, P-A): extern declarations (host-ABI table bindings),
+    /// name -> decl. Call sites bind against this table (E-LS-ABI);
+    /// the interpreter's built-in host table is the runtime twin.
+    externs: BTreeMap<String, ExternDef>,
     /// G4-4: comptime evaluation fuel (max steps per comptime block)
     comptime_fuel: u32,
     /// A-11 (s0-prime-review #11): the file-level profile (`profile
@@ -2374,6 +2407,7 @@ impl Checker {
             region_serial: 0,
             region_count: 0,
             statics: BTreeMap::new(),
+            externs: BTreeMap::new(),
             comptime_fuel: 10000,
             profile_kernel: false,
             in_fn_body: false,
@@ -2428,6 +2462,9 @@ impl Checker {
         }
         for def in &program.functions {
             self.register_fn(def);
+        }
+        for def in &program.externs {
+            self.register_extern(def);
         }
         self.check_decl_bounds(program);
         for def in &program.statics {
@@ -2559,6 +2596,36 @@ impl Checker {
             }
         }
         let _ = span;
+    }
+
+    fn register_extern(&mut self, def: &ExternDef) {
+        // SD3 (08 §1 P-A, §8 裁定 1): known-ABI set on the pilot surface.
+        // "C" = stable C ABI (layout sites follow S1 bindgen); "host" =
+        // the interpreter's built-in host table (the base host-ABI table's
+        // isomorphic predecessor, 07 §3.1). Unknown strings are rejected
+        // statically rather than silently mis-bound.
+        if !matches!(def.abi.as_str(), "C" | "host") {
+            self.error(
+                "E-LS-ABI",
+                def.span,
+                format!("unknown ABI `{}` (known: \"C\", \"host\")", def.abi),
+            );
+        }
+        if self.functions.contains_key(&def.name)
+            || self.statics.contains_key(&def.name)
+            || self.externs.contains_key(&def.name)
+        {
+            self.error(
+                "E-LS-ABI",
+                def.span,
+                format!(
+                    "extern `{}` clashes with a local definition",
+                    def.name
+                ),
+            );
+            return;
+        }
+        self.externs.insert(def.name.clone(), def.clone());
     }
 
     fn check_decl_bounds(&mut self, program: &Program) {
@@ -4606,6 +4673,19 @@ impl Checker {
                 return self
                     .infer_struct_new(whole, &path[0], &info, type_args, args, ctx, effects);
             }
+            // SD3 (08 §1 P-A): extern declaration — call sites bind against
+            // the host table (arity + param types; E-LS-ABI on mismatch).
+            if let Some(def) = self.externs.get(&path[0]).cloned() {
+                if path.len() != 1 {
+                    self.error(
+                        "E-LS-UNBOUND",
+                        callee.span,
+                        format!("unknown function `{}`", path.join(".")),
+                    );
+                    return Inferred::plain(Ty::Error);
+                }
+                return self.infer_extern(whole, &def, args, ctx, effects);
+            }
             self.error_fix(
                 "E-LS-UNBOUND",
                 callee.span,
@@ -5053,6 +5133,54 @@ impl Checker {
         );
         value.allocations = allocations;
         value
+    }
+
+    /// SD3 (08 §1 P-A): call-site binding against an extern declaration —
+    /// the static half of the host-table call (the interpreter's built-in
+    /// host table is the runtime twin). Arity + param-type binding;
+    /// UB-15: extern fns are implicitly nounwind (no effect insertion).
+    fn infer_extern(
+        &mut self,
+        whole: &Expr,
+        def: &ExternDef,
+        args: &[Expr],
+        ctx: &mut FnCtx,
+        effects: &mut BTreeSet<String>,
+    ) -> Inferred {
+        if args.len() != def.params.len() {
+            self.error(
+                "E-LS-ABI",
+                whole.span,
+                format!(
+                    "extern `{}` expects {} argument(s), got {}",
+                    def.name,
+                    def.params.len(),
+                    args.len()
+                ),
+            );
+        }
+        for (i, param) in def.params.iter().enumerate() {
+            if let Some(arg) = args.get(i) {
+                let got = self.infer(arg, ctx, effects);
+                if !self.unify(&param.ty, &got.ty, arg.span) {
+                    self.error(
+                        "E-LS-ABI",
+                        arg.span,
+                        format!(
+                            "argument {} of extern `{}` expects `{}`, found `{}`",
+                            i, def.name, param.ty, got.ty
+                        ),
+                    );
+                }
+            }
+        }
+        for extra in args.iter().skip(def.params.len()) {
+            let _ = self.infer(extra, ctx, effects);
+        }
+        Inferred::new(
+            def.ret.clone().unwrap_or_else(|| Ty::Unit),
+            Some(ctx.ambient.clone()),
+        )
     }
 
     fn infer_user_fn(

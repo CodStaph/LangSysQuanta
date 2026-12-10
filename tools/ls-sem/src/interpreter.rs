@@ -107,6 +107,11 @@ pub type Env = BTreeMap<String, Value>;
 pub struct InterpState {
     pub env: Env,
     pub functions: BTreeMap<String, FunctionDef>,
+    /// SD3 (08 §1 P-A): extern declarations — the module's view of the
+    /// host-ABI table. Calls to these names dispatch to the interpreter's
+    /// built-in host table (the base host-ABI table's isomorphic
+    /// predecessor, 07 §3.1 R2).
+    pub externs: BTreeMap<String, frontend::ExternDef>,
     pub structs: BTreeMap<String, Vec<(String, String)>>, // name -> [(field_name, field_ty)]
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
@@ -145,6 +150,7 @@ impl Interpreter {
             state: InterpState {
                 env: Env::new(),
                 functions: BTreeMap::new(),
+                externs: BTreeMap::new(),
                 structs: BTreeMap::new(),
                 enums: BTreeMap::new(),
                 step_count: 0,
@@ -195,6 +201,10 @@ impl Interpreter {
                         tail: f.body.tail.as_ref().map(|e| (**e).clone()),
                     });
                 }
+                // SD3: extern declarations bind names into the host table.
+                Item::Extern(e) => {
+                    self.state.externs.insert(e.name.clone(), e.clone());
+                }
                 _ => {}
             }
         }
@@ -212,6 +222,12 @@ impl Interpreter {
 
     /// Call a function with arguments.
     fn call_function(&mut self, name: &str, args: Vec<Value>) -> InterpResult {
+        // SD3 (08 §1 P-A): extern names dispatch to the built-in host
+        // table before local functions (declaration validation rejects
+        // name clashes, so the two namespaces cannot collide).
+        if let Some(def) = self.state.externs.get(name).cloned() {
+            return self.call_host(name, &def, args);
+        }
         let def = match self.state.functions.get(name) {
             Some(d) => d.clone(),
             None => return InterpResult::Trap(format!("unknown function `{}`", name)),
@@ -240,6 +256,74 @@ impl Interpreter {
         };
         self.state.env = saved_env;
         result
+    }
+
+    /// SD3 (08 §1 P-A): dispatch a call to a declared extern through the
+    /// interpreter's built-in host table — the runtime twin of the
+    /// checker's static E-LS-ABI binding validation. The table is the
+    /// base host-ABI table's isomorphic predecessor (07 §3.1 R2): the
+    /// module only ever sees declarations; the host side owns the bodies.
+    fn call_host(
+        &mut self,
+        name: &str,
+        def: &frontend::ExternDef,
+        args: Vec<Value>,
+    ) -> InterpResult {
+        // Runtime binding mirror (arity + param types); a mismatch here
+        // is a host-integration bug, caught statically by the checker.
+        if args.len() != def.params.len() {
+            return InterpResult::Trap(format!(
+                "host binding: `{}` expects {} argument(s), got {}",
+                name,
+                def.params.len(),
+                args.len()
+            ));
+        }
+        for (param, arg) in def.params.iter().zip(args.iter()) {
+            let want = ty_name(&param.ty);
+            let got = arg.ty();
+            if want != got {
+                return InterpResult::Trap(format!(
+                    "host binding: `{}` argument `{}` expects `{}`, found `{}",
+                    name, param.name, want, got
+                ));
+            }
+        }
+        match name {
+            // Built-in host table (pilot surface; the base M1 seam will
+            // export a versioned table — same call shape).
+            "host_puts" => {
+                if let Value::Str(s) = &args[0] {
+                    println!("[host] {}", s);
+                }
+                InterpResult::Value(Value::Unit)
+            }
+            "host_add" => {
+                let a = match &args[0] {
+                    Value::Int(n) => *n,
+                    other => {
+                        return InterpResult::Trap(format!(
+                            "host binding: `host_add` argument 0 expects `Int`, found `{}",
+                            other.ty()
+                        ));
+                    }
+                };
+                let b = match &args[1] {
+                    Value::Int(n) => *n,
+                    other => {
+                        return InterpResult::Trap(format!(
+                            "host binding: `host_add` argument 1 expects `Int`, found `{}",
+                            other.ty()
+                        ));
+                    }
+                };
+                InterpResult::Value(Value::Int(a + b))
+            }
+            other => InterpResult::Trap(format!(
+                "host table has no entry `{}` (declared extern without a host body)",
+                other
+            )),
+        }
     }
 
     /// Execute a block (list of statements).
@@ -935,6 +1019,27 @@ pub fn selftest() -> Result<(), String> {
     if program.is_ok() {
         // If it parses, check agreement; if not, both reject (agree)
         check_agreement(src).map_err(|e| format!("test 6 failed: {}", e))?;
+    }
+
+    // Test 7 (SD3): host-ABI table call — extern declaration dispatches
+    // through the built-in host table and returns the host value.
+    let src = "extern \"host\" fn host_add(a: Int, b: Int) -> Int;\nfn main() -> Int { host_add(20, 22) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Value(Value::Int(42)) => {}
+        other => return Err(format!("test 7 failed: {:?}", other)),
+    }
+
+    // Test 8 (SD3): host binding mirror — a runtime type mismatch traps
+    // (the static checker catches it first; the interp mirror keeps the
+    // reference semantics honest).
+    let src = "extern \"host\" fn host_add(a: Int, b: Int) -> Int;\nfn main() -> Int { host_add(1, \"two\") }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Trap(_) => {}
+        other => return Err(format!("test 8 failed: expected trap, got {:?}", other)),
     }
 
     Ok(())

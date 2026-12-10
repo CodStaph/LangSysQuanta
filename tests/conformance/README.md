@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：24 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：25 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -56,7 +56,10 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SP8 新增（2026-12-08 A 组 #11，E-LS-DROP 首次发码）：
   `accept-kernel-explicit-drop.ls`（kernel profile 下显式 `drop` 合法；
   无 profile 文件的隐式 drop 面由既有全部 accept 语料承载）；
-- `reject/`：43 条，全部由 **ls-sem** 判定（含期望码）：
+  SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
+  `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
+  P-A 试点正例，差分 agree 面）；
+- `reject/`：45 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -99,6 +102,9 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SP8 新增（2026-12-08 A 组 #11）：
   `E-LS-DROP-kernel-implicit-drop.ls`（`profile kernel;` 下非 Copy owned
   绑定函数尾存活——随批 drop 名字存根接线修复）；
+  SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
+  `E-LS-ABI-unknown-abi.ls`（声明面：abi 字符串不在试点已知集）、
+  `E-LS-ABI-binding-mismatch.ls`（调用面：参数类型统一失败）；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
@@ -112,6 +118,8 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   机器修复上；纯形态＝rc=0＋仅 W 码，属后续属性警告 W 码；一态约定七码通用）。
 - SD2 首码双例：reject＋`E-LS-ATTR-unknown-attribute.ls`＋`E-LS-MATCH-non-exhaustive-enum.ls`；
   accept＋`accept-attr-closed-set.ls`＋`accept-match-exhaustive-enum.ls`。
+- SD3 首码双例：reject＋`E-LS-ABI-unknown-abi.ls`＋`E-LS-ABI-binding-mismatch.ls`；
+  accept＋`accept-host-abi-table-call.ls`。
 
 ## 运行
 
@@ -139,6 +147,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 | 日期 | 变更 |
 |---|---|
 | 2026-12-08 | SD2 检查器静态批次（08 §1，REQ-020/033/039 三码首次发码）：① `E-LS-ATTR` 首次发码（非 module 项顶级属性封闭集校验；frontend `Program.top_attrs` 新增携带——此前后被丢弃；拒 `#[derive]` 等 AI 高频非法属性）双例；② `E-LS-MATCH` 首次发码（声明枚举穷尽性：`Type.Variant` 两段模式＋缺臂报缺集；Option/Result 等内建参数枚举不查＝零误报子集，值类型穷尽性 S1）双例；③ W 码第三判定态（`warn/` 目录＋`// EXPECT-WARN:` 首行；纯/双两形态一约定）＋`W-LS-FIXIT-UNSAFE` 语义级落地（FixIt::WrapUnsafe 结构化＋validate 首次拒绝路径；CLI fixit 行 machine-applicable 判定纳入 validate）＋`CheckReport.warnings` 警告道；④ 随批真修复：conv 层标量类型保真（Int/Bool/Str/U8/Unit 此前兜底成 Named，凡走 frontend/conv 路径的文件标量算术全报假 TRAIT——首个 conv 面正例语料揭出）＋match 表达式 conv 接入（此前整块丢为 Int(0)，臂体对 Checker 不可见）；accept 22→24、reject 41→43、warn 0→1 |
+| 2026-12-11 | SD3 P-A 宿主 ABI 试点（08 §1，REQ-013 `E-LS-ABI` 首次发码，§8 裁定 1 候选 A）：① 声明面（abi 字符串不在试点已知集 `{"C","host"}`／extern 名与本地定义冲突）＋调用面（元数／参数类型绑定）双站点发码；conv extern 接线落地（此前 Item::Extern 被整批丢弃——extern 声明与调用对检查器不可见，E-LS-ABI spec-only 的根因）；解释器内建宿主表（`host_puts`/`host_add`）＋运行期绑定镜像；accept 24→25、reject 43→45（正例＋双负例，dossiers/hostabi/ 试点档案同批） |
 | 2026-12-08 | SP8 A 组 #4：`E-LS-ESCAPE` 首次发码（store 站点按值形态分派：类型树/struct 字段展开含 `ref` ⇒ 存活期超界报 E-LS-ESCAPE，其余 footprint 逃逸报 E-LS-REGION-ESCAPE；裸 ref 直接 Assign/重绑被 E-LS-MODE 先拦，可执行负例经由 StructLit 装配＋Assign-Field 转移）；reject +1（`ref-into-longer-lived-field`）、accept +1（`escape-ref-store-in-region`：同层存入＋外层→嵌套流入）；conformance 20+39 |
 | 2026-12-08 | SP8 A 组 #7：`E-LS-UNSAFE` 首次发码——随批 conv 层双修复：①`unsafe` 块接入 ls-sem（此前 conv_stmt 整块丢弃，块内语句对 Checker 不可见）；②`conv_block` 尾表达式丢失补齐（frontend Block.tail 此前被静默丢弃，表达式体函数零诊断可达）；Unary `*` arm：操作数 `Mode(Raw,_)` 且 `unsafe_depth==0` ⇒ 拒绝；reject +1（`deref-outside-unsafe-block`）、accept +1（`unsafe-deref-in-unsafe-block`）；conformance 21+40；差分零分歧（vacuous 面扩大系尾表达式启用，无新增分歧） |
 | 2026-12-08 | SP8 A 组 #11：`E-LS-DROP` 首次发码——随批双修复：①`profile kernel;` 项 conv 接入（此前 conv_program 丢弃，对 Checker 不可见）；②`drop` 语句名宇存根接线（conv 丢名字换占位 Int(0)，检查器对字面量无意义检查、被 drop 绑定永不被标 moved）；检查器：check_block 函数体层尾（pop 前）扫描 body 层＋参数层存活非 Copy owned 未 moved 绑定（`_` 绑定豁免；嵌套 region/if/borrow 块不扫——块级显式作用域非隐式 drop）；reject +1（`kernel-implicit-drop`）、accept +1（`kernel-explicit-drop`）；conformance 22+41；差分零分歧 |

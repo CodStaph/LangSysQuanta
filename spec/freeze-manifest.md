@@ -19,14 +19,14 @@ a781e19bb2e81571e6eee4275656dddeaa261887d1a1c56deac39a2330575788  spec/f0.md
 283f8f50164a004ec533042026a0240d93bd160a0d19e5874af41ee723673560  spec/modes.md
 6a9024a1f392c1d0a3075501bb0b8f1a64310c6e37cd17ce1275a6047049925b  spec/effects.md
 c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-context.md
-d8b823e3b189d49ec52431b264ea7c918db5eaa0201efa603e2947bfedc1a738  spec/diagnostics.md
-a51a248f06c6ee8aa25bf2b209330183808c061257dbf16bde32918ac9f38cfd  spec/feature-coverage.md
+5bc6f797d524a71dfca056d2438ed0403f127c2f0c6d3a61424bb20e461c62d8  spec/diagnostics.md
+c1cb16480680705d76e46c4012810173f8808ab0c887fc7dae832523ffa750e7  spec/feature-coverage.md
 2ed09bbdfd1f649e4a9014e96eedb68d49046d6fe59e0e0dc937e469917a4d41  spec/elaboration.md
 56a87ab43b0e10e3690c209b255b7877302b6619ee48b8ef9779856ca9dde9dc  spec/langSysQuanta.ebnf
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
-5f6610911888c2737fa69876e42fc36b24f208c0cabb95c04b609c425d4bd87c  tests/conformance/README.md
+9d143656aaf5dd21acc5379d12622bd4011e0e6839f27a74a8be5683fecaaec7  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -43,7 +43,7 @@ edb23906ef13bf28d9e39cd214f80982fe8d17d062bc4e6e591cc96c9a8b71c2  spec/gs5-bench
 fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-bench
 85a30b44f6736a3ad20709aeed4025d4d9d2e62d88222a4510ec5a22212ca920  spec/gs3-bench.md
 4a42bffd47b81bbc439480a85ac8820e60e2aef1897524ceb5c577f8548a80a6  tests/gs3/README.md
-273e36f9e98412a946c9afcaf5b2296dc3000c274b5446075e23dde78637ed12  tools/corpus-coverage
+29b3445fa4a86d486f167cf0021c5dd89b3f0b8e9c52bf6a5317571fb8c1fdac  tools/corpus-coverage
 1733e9b78125271dd71471221cf76f16f7ab17cf13ec3aaf531e64eb70649ab2  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
@@ -84,6 +84,8 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 | 变更记录追加 | 2026-12-08 SP8 消账批次（A 组四项收口，评审「补实现后收官」）：`spec/feature-coverage.md` §3.1「S0″ 检查器任务」三码行**合入即移除**——`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP` 随 `acca4dd`/`e0bae99`/`e0d9d94` 携双例合入（组内余 `W-LS-FIXIT-UNSAFE`；无负例清单 20→17），标题与消账判据行同步、§7 变更记录追加；`spec/REQ-registry.md` REQ-003/006/010 原地填路径、状态 spec-only→可执行（本表自声明不在冻结面）；批次报告 [`../results/SP8-agroup-escape-audit.md`](../results/SP8-agroup-escape-audit.md)＋[`../results/s0-prime-review.md`](../results/s0-prime-review.md) 追加节（§4.9 判定 ❌→✅×4，可执行面 14→**18/20**）；`06 §1` SP8 行收口「已完成」＋CL 0.1.26。feature-coverage 指纹随行重生成（SCOPE 37 不变） |
 | 变更记录追加 | 2026-12-08 SD1 F1 差分断言环境无关化（**任务号 SD1**，08 §1 S0″ 计划首里程碑——工程先导，不入 06 里程碑表；批次报告 [`../results/SD1-assertion-extraction.md`](../results/SD1-assertion-extraction.md)）：guest 断言全集（`bootstrap/ci/run-linux.sh`/`run-interp.sh`/`run-stage1.sh`，455 条）抽离为环境无关数据清单 `bootstrap/ci/assertions.tsv`（**格式 v1**：七 kind〔run/write/copy/delete/file_eq/nonempty/elf_exec〕/POSIX ERE 口径/`id PASS` 逐条差分接口）＋参考消费者 `bootstrap/ci/assert-run.sh`（纯 bash+coreutils+grep，无 python/jq/readelf）；三驱动重构为编排层（断言零丢失：for 令牌对账＋case rc 映射＋产物链自检全过；实修三项——BRE→ERE 括号转义×3、bash 保留字 GROUPS 重命名、s1i-c-arith 源笔误）；QEMU 基线（重构前）与回归（重构后）全量双跑 RESULT=PASS（基线 101 min，DDC self-diff 102 程序 0 分歧）——「零变化」证据；`spec/test-matrix.md` 新增 §7 将契约登记为 **O5 oracle**（guest 执行行为真值集，QEMU 基准臂；底座同清单双跑 diff=0＝WSL1 基线决策 24）＋CL 1.1.0；`tools/surface-coverage` SURFACE_BASELINE `regions_generics_alloc.ls` 条目补 08 §8 裁定 3 方案②定位声明（ls-sem 受限子集面**非权威面**，fixture 豁免合法、长驻不候消化）；test-matrix/surface-coverage 两指纹随行重生成（SCOPE 37 不变）；bootstrap/ 实现层不在冻结清单，断言清单/runner 属实现面同例无指纹 |
 | 变更记录追加 | 2026-12-08 SD2 检查器静态批次（**任务号 SD2**，08 §1 S0″ 计划；实现提交 `254a62d`；批次报告 [`../results/SD2-static-batch.md`](../results/SD2-static-batch.md)——任务号经 REQ-registry REQ-020/033/039 承接任务列在册）：三码首次机判发码——①`E-LS-ATTR`（REQ-033）：非 module 项顶级属性 28 名 builtin_attr 封闭集校验（00 §5.10/L172-177），frontend `Program.top_attrs` 携带（此前解析后丢弃）；②`E-LS-MATCH`（REQ-020）：声明枚举穷尽性（`Type.Variant` 两段模式缺臂报缺集；Option/Result 内建参数枚举不查＝零误报子集，值类型穷尽性随 S1）；③`W-LS-FIXIT-UNSAFE`（REQ-039）：FixIt::WrapUnsafe 结构化＋validate 首拒路径＋`CheckReport.warnings` 警告道，CLI fixit 行 machine-applicable 判定纳入 validate；**conformance-run 第三判定态**（`warn/` 域＋`// EXPECT-WARN:` 首行；纯形态 rc=0 仅 W 码／双形态 rc=1 两码齐——一态约定七 W 码通用，feature-coverage §3.1 观察段转已落地）；随批 conv 层实修：标量类型保真（Int/Bool/Str/U8/Unit 五分支，此前兜底 Named("Int") 产假 E-LS-TRAIT）＋match 表达式 conv 接入（此前整块丢 Int(0)）＋存量重复 `Literal::Unit` arm 清理（HEAD 既有编译警告）；语料 accept 22→24、reject 41→43、warn 0→1（G4-07 双例齐，red-timing feat-impl-corpus）；既有 accept 面 328 文件码级 HEAD 对比零新增（conformance accept/dossiers/quickstart 面零新增零翻转，bls 面净失 61 假 E-LS-TRAIT）；diff-check 零分歧（44 agree-both-accept；F0 内联 if-else 值语义空缺经 HEAD 复验系既有面，语料避形留痕报告）；REQ-registry REQ-020/033/039 spec-only→可执行（不在冻结面），feature-coverage §3.1 两行消账（17→14）；`tests/conformance/README.md`、`tools/diag-extract`（CORPUS_DIRS+warn、selfcheck 42 码）、`tools/corpus-coverage`（warn 域＋POSITIVE_MAP 两条目）、`spec/feature-coverage.md` 四 SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变）；`tools/conformance-run`/`tools/fmt-idem` 不在 SCOPE 同例无指纹 |
+
+| 变更记录追加 | 2026-12-11 SD3 P-A 宿主 ABI 试点（**任务号 SD3**，08 §1 S0″ 计划；实现提交 `bb5e2bc`；批次报告 [`../results/SD3-host-abi.md`](../results/SD3-host-abi.md)——任务号经 REQ-registry REQ-013 承接任务列在册）：`E-LS-ABI` 首次机判发码（宽义「FFI/ABI 界静态检查族」口径，08 §8 裁定 1 候选 A）——①声明面：abi 字符串不在试点已知集 `{"C","host"}`／extern 名与本地 fn/static/const/他 extern 冲突；②调用面：元数／参数类型绑定（`infer_extern`）；conv extern 接线落地（此前 `Item::Extern` 被整批丢弃——extern 声明与调用对检查器不可见，即 E-LS-ABI spec-only 根因）；解释器内建宿主表（`host_puts`/`host_add`）＋运行期绑定镜像（`call_host`）；语料 accept 24→25、reject 43→45（conformance 双例＋`dossiers/hostabi/` 试点档案）；REQ-013 spec-only→可执行（不在冻结面）；`spec/diagnostics.md` 宽义口径随批写入（`00 §6.4` 同步，diag-extract 重生成，53 码不变）；`spec/feature-coverage.md` §3.1 结构性豁免行消账（3→2）＋§7 变更记录；`tools/corpus-coverage` POSITIVE_MAP 增条目＋EXEMPT_BASELINE 移除 E-LS-ABI（3→2）；`tools/fmt-idem` EXPECTED_TOTAL 169→172（不在 SCOPE）；`tests/conformance/README.md` 计数与双例行随行——diagnostics/feature-coverage/corpus-coverage/conformance-README 四 SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
