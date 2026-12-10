@@ -623,6 +623,9 @@ struct FnDef {
     params: Vec<ParamDef>,
     ret: Ty,
     effects: Vec<String>,
+    /// SD5 (08 s1): ISR declaration level from #[irq(level = N)];
+    /// None = ordinary function.
+    isr_level: Option<u64>,
     requires: Vec<Expr>,
     ensures: Vec<Expr>,
     body: Block,
@@ -1118,6 +1121,32 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
     }
 }
 
+/// SD5 (08 s1): extract the ISR level from `#[irq(level = N)]` attrs.
+fn conv_isr_level(attrs: &[crate::frontend::Attr]) -> Option<u64> {
+    for attr in attrs {
+        if attr.name != "irq" {
+            continue;
+        }
+        if let crate::frontend::AttrKind::Paren(args) = &attr.kind {
+            for arg in args {
+                if arg.name.as_deref() == Some("level") {
+                    if let crate::frontend::AttrArgValue::Expr(
+                        crate::frontend::Expr::Lit(
+                            crate::frontend::Literal::Int(n),
+                        ),
+                    ) = &arg.value
+                    {
+                        if *n >= 0 {
+                            return Some(*n as u64);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 fn conv_program(fprog: crate::frontend::Program) -> Program {
         let mut program = Program {
             structs: Vec::new(),
@@ -1159,6 +1188,7 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             }),
             crate::frontend::Item::Fn(f) => program.functions.push(FnDef {
                 name: f.name,
+                isr_level: conv_isr_level(&f.attrs),
                 generics: f.generics.iter().map(|g| GenericParam {
                     name: g.name.clone(),
                     bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
@@ -1190,6 +1220,7 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             }),
             crate::frontend::Item::ComptimeFn(f) => program.functions.push(FnDef {
                 name: f.name,
+                isr_level: None,
                 generics: f.generics.iter().map(|g| GenericParam {
                     name: g.name.clone(),
                     bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
@@ -1641,6 +1672,7 @@ impl<'a> Parser<'a> {
             params,
             ret,
             effects,
+            isr_level: None,
             requires,
             ensures,
             span: start.join(body.span),
@@ -2466,6 +2498,9 @@ impl Checker {
         for def in &program.externs {
             self.register_extern(def);
         }
+        for def in &program.functions {
+            self.check_isr_decl(def);
+        }
         self.check_decl_bounds(program);
         for def in &program.statics {
             self.check_static(def);
@@ -2596,6 +2631,40 @@ impl Checker {
             }
         }
         let _ = span;
+    }
+
+    /// SD5 (08 s1): ISR declaration face - `#[irq(level = N)]` requires
+    /// a well-formed level and the `Irq` effect on the signature
+    /// (00 s4.7 rule 4: Irq effects must be on ISR signatures).
+    fn check_isr_decl(&mut self, def: &FnDef) {
+        if def.isr_level.is_none() {
+            return;
+        }
+        match def.isr_level {
+            Some(level) => {
+                if level > 7 {
+                    self.error(
+                        "E-LS-IRQ",
+                        def.span,
+                        format!("ISR `{}` irq level {} out of range (0..=7)", def.name, level),
+                    );
+                }
+            }
+            None => {
+                self.error(
+                    "E-LS-IRQ",
+                    def.span,
+                    "irq attribute without a well-formed level = N argument",
+                );
+            }
+        }
+        if !def.effects.iter().any(|e| e == "Irq") {
+            self.error(
+                "E-LS-IRQ",
+                def.span,
+                format!("ISR `{}` must declare eff(Irq) on its signature", def.name),
+            );
+        }
     }
 
     fn register_extern(&mut self, def: &ExternDef) {
@@ -4298,6 +4367,20 @@ impl Checker {
         }
         if path_key.as_deref() == Some("Array.zeroed") {
             return Inferred::plain(self.fresh_var());
+        }
+        // SD5 (08 s1): raise_irq(level, arg) builtin - the interpreter's
+        // injectable IRQ model: dispatches to the ISR registered for that
+        // level (07 s3.2 R3 interrupt pilot; the single-threaded injection
+        // is the hardware raise point's synchronous twin).
+        if path_key.as_deref() == Some("raise_irq") {
+            if args.len() != 2 {
+                self.error("E-LS-ARITY", whole.span, "raise_irq expects (level, arg)");
+                return Inferred::plain(Ty::Error);
+            }
+            for a in args {
+                let _ = self.infer(a, ctx, effects);
+            }
+            return Inferred::plain(Ty::Unit);
         }
         // Ok(v) -> Result[T, E] where T inferred from v
         if path_key.as_deref() == Some("Ok") {

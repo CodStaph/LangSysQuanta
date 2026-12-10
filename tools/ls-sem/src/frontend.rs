@@ -667,6 +667,7 @@ pub struct FnSig {
 pub struct FnDef {
     pub is_unsafe: bool,
     pub is_comptime: bool,
+    pub attrs: Vec<Attr>,
     pub name: String,
     pub generics: Vec<GenericParam>,
     pub params: Vec<Param>,
@@ -1153,7 +1154,7 @@ impl<'a> Parser<'a> {
             return Ok((self.parse_comptime_fn()?, attrs));
         }
         if self.at_ident("unsafe") || self.at_ident("fn") {
-            return Ok((self.parse_fn()?, attrs));
+            return Ok((self.parse_fn(attrs)?, Vec::new()));
         }
 
         let t = self.peek();
@@ -1515,7 +1516,7 @@ impl<'a> Parser<'a> {
         let mut methods = Vec::new();
         if !self.at_punct("}") {
             loop {
-                match self.parse_fn()? {
+                match self.parse_fn(Vec::new())? {
                     Item::Fn(f) => methods.push(f),
                     _ => return Err(parse_err(self.peek().span, "expected function in impl")),
                 }
@@ -1537,7 +1538,7 @@ impl<'a> Parser<'a> {
 
     // --- fn ---
 
-    fn parse_fn(&mut self) -> Result<Item, ParseError> {
+    fn parse_fn(&mut self, attrs: Vec<Attr>) -> Result<Item, ParseError> {
         let start = self.peek().span.start;
         let is_unsafe = self.eat_ident("unsafe");
         self.expect_ident("fn")?;
@@ -1564,6 +1565,7 @@ impl<'a> Parser<'a> {
         Ok(Item::Fn(FnDef {
             is_unsafe,
             is_comptime,
+            attrs,
             name,
             generics,
             params,
@@ -1597,6 +1599,7 @@ impl<'a> Parser<'a> {
         Ok(Item::ComptimeFn(FnDef {
             is_unsafe: false,
             is_comptime: true,
+            attrs: Vec::new(),
             name,
             generics,
             params,

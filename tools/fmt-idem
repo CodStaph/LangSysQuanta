@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LSFMT_DIR = ROOT / "tools" / "lsfmt"
-EXPECTED_TOTAL = 174  # SD4: dossiers/lockfree/ accept+reject (pilot pair)
+EXPECTED_TOTAL = 176  # SD4 backfill +1; SD5: +E-LS-IRQ-isr-no-eff + dossiers/irq pair
 
 
 def binary() -> Path:

@@ -134,6 +134,9 @@ pub struct InterpState {
     /// built-in host table (the base host-ABI table's isomorphic
     /// predecessor, 07 §3.1 R2).
     pub externs: BTreeMap<String, frontend::ExternDef>,
+    /// SD5 (08 s1): ISR registry - irq level -> handler fn name
+    /// (from #[irq(level = N)] fn decls; raise_irq dispatches here).
+    pub isrs: BTreeMap<u64, String>,
     pub structs: BTreeMap<String, Vec<(String, String)>>, // name -> [(field_name, field_ty)]
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
@@ -173,6 +176,7 @@ impl Interpreter {
                 env: Env::new(),
                 functions: BTreeMap::new(),
                 externs: BTreeMap::new(),
+                isrs: BTreeMap::new(),
                 structs: BTreeMap::new(),
                 enums: BTreeMap::new(),
                 step_count: 0,
@@ -202,6 +206,27 @@ impl Interpreter {
                     self.state.enums.insert(e.name.clone(), variants);
                 }
                 Item::Fn(f) => {
+                    // SD5: ISR declarations register level -> handler.
+                    for attr in &f.attrs {
+                        if attr.name == "irq" {
+                            if let frontend::AttrKind::Paren(args) = &attr.kind {
+                                for arg in args {
+                                    if arg.name.as_deref() == Some("level") {
+                                        if let frontend::AttrArgValue::Expr(
+                                            frontend::Expr::Lit(
+                                                frontend::Literal::Int(n),
+                                            ),
+                                        ) = &arg.value
+                                        {
+                                            if *n >= 0 {
+                                                self.state.isrs.insert(*n as u64, f.name.clone());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let params: Vec<(String, String)> = f.params.iter()
                         .map(|p| (p.name.clone(), ty_name(&p.ty)))
                         .collect();
@@ -561,6 +586,43 @@ impl Interpreter {
                 self.eval_unary(op_str, v)
             }
             Expr::Call { callee, args, .. } => {
+                // SD5 (08 milestone): raise_irq(level, arg) builtin - the
+                // injectable IRQ model: dispatch to the ISR registered for
+                // that level (single-threaded injection = the hardware
+                // raise point's synchronous twin).
+                if let Expr::Var(path) = callee.as_ref() {
+                    if path.len() == 1 && path[0] == "raise_irq" {
+                        if args.len() != 2 {
+                            return InterpResult::Trap(
+                                "raise_irq expects (level, arg)".to_string(),
+                            );
+                        }
+                        let level = match self.eval_expr(&args[0]) {
+                            InterpResult::Value(Value::Int(n)) if n >= 0 => n as u64,
+                            InterpResult::Value(other) => {
+                                return InterpResult::Trap(format!(
+                                    "raise_irq level is not a non-negative Int, found `{}`",
+                                    other.ty()
+                                ));
+                            }
+                            other => return other,
+                        };
+                        let arg = match self.eval_expr(&args[1]) {
+                            InterpResult::Value(v) => v,
+                            other => return other,
+                        };
+                        let isr = match self.state.isrs.get(&level) {
+                            Some(n) => n.clone(),
+                            None => {
+                                return InterpResult::Trap(format!(
+                                    "no ISR registered for irq level {}",
+                                    level
+                                ));
+                            }
+                        };
+                        return self.call_function(&isr, vec![arg]);
+                    }
+                }
                 // SD4 (08 milestone): Atomic.new(v) builtin constructor -
                 // the surface spelling of a fresh atomic cell.
                 if let Expr::Field(inner, name, _) = callee.as_ref() {
@@ -1451,6 +1513,27 @@ pub fn selftest() -> Result<(), String> {
         // old=10, cell=15 -> 25
         InterpResult::Value(Value::Int(25)) => {}
         other => return Err(format!("test 9 failed: {:?}", other)),
+    }
+
+    // Test 12 (SD5): IRQ injection - raise_irq dispatches to the ISR
+    // registered for the level; the shared cell mutation is visible
+    // to the raiser afterwards (interrupt semantics twin).
+    let src = "#[irq(level = 1)] fn on_tick(c: shared[Atomic[Int]]) eff(Irq) { c.fetch_add(1, Order.SeqCst) }\nfn main() -> Int { let c = Atomic.new(0); raise_irq(1, c); c.load(Order.SeqCst) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Value(Value::Int(1)) => {}
+        other => return Err(format!("test 12 failed: {:?}", other)),
+    }
+
+    // Test 11 (SD5): UB-7 defined abort - division by zero traps
+    // (defined behavior: abort, not an undefined result).
+    let src = "fn main() -> Int { 1 / 0 }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Trap(_) => {}
+        other => return Err(format!("test 11 failed: expected trap, got {:?}", other)),
     }
 
     // Test 10 (SD4): shared visibility - two aliases of one atomic cell
