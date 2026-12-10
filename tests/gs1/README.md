@@ -55,7 +55,36 @@ rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/18-mmio-uart.rs -o <tmp
 访问面（类型固定＝易失安全，UB-11 别名封死于类型面），与本参照安全
 访问路径同级。**D-GS1-3 试金石面 slab→MMIO 驱动已交付**（slab→无锁
 队列→MMIO 三枚已齐，余环形缓冲/中断/调度器随后续批）。
-（注：环形缓冲/中断/调度器试金石随后续批——S0″ 试点面已交付三枚。）
+## rust-ref/19-ring-buffer.rs
+
+环形缓冲试金石（GS1 #19；与 `dossiers/lockfree/accept.ls` 同族的 SPSC
+环经典——head/tail 原子索引 RMW 同步，队体普通数组）的 Rust 参照：
+`RingBuffer`（`AtomicU64::fetch_add` 保留/消费槽位，`RefCell<[u64; 4]>`
+承载队体内部可变）。编译验证：
+
+```bash
+rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/19-ring-buffer.rs -o <tmp>/rb.rlib
+```
+
+度量结论（SD7 交付）：unsafe 原语种类 **0**——L-Sys 试点安全子集形态，
+与本参照全程安全原子同级。
+
+## rust-ref/20-interrupt.rs
+
+中断处理试金石（GS1 #20；`dossiers/irq/accept.ls` SD5 的可注入 IRQ
+模型）的 Rust 参照：`SharedCounter`（ISR 体 `fetch_add` 原子增量，主循环
+`load` 观察）＋`raise_irq` 同步派发孪生＋UB-7 面（除零＝定义行为 abort，
+`catch_unwind` 镜像 L-Sys trap）。编译验证：
+
+```bash
+rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/20-interrupt.rs -o <tmp>/it.rlib
+```
+
+度量结论（SD7 交付）：unsafe 原语种类 **0**——ISR 声明＋注入派发＋共享
+交换三面安全子集内，与本参照全程安全同级。
+
+（注：调度器试金石随后续批——S0″ 试点面已交付环形缓冲/中断两枚，
+五试金石 Rust 参照臂四枚齐：slab／无锁队列／环形缓冲／中断／MMIO。）
 交付补齐（D-GS1-3：阶段 0 仅 slab）。
 
 ## 维护规则

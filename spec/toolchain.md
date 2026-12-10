@@ -14,13 +14,14 @@
 
 ## 1. Q7 决定
 
-v0 支持 **3 个目标**，全部 little-endian、静态镜像、`panic=abort`、无动态链接：
+v0 支持 **4 个目标**，全部 little-endian、静态镜像、`panic=abort`、无动态链接：
 
 | # | target triple | 架构 | 数据模型 | 浮点 | 原子 | 典型用途 |
 |---|---|---|---|---|---|---|
 | T1 | `x86_64-unknown-linux-gnu` | x86_64 | LP64 (`char` signed) | SSE2 | 是 | QEMU/CI、内核模块原型 |
 | T2 | `thumbv7em-none-eabihf` | Cortex-M4F | ILP32 (`char` unsigned) | 硬浮点 | 32-bit exclusive（无 64-bit） | MCU 固件 |
 | T3 | `riscv32imac-unknown-none-elf` | RV32IMAC | ILP32 (`char` unsigned) | 软浮点 | A 扩展（32-bit） | RISC-V MCU |
+| T4 | `x86_64-windows` | x86_64 | LLP64（`long` 32-bit、`char` signed） | SSE2 | 是 | **S0″ SD7 占位**（F3 P-C：检查器/spec 面先行，产物后端留 S2——为 S1 bindgen/调用约定检查预铺；Windows 数据模型 LLP64 与 Linux LP64 的 `long` 宽度差异是调用约定检查的区分点） |
 
 - 其他目标（AArch64、RV64、Xtensa、MIPS…）**不在 v0**；新增目标必须先进本矩阵 + ABI 套件；
 - 所有目标默认 `no_std`、`panic=abort`、无 unwind；`agent` 的 hosted 运行时不是本矩阵的一部分；

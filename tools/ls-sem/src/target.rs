@@ -79,6 +79,24 @@ pub const THUMBV7EM: Target = Target {
     atomics: Atomics::U32,
 };
 
+pub const X86_64_WINDOWS: Target = Target {
+    // SD7 (08 s1, F3 P-C placeholder): x86_64-windows enters the target
+    // matrix as a CHECKER/SPEC placeholder (product backend stays for S2;
+    // pre-paves S1 bindgen / calling-convention checks). Windows x64 data
+    // model is LLP64: `long` is 32-bit (unlike Linux LP64); `char` signed.
+    triple: "x86_64-windows",
+    arch: "x86_64",
+    model: DataModel {
+        pointer_bits: 64,
+        long_bits: 32,
+        size_t_bits: 64,
+        char_signed: true,
+    },
+    endian: Endian::Little,
+    float: FloatAbi::Hard,
+    atomics: Atomics::U64,
+};
+
 pub const RISCV32IMAC: Target = Target {
     triple: "riscv32imac-unknown-none-elf",
     arch: "riscv32imac",
@@ -94,7 +112,7 @@ pub const RISCV32IMAC: Target = Target {
 };
 
 pub fn all() -> &'static [Target] {
-    &[X86_64_LINUX, THUMBV7EM, RISCV32IMAC]
+    &[X86_64_LINUX, THUMBV7EM, RISCV32IMAC, X86_64_WINDOWS]
 }
 
 pub fn by_triple(triple: &str) -> Option<Target> {
@@ -142,11 +160,30 @@ pub fn validate_config(
 }
 
 pub fn selftest() -> Result<(), String> {
-    if all().len() != 3 {
-        return Err("expected exactly three v0 targets".into());
+    if all().len() != 4 {
+        return Err("expected exactly four v0 targets".into());
     }
     if by_triple("aarch64-unknown-none").is_some() {
         return Err("unknown target accepted".into());
+    }
+    // SD7 (F3 P-C): the placeholder target must be reachable and its
+    // LLP64 long width must be asserted (the Windows data model's
+    // distinguishing feature vs Linux LP64).
+    let win = by_triple("x86_64-windows").ok_or("x86_64-windows missing from matrix")?;
+    if win.model.long_bits != 32 {
+        return Err("x86_64-windows long_bits must be 32 (LLP64)".into());
+    }
+    if win.model.char_signed != true {
+        return Err("x86_64-windows char must be signed".into());
+    }
+    if validate_config(win, Some(FloatAbi::Hard), Some(Atomics::U64), Some(Endian::Little)).is_err() {
+        return Err("x86_64-windows rejected a legal config".into());
+    }
+    // Soft float on a hard-float target is a legal LOWERING (the rule:
+    // may lower, never raise) - assert the reverse direction instead:
+    // big-endian on a little-endian target is rejected.
+    if validate_config(win, Some(FloatAbi::Hard), Some(Atomics::U64), Some(Endian::Big)).is_ok() {
+        return Err("x86_64-windows accepted big endian (capability raise)".into());
     }
     validate_config(
         THUMBV7EM,
