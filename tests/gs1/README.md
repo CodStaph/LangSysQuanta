@@ -40,7 +40,22 @@ rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/slab.rs -o <tmp>/slab.r
 unsafe-surface 种类数（3：deref-write/ptr-cast/field-access-raw）同级**——
 `LS-07` 首个数据点不劣于 Rust。
 
-其余试金石（环形缓冲/无锁队列/中断/MMIO/调度器）的 Rust 参照随 S0″
+## rust-ref/18-mmio-uart.rs
+
+MMIO 驱动试金石（`dossiers/mmio/accept.ls`，SD6/08 §1 试点三）的 Rust
+参照：typed MMIO 窗口（`MmioWindow::new(base, size)`）＋`store_u8`/
+`load_u8` 假 MMIO 寄存器文件（越界＝bus fault panic，与 L-Sys trap 同
+语义）。编译验证：
+
+```bash
+rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/18-mmio-uart.rs -o <tmp>/mmio.rlib
+```
+
+度量结论（SD6 交付）：unsafe 原语种类 **0**——L-Sys 试点 typed MMIO
+访问面（类型固定＝易失安全，UB-11 别名封死于类型面），与本参照安全
+访问路径同级。**D-GS1-3 试金石面 slab→MMIO 驱动已交付**（slab→无锁
+队列→MMIO 三枚已齐，余环形缓冲/中断/调度器随后续批）。
+（注：环形缓冲/中断/调度器试金石随后续批——S0″ 试点面已交付三枚。）
 交付补齐（D-GS1-3：阶段 0 仅 slab）。
 
 ## 维护规则

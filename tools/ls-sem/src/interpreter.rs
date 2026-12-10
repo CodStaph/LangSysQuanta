@@ -49,6 +49,10 @@ pub enum Value {
     Atomic(std::rc::Rc<std::cell::RefCell<i64>>),
     /// SD4: order token (`Order.SeqCst` path value).
     Order(String),
+    /// SD6 (08 milestone): typed MMIO window value - base + size
+    /// (the fake MMIO address space's window; UB-11 face: typed
+    /// MMIO access cannot alias-UB - the window is type-fixed).
+    Mmio { base: i64, size: usize },
     /// Function closure (name + captured env)
     Func { name: String, env: Env },
 }
@@ -68,6 +72,7 @@ impl Value {
             Value::Variant { .. } => "Variant",
             Value::Atomic(_) => "Atomic",
             Value::Order(_) => "Order",
+            Value::Mmio { .. } => "Mmio",
             Value::Func { .. } => "Fn",
         }
     }
@@ -110,6 +115,7 @@ impl fmt::Display for Value {
             }
             Value::Atomic(c) => write!(f, "Atomic({})", c.borrow()),
             Value::Order(o) => write!(f, "Order.{}", o),
+            Value::Mmio { base, size } => write!(f, "Mmio[{}..{}]", base, base + *size as i64),
             Value::Func { name, .. } => write!(f, "<fn {}>", name),
         }
     }
@@ -137,6 +143,10 @@ pub struct InterpState {
     /// SD5 (08 s1): ISR registry - irq level -> handler fn name
     /// (from #[irq(level = N)] fn decls; raise_irq dispatches here).
     pub isrs: BTreeMap<u64, String>,
+    /// SD6 (08 s1): fake MMIO register file - address(u64) -> value,
+    /// the interpreter's fake MMIO address space (07 s3.3 R4 pilot;
+    /// typed Mmio[T] values index into it after window checks).
+    pub mmio_regs: BTreeMap<i64, i64>,
     pub structs: BTreeMap<String, Vec<(String, String)>>, // name -> [(field_name, field_ty)]
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
@@ -177,6 +187,7 @@ impl Interpreter {
                 functions: BTreeMap::new(),
                 externs: BTreeMap::new(),
                 isrs: BTreeMap::new(),
+                mmio_regs: BTreeMap::new(),
                 structs: BTreeMap::new(),
                 enums: BTreeMap::new(),
                 step_count: 0,
@@ -647,6 +658,52 @@ impl Interpreter {
                         return InterpResult::Value(Value::Atomic(Rc::new(RefCell::new(v))));
                     }
                 }
+                // SD6 (08 milestone): Mmio.new(lo, hi) builtin - a typed
+                // MMIO window value (the fake MMIO address space's window;
+                // UB-11: typed MMIO access cannot alias-UB).
+                if let Expr::Field(inner, name, _) = callee.as_ref() {
+                    if name == "new" {
+                        if let Expr::Var(path) = inner.as_ref() {
+                            if path.len() == 1 && path[0] == "Mmio" {
+                                if args.len() != 2 {
+                                    return InterpResult::Trap(
+                                        "Mmio.new expects (lo, hi)".to_string(),
+                                    );
+                                }
+                                let lo = match self.eval_expr(&args[0]) {
+                                    InterpResult::Value(Value::Int(n)) => n,
+                                    InterpResult::Value(other) => {
+                                        return InterpResult::Trap(format!(
+                                            "Mmio.new lo is not an Int, found `{}`",
+                                            other.ty()
+                                        ));
+                                    }
+                                    other => return other,
+                                };
+                                let hi = match self.eval_expr(&args[1]) {
+                                    InterpResult::Value(Value::Int(n)) => n,
+                                    InterpResult::Value(other) => {
+                                        return InterpResult::Trap(format!(
+                                            "Mmio.new hi is not an Int, found `{}`",
+                                            other.ty()
+                                        ));
+                                    }
+                                    other => return other,
+                                };
+                                if hi <= lo {
+                                    return InterpResult::Trap(format!(
+                                        "Mmio.new window inverted or empty ({}..{})",
+                                        lo, hi
+                                    ));
+                                }
+                                return InterpResult::Value(Value::Mmio {
+                                    base: lo,
+                                    size: (hi - lo) as usize,
+                                });
+                            }
+                        }
+                    }
+                }
                 // SD4 (08 milestone): declared-struct constructor - `Type.new(args...)`
                 // builds a struct literal positionally (the checker's
                 // infer_struct_new twin).
@@ -721,6 +778,73 @@ impl Interpreter {
                                 return InterpResult::Value(Value::Array(Rc::new(RefCell::new(vec![Value::Int(0); n]))));
                             }
                         }
+                    }
+                }
+                // SD6: MMIO builtin methods on typed Mmio receivers - the
+                // fake MMIO address space (UB-11 face: typed MMIO access
+                // is the volatile-safe surface; window-checked at runtime).
+                if let Expr::Field(recv_expr, method, _) = callee.as_ref() {
+                    if method == "store_u8" || method == "load_u8" {
+                        let recv = match self.eval_expr(recv_expr) {
+                            InterpResult::Value(v) => v,
+                            other => return other,
+                        };
+                        if let Value::Mmio { base, size } = recv {
+                            let mut arg_vals = Vec::new();
+                            for arg in args {
+                                match self.eval_expr(arg) {
+                                    InterpResult::Value(v) => arg_vals.push(v),
+                                    other => return other,
+                                }
+                            }
+                            let off = match &arg_vals[0] {
+                                Value::Int(n) if *n >= 0 => *n as usize,
+                                other => {
+                                    return InterpResult::Trap(format!(
+                                        "MMIO offset is not a non-negative Int, found `{}`",
+                                        other.ty()
+                                    ));
+                                }
+                            };
+                            if off >= size {
+                                return InterpResult::Trap(format!(
+                                    "MMIO offset {} out of window [{}..{})",
+                                    off, base, base + size as i64
+                                ));
+                            }
+                            let addr = base + off as i64;
+                            return match method.as_str() {
+                                "store_u8" => {
+                                    if arg_vals.len() != 2 {
+                                        return InterpResult::Trap(
+                                            "store_u8 expects (offset, value)".to_string(),
+                                        );
+                                    }
+                                    let v = match &arg_vals[1] {
+                                        Value::Int(n) => *n,
+                                        other => {
+                                            return InterpResult::Trap(format!(
+                                                "store_u8 value is not an Int, found `{}`",
+                                                other.ty()
+                                            ));
+                                        }
+                                    };
+                                    self.state.mmio_regs.insert(addr, v);
+                                    InterpResult::Value(Value::Unit)
+                                }
+                                _ => {
+                                    if arg_vals.len() != 1 {
+                                        return InterpResult::Trap(
+                                            "load_u8 expects (offset)".to_string(),
+                                        );
+                                    }
+                                    let v = *self.state.mmio_regs.get(&addr).unwrap_or(&0);
+                                    InterpResult::Value(Value::Int(v))
+                                }
+                            };
+                        }
+                        // Not an MMIO window - fall through to the normal
+                        // call path (the field access then traps honestly).
                     }
                 }
                 // SD4: atomic method dispatch - `cell.op(args)` where the
@@ -1513,6 +1637,26 @@ pub fn selftest() -> Result<(), String> {
         // old=10, cell=15 -> 25
         InterpResult::Value(Value::Int(25)) => {}
         other => return Err(format!("test 9 failed: {:?}", other)),
+    }
+
+    // Test 13 (SD6): MMIO builtin echo - store_u8/load_u8 through the
+    // fake MMIO address space (TX register echo; window-checked).
+    let src = "fn uart_tx(r: Mmio[Int]) -> Int eff(Hw) { r.store_u8(0, 65); r.load_u8(0) }\nfn main() -> Int eff(Hw) { let dev = Mmio.new(4096, 4104); uart_tx(dev) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Value(Value::Int(65)) => {}
+        other => return Err(format!("test 13 failed: {:?}", other)),
+    }
+
+    // Test 14 (SD6): MMIO window out-of-bounds - an offset past the
+    // window traps (bus fault mirror; defined runtime behavior).
+    let src = "fn main() -> Int eff(Hw) { let dev = Mmio.new(4096, 4100); dev.store_u8(8, 1) }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Trap(_) => {}
+        other => return Err(format!("test 14 failed: expected trap, got {:?}", other)),
     }
 
     // Test 12 (SD5): IRQ injection - raise_irq dispatches to the ISR

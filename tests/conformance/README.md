@@ -59,7 +59,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：47 条，全部由 **ls-sem** 判定（含期望码）：
+- `reject/`：48 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -112,6 +112,9 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   `E-LS-RACE-lockfree-plain-access.ls`（无锁试点边界：绕原子
   方法 plain 访问 shared 原子单元格——dossiers/lockfree/reject.ls
   的机器面镜像）；
+  SD6 新增（2026-12-11，UB-11 MMIO 面）：
+  `E-LS-TYPE-mmio-non-window.ls`（MMIO 内建方法在非 Mmio[T] 接收者
+  上——typed MMIO 访问＝易失安全面；dossiers/mmio/reject.ls 的机器面镜像）；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、

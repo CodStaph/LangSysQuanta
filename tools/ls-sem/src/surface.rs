@@ -4368,6 +4368,23 @@ impl Checker {
         if path_key.as_deref() == Some("Array.zeroed") {
             return Inferred::plain(self.fresh_var());
         }
+        // SD6 (08 s1): Mmio.new(lo, hi) builtin constructor - a typed
+        // MMIO window value (the surface spelling of an Mmio[T, lo..hi]
+        // value; UB-11: typed MMIO access cannot alias-UB - the window
+        // is the type-fixed volatile face).
+        if path_key.as_deref() == Some("Mmio.new") {
+            if args.len() != 2 {
+                self.error("E-LS-ARITY", whole.span, "Mmio.new expects (lo, hi)");
+                return Inferred::plain(Ty::Error);
+            }
+            let lo = self.infer(&args[0], ctx, effects);
+            let hi = self.infer(&args[1], ctx, effects);
+            if matches!(&lo.ty, Ty::Int) && matches!(&hi.ty, Ty::Int) {
+                return Inferred::plain(Ty::Named("Mmio".to_string(), vec![lo.ty]));
+            }
+            self.error("E-LS-TYPE", whole.span, "Mmio.new expects (Int, Int)");
+            return Inferred::plain(Ty::Error);
+        }
         // SD5 (08 s1): raise_irq(level, arg) builtin - the interpreter's
         // injectable IRQ model: dispatches to the ISR registered for that
         // level (07 s3.2 R3 interrupt pilot; the single-threaded injection
@@ -4443,6 +4460,39 @@ impl Checker {
         }
         // Method call: receiver.push(value) / receiver.release() / receiver.len.
         if let ExprKind::Field(recv, method) = &callee.kind {
+            // SD6 (08 s1): MMIO builtin methods on typed Mmio receivers
+            // (UB-11 face: typed MMIO access is the volatile-safe
+            // surface - the window is type-fixed; the interpreter's
+            // fake MMIO address space mirrors it at runtime).
+            if method == "store_u8" || method == "load_u8" {
+                let recv_ty = self.infer(recv, ctx, effects).ty;
+                let is_mmio = matches!(&recv_ty, Ty::Named(n, _) if n == "Mmio");
+                if !is_mmio {
+                    self.error(
+                        "E-LS-TYPE",
+                        whole.span,
+                        format!("`{}` receiver is not a typed MMIO window", method),
+                    );
+                    return Inferred::plain(Ty::Error);
+                }
+                if method == "store_u8" {
+                    if args.len() != 2 {
+                        self.error("E-LS-ARITY", whole.span, "store_u8 expects (offset, value)");
+                        return Inferred::plain(Ty::Error);
+                    }
+                    let _ = self.infer(&args[0], ctx, effects);
+                    let _ = self.infer(&args[1], ctx, effects);
+                    effects.insert("Hw".to_string());
+                    return Inferred::plain(Ty::Unit);
+                }
+                if args.len() != 1 {
+                    self.error("E-LS-ARITY", whole.span, "load_u8 expects (offset)");
+                    return Inferred::plain(Ty::Error);
+                }
+                let _ = self.infer(&args[0], ctx, effects);
+                effects.insert("Hw".to_string());
+                return Inferred::plain(Ty::Int);
+            }
             // `Region.allocator()` yields an `Alloc[Region]` handle bound to
             // that region, so `handle.alloc(v)` can be attributed to it.
             if method == "allocator" {
