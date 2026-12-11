@@ -61,6 +61,13 @@ int64_t main(
     return twice(5);
 }
 
+// --- the static stack analysis (S2-4) ---
+// fn frame estimate (bytes; locals + params, 8/slot)
+//   add : 16 bytes
+//   twice : 8 bytes
+//   main : 8 bytes
+
+
 // --- the IRQ registrations (S2-3) ---
 static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }
 static void irq_regs_init(void) {

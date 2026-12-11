@@ -351,6 +351,183 @@ pub fn emit_c(fprog: &Program) -> String {
     emit_c_target(fprog, CodegenTarget::Windows)
 }
 
+/// The static stack analysis (S2-4): per-function frame size
+/// estimate (locals + args, 8 bytes per slot - the skeleton's
+/// model) and the call graph's direct-recursion detection.
+pub struct StackReport {
+    /// fn name -> estimated frame bytes
+    pub frames: Vec<(String, usize)>,
+    /// the directly-recursive fns (call themselves) - each needs
+    /// #[recursion(bound)] or the codegen refuses (E-LS-RECURSION's
+    /// backend face)
+    pub recursive: Vec<String>,
+}
+
+/// Walk the call graph: fn A calls fn B (a Call whose callee
+/// resolves to B's name). Direct recursion = A -> A (the skeleton
+/// detects direct only; the indirect face is S2-6's matrix).
+pub fn stack_analysis(fprog: &Program) -> StackReport {
+    let mut calls: Vec<(String, String)> = Vec::new();
+    for item in &fprog.items {
+        if let Item::Fn(f) = item {
+            for stmt in &f.body.stmts {
+                collect_calls_stmt(stmt, &f.name, &mut calls);
+            }
+            if let Some(tail) = &f.body.tail {
+                collect_calls(tail, &f.name, &mut calls);
+            }
+        }
+    }
+    let mut recursive: Vec<String> = Vec::new();
+    for (caller, callee) in &calls {
+        if caller == callee && !recursive.contains(callee) {
+            recursive.push(callee.clone());
+        }
+    }
+    let mut frames: Vec<(String, usize)> = Vec::new();
+    for item in &fprog.items {
+        if let Item::Fn(f) = item {
+            let mut size = f.params.len() * 8;
+            for stmt in &f.body.stmts {
+                size += stack_stmt(stmt);
+            }
+            if let Some(tail) = &f.body.tail {
+                size += stack_expr(tail);
+            }
+            frames.push((f.name.clone(), size));
+        }
+    }
+    StackReport { frames, recursive }
+}
+
+fn stack_stmt(stmt: &Stmt) -> usize {
+    use Stmt::*;
+    match stmt {
+        Let { .. } => 8,
+        BlockStmt(b, _) => {
+            let mut n = 0;
+            for s in &b.stmts {
+                n += stack_stmt(s);
+            }
+            n
+        }
+        Region { body, .. } | Unsafe { body, .. } | ComptimeBlock(body, _) => {
+            let mut n = 0;
+            for s in &body.stmts {
+                n += stack_stmt(s);
+            }
+            n
+        }
+        _ => 0,
+    }
+}
+
+fn stack_expr(expr: &Expr) -> usize {
+    use Expr::*;
+    match expr {
+        Call { args, .. } => args.iter().map(stack_expr).sum(),
+        Binary { left, right, .. } => stack_expr(left) + stack_expr(right),
+        Field(base, _, _) => stack_expr(base),
+        _ => 0,
+    }
+}
+
+fn collect_calls(expr: &Expr, caller: &str, calls: &mut Vec<(String, String)>) {
+    use Expr::*;
+    match expr {
+        Call { callee, .. } => {
+            if let Var(path) = callee.as_ref() {
+                if let Some(name) = path.last() {
+                    calls.push((caller.to_string(), name.clone()));
+                }
+            }
+        }
+        Binary { left, right, .. } => {
+            collect_calls(left, caller, calls);
+            collect_calls(right, caller, calls);
+        }
+        Field(base, _, _) => collect_calls(base, caller, calls),
+        If { cond, then_blk, else_blk, .. } => {
+            collect_calls(cond, caller, calls);
+            collect_calls_block(then_blk, caller, calls);
+            if let Some(b) = else_blk {
+                collect_calls_block(b, caller, calls);
+            }
+        }
+        While { cond, body, .. } => {
+            collect_calls(cond, caller, calls);
+            collect_calls_block(body, caller, calls);
+        }
+        For { iter, body, .. } => {
+            collect_calls(iter, caller, calls);
+            collect_calls_block(body, caller, calls);
+        }
+        Tuple(es, _) | Array(es, _) => {
+            for e in es {
+                collect_calls(e, caller, calls);
+            }
+        }
+        // Match arms' calls: a refinement (the skeleton's _ arm
+        // covers the common shapes)
+        _ => {}
+    }
+}
+
+fn collect_calls_block(b: &frontend::Block, caller: &str, calls: &mut Vec<(String, String)>) {
+    for s in &b.stmts {
+        collect_calls_stmt(s, caller, calls);
+    }
+    if let Some(t) = &b.tail {
+        collect_calls(t, caller, calls);
+    }
+}
+
+fn collect_calls_stmt(stmt: &Stmt, caller: &str, calls: &mut Vec<(String, String)>) {
+    use Stmt::*;
+    match stmt {
+        Let { init, .. } => {
+            if let Some(e) = init {
+                collect_calls(e, caller, calls);
+            }
+        }
+        ExprStmt(expr, _) => collect_calls(expr, caller, calls),
+        BlockStmt(b, _) => {
+            for s in &b.stmts {
+                collect_calls_stmt(s, caller, calls);
+            }
+            if let Some(t) = &b.tail {
+                collect_calls(t, caller, calls);
+            }
+        }
+        Region { body, .. } | Unsafe { body, .. } | ComptimeBlock(body, _) => {
+            for s in &body.stmts {
+                collect_calls_stmt(s, caller, calls);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The #[recursion(bound = N)] bound of an fn (None when absent).
+fn recursion_bound(f: &frontend::FnDef) -> Option<u32> {
+    for a in &f.attrs {
+        if a.name == "recursion" {
+            if let frontend::AttrKind::Paren(args) = &a.kind {
+                for arg in args {
+                    if arg.name.as_deref() == Some("bound") {
+                        if let frontend::AttrArgValue::Expr(frontend::Expr::Lit(
+                                frontend::Literal::Int(v))) = &arg.value
+                        {
+                            return Some(*v as u32);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Emit the whole program as C for a target (the codegen entry
 /// with the target face).
 pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
@@ -395,6 +572,23 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     irq_regs.push((level, format!("irq_isr_{}", level)));
                     continue 'item;
                 }
+                // S2-4: the recursion guard - a direct-recursive fn
+                // needs #[recursion(bound = N)]; the bound rides as a
+                // depth counter in C (the static analysis's runtime
+                // face). Without the attr the codegen refuses
+                // (E-LS-RECURSION's backend face).
+                let report = stack_analysis(fprog);
+                if report.recursive.contains(&f.name) {
+                    if recursion_bound(f).is_none() {
+                        eprintln!(
+                            "ls-sem codegen: E-LS-RECURSION (backend face): \
+                             fn {} is directly recursive without #[recursion(bound)]",
+                            f.name);
+                        return String::new();
+                    }
+                    out.push_str(&format!(
+                        "static int {}_depth = 0;\n", f.name));
+                }
                 // main carries its value in the exit code (the
                 // windows face's observable-output channel); the linux
                 // face routes main's value through _start -> ls_exit
@@ -410,8 +604,11 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     .collect();
                 out.push_str(&args.join(", "));
                 out.push_str(") {\n");
-                if f.name == "twice" {
-                    eprintln!("DEBUG twice stmt0={:?}", f.body.stmts.first());
+                if report.recursive.contains(&f.name) {
+                    let bound = recursion_bound(f).unwrap_or(1024);
+                    out.push_str(&format!(
+                        "    if (++{}_depth > {}) {{ ls_panic(\"recursion bound\"); }}\n",
+                        f.name, bound));
                 }
                 for stmt in &f.body.stmts {
                     emit_stmt(stmt, &mut out);
@@ -437,6 +634,19 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
     // the IRQ vector table (the raise_irq dispatch's target; the
     // linux face's kernel face)
     if target == CodegenTarget::Linux {
+        out.push_str("\n// --- the static stack analysis (S2-4) ---\n");
+        let report = stack_analysis(fprog);
+        out.push_str("// fn frame estimate (bytes; locals + params, 8/slot)\n");
+        for (name, size) in &report.frames {
+            out.push_str(&format!("//   {} : {} bytes\n", name, size));
+        }
+        if !report.recursive.is_empty() {
+            out.push_str("// direct recursion (depth-guarded by #[recursion(bound)]):\n");
+            for name in &report.recursive {
+                out.push_str(&format!("//   {} : depth-guarded\n", name));
+            }
+        }
+        out.push_str("\n");
         out.push_str("\n// --- the IRQ registrations (S2-3) ---\n");
         out.push_str("static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }\n");
         out.push_str("static void irq_regs_init(void) {\n");

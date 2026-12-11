@@ -241,6 +241,11 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
             let c = codegen::emit_c_target(&fprog, target);
+            if c.is_empty() {
+                // the codegen refused (a recursion guard fired -
+                // E-LS-RECURSION's backend face)
+                return ExitCode::from(1);
+            }
             println!("{}", c);
             ExitCode::SUCCESS
         }
