@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""gbnf-load-check: S1-4 (09 plan) - GBNF engine load-face validation.
+
+spec/elaboration.md ﾧ4: GBNF is the mechanical derivation of the EBNF
+(the single syntax authority); the constrained-decoding engine loads it.
+This gate validates the load face:
+
+  1. spec/langSysQuanta.gbnf exists and regenerates identically
+     (tools/ebnf-parse --gbnf golden - reuse the same generation);
+  2. the file parses into a rule set (each rule: `name ::= rhs`);
+  3. every nonterminal referenced on a rhs is defined by some rule
+     (the EBNF header's self-check criterion: no undefined references);
+  4. the rule count matches the EBNF's production count contract
+     (the header records the v2.3 count - 119 productions; the GBNF
+     mechanical mapping may merge epsilon alternatives, so the count
+     contract is >= the EBNF's, reported not gated).
+
+Usage: python tools/gbnf-load-check
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GBNF = ROOT / "spec" / "langSysQuanta.gbnf"
+EBNF = ROOT / "spec" / "langSysQuanta.ebnf"
+
+RULE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*) ::= (.*)$")
+# nonterminals in a rhs: tokens that are not terminals (quoted) and not
+# operators (* ? | ( ) ,)
+# rhs tokens: quoted terminals, character classes [..] (the GBNF extension
+# for constrained decoding - one terminal), nonterminal words, operators.
+RHS_TOKEN_RE = re.compile(r'"[^"]*"|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*|\*|\?|\||[(),]')
+
+
+def main() -> int:
+    errors: list[str] = []
+
+    if not GBNF.is_file():
+        print("gbnf-load-check: FAIL - spec/langSysQuanta.gbnf missing")
+        return 1
+
+    # 1. regeneration identity (golden)
+    gen = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "ebnf-parse"), "--gbnf"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if gen.returncode != 0:
+        print(f"gbnf-load-check: FAIL - ebnf-parse --gbnf: {gen.stderr[:200]}")
+        return 1
+    if gen.stdout != GBNF.read_text(encoding="utf-8"):
+        errors.append("generated GBNF != spec/langSysQuanta.gbnf (run ebnf-parse --gbnf)")
+
+    # 2. rule-set parse
+    rules: dict[str, str] = {}
+    order: list[str] = []
+    for ln, line in enumerate(GBNF.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("(*") or line.startswith("//"):
+            continue
+        if line.startswith("#"):
+            continue  # generator header
+        m = RULE_RE.match(line)
+        if not m:
+            errors.append(f"line {ln}: not a rule: {line[:60]!r}")
+            continue
+        name, rhs = m.group(1), m.group(2)
+        if name in rules:
+            errors.append(f"line {ln}: duplicate rule {name}")
+        rules[name] = rhs
+        order.append(name)
+
+    # 3. undefined-reference check
+    for name, rhs in rules.items():
+        for tok in RHS_TOKEN_RE.findall(rhs):
+            if tok.startswith('"') or tok.startswith("[") or tok in ("*", "?", "|", "(", ")", ","):
+                continue
+            if tok not in rules:
+                errors.append(f"rule {name}: undefined nonterminal {tok!r}")
+
+    # 4. count report
+    print(f"gbnf-load-check: loaded {len(rules)} rules from "
+          f"spec/langSysQuanta.gbnf")
+    eb = EBNF.read_text(encoding="utf-8")
+    m = re.search(r"v2\.3，(\d+) 个产生式", eb) or re.search(r"(\d+) 个产生式", eb)
+    if m:
+        print(f"  EBNF production contract: {m.group(1)} "
+              f"(GBNF rules {len(rules)} - mechanical merge delta reported)")
+
+    if errors:
+        for e in errors[:20]:
+            print(f"  LOAD ERROR: {e}")
+        print("gbnf-load-check: FAIL")
+        return 1
+    print("gbnf-load-check: PASS (engine load face: parses, references closed)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

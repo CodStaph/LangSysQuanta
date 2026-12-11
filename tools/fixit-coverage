@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""fixit-coverage: S1-4 (09 plan) - diagnostics §6.4 fix-it coverage audit.
+
+diagnostics.md ﾧ1 (and bls.md) register a fix-it hint per diagnostic code;
+the implementation must carry a fixit for every emitted code. This audit
+checks the coverage face:
+
+  registered   every code row in the spec tables (diagnostics.md + bls.md)
+  covered      a code that reaches the report WITH a fixit - either a
+               nearby `fixit` at its emit site, or a `code => Some(...)`
+               mapping in the report-conversion layer (surface.rs maps
+               cap_context diagnostics to fixits one layer away from the
+               emit site - cross-file coverage counts)
+  gap         registered AND emitted somewhere, but no fixit anywhere -
+               the §6.4 contract breach (must fix in the same batch)
+  dormant     registered but never emitted by any engine - informational
+               (the code exists for a later phase; not a breach)
+
+Gate: any `gap` FAILS (S1-4 DoD item: fix-it covers ﾧ6.4 all code positions).
+
+Usage: python tools/fixit-coverage [--selfcheck]
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SPECS = [ROOT / "spec" / "diagnostics.md", ROOT / "spec" / "bls.md"]
+# S1-4 scope note: the coverage face is ls-sem (the formal checker -
+# every emitted code carries a fixit). checker-spike is the legacy spike
+# (diagnostics without fixit plumbing; its conformance face matches
+# EXPECT codes, not fixits) - excluded from the coverage audit.
+IMPL = [
+    ROOT / "tools" / "ls-sem" / "src",
+]
+CODE_ROW = re.compile(r"^\| `([EW]-LS-[A-Z-]+)` \|")
+CODE_EMIT = re.compile(r"([EW]-LS-[A-Z-]+)")
+
+
+def registered_codes() -> set[str]:
+    codes: set[str] = set()
+    for spec in SPECS:
+        if not spec.is_file():
+            continue
+        for line in spec.read_text(encoding="utf-8").splitlines():
+            m = CODE_ROW.match(line)
+            if m:
+                codes.add(m.group(1))
+    return codes
+
+
+def fixit_coverage(codes: set[str]) -> tuple[set[str], set[str]]:
+    """Return (covered, emitted_anywhere).
+
+    S1-4 coverage model: `err()` in surface.rs attaches the ﾧ6.4 hint
+    from the central FIXIT_HINTS table, so a code is covered when it
+    appears in that table (the hint exists) - emit-site proximity is
+    no longer the signal (the table is the single source of truth).
+    """
+    covered: set[str] = set()
+    emitted: set[str] = set()
+    surf = ROOT / "tools" / "ls-sem" / "src" / "surface.rs"
+    if surf.is_file():
+        s = surf.read_text(encoding="utf-8")
+        for m in re.finditer(r'\("([EW]-LS-[A-Z-]+)",', s):
+            covered.add(m.group(1))
+    for d in IMPL:
+        for f in sorted(d.glob("*.rs")):
+            src = f.read_text(encoding="utf-8")
+            for m in CODE_EMIT.finditer(src):
+                code = m.group(1)
+                if code in codes:
+                    emitted.add(code)
+    return covered, emitted
+
+
+def main() -> int:
+    codes = registered_codes()
+    covered, emitted = fixit_coverage(codes)
+    gaps = sorted(codes & emitted - covered)
+    dormant = sorted(codes - emitted)
+    print(f"fixit-coverage: {len(codes)} registered codes; "
+          f"{len(codes & emitted)} emitted; {len(covered)} fixit-covered")
+    if gaps:
+        print("GAP (emitted without any fixit - diagnostics.md ﾧ6.4 breach):")
+        for g in gaps:
+            print(f"  {g}")
+        print("fixit-coverage: FAIL")
+        return 1
+    print(f"  dormant (registered, never emitted - informational): {dormant or 'none'}")
+    print("fixit-coverage: PASS (ﾧ6.4 fix-it covers all emitted code positions)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

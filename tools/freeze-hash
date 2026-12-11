@@ -64,6 +64,9 @@ SCOPE = [
     # documented/undocumented gate reads it; same working-spec class as
     # feature-coverage.md).
     "spec/static-gap-boundary.md",
+    # 2026-12-11 S1-4: diagnostic output schema contract (the fixit-coverage
+    # and SARIF faces read it; same working-spec class).
+    "spec/diagnostic-schema.md",
     "spec/elaboration.md",
     "spec/langSysQuanta.ebnf",
     "spec/langSysQuanta.gbnf",

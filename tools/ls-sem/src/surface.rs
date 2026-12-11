@@ -1031,12 +1031,80 @@ fn lex(src: &str) -> Result<Vec<Token>, Diagnostic> {
     Ok(out)
 }
 
+/// S1-4 (09 plan): the ﾧ6.4 fix-it hint table - one hint per
+/// registered diagnostic code (diagnostics.md / bls.md rows).
+/// `err()` looks this up and attaches the hint automatically, so
+/// every emitted code carries its ﾧ6.4 fix-it (LS-P12/LS-P17:
+/// common errors carry at least one fix-it).
+static FIXIT_HINTS: &[(&str, &str)] = &[
+    ("E-LS-REGION-ESCAPE", "改 `val`/复制/改 `Alloc[Heap]`"),
+    ("E-LS-ALIAS", "缩短借用/改 `val`/`cell`"),
+    ("E-LS-ESCAPE", "提升 region/复制"),
+    ("E-LS-RACE", "改 `iso`/`val`/`shared`"),
+    ("E-LS-CAP", "补 `Cap[...]`/缩小范围"),
+    ("E-LS-UNSAFE", "包 `unsafe`"),
+    ("E-LS-INIT", "初始化/`MaybeUninit`"),
+    ("E-LS-MOVE", "复制/重排/改 `iso`"),
+    ("E-LS-MODE", "改 `val`/复制/返回所有权值"),
+    ("E-LS-UNIQ", "`recover`/复制"),
+    ("E-LS-DROP", "显式 `release`"),
+    ("E-LS-EFFECT", "补 `eff(...)`"),
+    ("E-LS-LAYOUT", "改 `#[repr]`"),
+    ("E-LS-ABI", "改 `extern \"C\"` 签名/ABI 字符串"),
+    ("E-LS-BOUNDS", "加长度检查/契约"),
+    ("E-LS-OVERFLOW", "`wrapping_*`/`checked_*`"),
+    ("E-LS-RECURSION", "改迭代/展开"),
+    ("E-LS-COMPTIME", "结构化递归/移出运行时"),
+    ("E-LS-PROV", "补契约/`Witness`"),
+    ("E-LS-IRQ", "调整 rank/移出 ISR"),
+    ("E-LS-MATCH", "补分支/改模式"),
+    ("E-LS-FOR", "换迭代协议对象/改索引遍历"),
+    ("E-LS-TYPE", "修正注解或实参类型"),
+    ("E-LS-UNBOUND", "先声明或修正名称"),
+    ("E-LS-UNKNOWN-TYPE", "改用已定义类型或先定义"),
+    ("E-LS-UNKNOWN-FIELD", "修正字段名或补字段"),
+    ("E-LS-TRAIT", "使用已知 bound"),
+    ("E-LS-REGION", "内层 region 改名"),
+    ("E-LS-QUESTION", "修正传播链或返回类型"),
+    ("E-LS-INFER", "补类型注解或推断上下文"),
+    ("E-LS-ALLOC", "降低容量或调整 `--arena-budget`"),
+    ("E-LS-PARSE", "修正语法"),
+    ("E-LS-SLICE", "修正边界/延长生命周期"),
+    ("E-LS-ARITY", "修正实参/签名"),
+    ("E-LS-DUP", "改名/合并"),
+    ("E-LS-BUFFER-CAP", "扩容 / `push` 前检查 `len < cap`"),
+    ("W-LS-MONO-SIZE", "用 `dyn`/拆分泛型"),
+    ("E-LS-STATIC", "改 `val`/`shared`/`cell`"),
+    ("E-LS-ERROR-SIZE", "合并/`Other(u16)`"),
+    ("E-LS-TRUST", "补审计元数据/重新审计"),
+    ("E-LS-PROFILE", "改依赖/加 `#[boundary]`"),
+    ("E-LS-COHERENCE", "用 newtype/本地 trait/`#[sealed]`"),
+    ("E-LS-LEAK", "加 `defer`/显式 `release`"),
+    ("E-LS-STACK", "降低 bound/改显式栈"),
+    ("E-LS-CAPCTX", "收紧 `#[cap]`/显式参数"),
+    ("E-LS-ATTR", "删除属性或改用封闭集内的属性"),
+    ("E-LS-DIAL", "补 `requires`/CI 证据"),
+    ("W-LS-STACK", "改迭代/加 `#[stack(n)]`"),
+    ("W-LS-UNSAFE-DENSITY", "审查/重构"),
+    ("W-LS-NONDET", "标 `#[nondet]`"),
+    ("W-LS-OVERFLOW", "`checked_*`"),
+    ("W-LS-FIXIT-UNSAFE", "人工处理"),
+    ("W-LS-WCET", "缩短临界区/拆分函数"),
+    ("E-LS-UNSUPPORTED", "改用 B-LS 子集 / 等待实现"),
+    ("E-LS-MAIN", "修正 `main` 签名"),
+    ("E-LS-NO-IMPL", "为该类型写 `impl Eq/Ord/Add for T`（R3.6 两行机读：位置 + fix-it）"),
+];
+
 fn err(code: &'static str, start: usize, end: usize, msg: impl Into<String>) -> Diagnostic {
+    let fixit = FIXIT_HINTS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, h)| h.to_string());
     Diagnostic {
         code,
         span: Span::new(start, end),
         message: msg.into(),
-        fixit: None,
+        fixit,
     }
 }
 
