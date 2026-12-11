@@ -83,8 +83,20 @@ rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/20-interrupt.rs -o <tmp
 度量结论（SD7 交付）：unsafe 原语种类 **0**——ISR 声明＋注入派发＋共享
 交换三面安全子集内，与本参照全程安全同级。
 
-（注：调度器试金石随后续批——S0″ 试点面已交付环形缓冲/中断两枚，
-五试金石 Rust 参照臂五枚全齐：slab／无锁队列／环形缓冲／中断／MMIO（GS1 判决 run 口径以 00 §9 为准，§8 裁定 4 已裁定）。）
+## rust-ref/21-scheduler.rs
+
+调度器试金石（GS1 #21；`dossiers/scheduler/accept.ls`，SD9 后续面）的 Rust
+参照：`Scheduler`（任务剩余量子＋就绪环 `Vec`＋`run` 主循环——round-robin
+派发至 done==9）。编译验证：
+
+```bash
+rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/21-scheduler.rs -o <tmp>/sch.rlib
+```
+
+度量结论（SD9 交付）：unsafe 原语种类 **0**——任务表＋就绪环＋派发链
+全安全子集，与本参照全程安全同级。**六面试金石全齐**（slab／无锁队列／
+环形缓冲／中断／MMIO／调度器——GS1 判决集五枚之外的后续面试金石，
+unsafe-surface 种类均 0）。
 
 ## 维护规则
 

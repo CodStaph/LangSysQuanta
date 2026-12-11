@@ -515,7 +515,22 @@ impl Interpreter {
                 InterpResult::Value(Value::Unit)
             }
             FStmt::ExprStmt(expr, _) => self.eval_expr(expr),
-            FStmt::BlockStmt(block, _) => self.exec_block(&block.stmts),
+            FStmt::BlockStmt(block, _) => {
+                // Block statements from the block-expr path (if/while/
+                // for/loop/match as statements) carry their expression
+                // in `tail` with empty stmts; function bodies carry
+                // their result as an ExprStmt tail (handled by
+                // exec_block). Evaluate the block tail when the stmts
+                // produced no value (the block_expr shape).
+                let r = self.exec_block(&block.stmts);
+                if let (Some(tail), InterpResult::Value(Value::Unit)) =
+                    (&block.tail, &r)
+                {
+                    self.eval_expr(tail)
+                } else {
+                    r
+                }
+            }
             FStmt::Region { body, .. } => {
                 self.exec_block(&body.stmts)
             }
@@ -1171,7 +1186,7 @@ impl Interpreter {
                 }
                 InterpResult::Value(Value::Array(Rc::new(RefCell::new(vals))))
             }
-            Expr::If { cond, then_blk, .. } => {
+            Expr::If { cond, then_blk, else_blk, .. } => {
                 let cond_val = match self.eval_expr(cond) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -1184,9 +1199,63 @@ impl Interpreter {
                 if cond_bool {
                     // Return tail of then block
                     self.exec_block(&then_blk.stmts)
+                } else if let Some(else_blk) = else_blk {
+                    // else / else-if chains: the else block's tail is
+                    // itself an if-expression (parse shape) - run the
+                    // stmts then evaluate the block tail (the nested
+                    // if), mirroring the BlockStmt handling.
+                    let r = self.exec_block(&else_blk.stmts);
+                    if let (Some(tail), InterpResult::Value(Value::Unit)) =
+                        (&else_blk.tail, &r)
+                    {
+                        self.eval_expr(tail)
+                    } else {
+                        r
+                    }
                 } else {
                     InterpResult::Value(Value::Unit)
                 }
+            }
+            // While loop (scheduler pilot, SD9): eval the condition
+            // (Bool or non-zero Int truthiness, mirroring Expr::If) and
+            // run the body until it goes false. The checker has handled
+            // While since W1 (surface Stmt::While); the interpreter
+            // surface lagged - `while` parsed as an expression but never
+            // looped (silently returned Unit).
+            Expr::While { cond, body, .. } => {
+                loop {
+                    let cond_val = match self.eval_expr(cond) {
+                        InterpResult::Value(v) => v,
+                        other => return other,
+                    };
+                    let cond_bool = match cond_val {
+                        Value::Bool(b) => b,
+                        Value::Int(n) => n != 0,
+                        _ => {
+                            return InterpResult::Trap(
+                                "while condition is not bool".to_string(),
+                            )
+                        }
+                    };
+                    if !cond_bool {
+                        break;
+                    }
+                    // The body block may carry its last expression as a
+                    // tail (parse_block shape) - exec_block handles
+                    // ExprStmt tails but not block.tail; mirror the
+                    // BlockStmt handling here.
+                    let r = self.exec_block(&body.stmts);
+                    match (&body.tail, r) {
+                        (Some(tail), InterpResult::Value(Value::Unit)) => {
+                            match self.eval_expr(tail) {
+                                InterpResult::Value(_) => {}
+                                other => return other,
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                InterpResult::Value(Value::Unit)
             }
             Expr::Return(value, _) => {
                 let v = match value {
@@ -1647,6 +1716,18 @@ pub fn selftest() -> Result<(), String> {
     match interp.run(&program) {
         InterpResult::Value(Value::Int(65)) => {}
         other => return Err(format!("test 13 failed: {:?}", other)),
+    }
+
+    // Test 15 (SD9): while loop - the interpreter surface lagged the
+    // checker (While parsed as a block-expr but the body never ran:
+    // the BlockStmt tail was dropped and Expr::If ignored else). A
+    // countdown loop now terminates with the right value.
+    let src = "fn main() -> Int { let a = 0; while (a < 3) { a = a + 1; } a }";
+    let program = crate::frontend::parse(src).map_err(|e| e.message)?;
+    let mut interp = Interpreter::new();
+    match interp.run(&program) {
+        InterpResult::Value(Value::Int(3)) => {}
+        other => return Err(format!("test 15 failed: {:?}", other)),
     }
 
     // Test 14 (SD6): MMIO window out-of-bounds - an offset past the
