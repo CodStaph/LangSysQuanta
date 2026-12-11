@@ -6,6 +6,8 @@ use std::process::ExitCode;
 use ls_sem::abi::{layout, map_scalar, CType};
 use ls_sem::cap_context::{Capability, Knobs, Module, ModuleTree};
 use ls_sem::surface::{check_source, line_col, CheckOptions};
+use ls_sem::frontend;
+use ls_sem::codegen;
 use ls_sem::target::{all, by_triple};
 use ls_sem::{demo_bad, selftest};
 
@@ -183,6 +185,40 @@ fn main() -> ExitCode {
             for d in diags {
                 println!("  {}: {}", d.code, d.message);
             }
+            ExitCode::SUCCESS
+        }
+        "codegen" => {
+            // S2-1: the minimal backend skeleton (checker -> C)
+            let Some(path) = args.get(1) else {
+                eprintln!("ls-sem codegen: missing file");
+                return ExitCode::from(2);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ls-sem codegen: cannot read {:?}: {}", path, e);
+                    return ExitCode::from(2);
+                }
+            };
+            let fprog = match frontend::parse(&src) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("ls-sem codegen: parse failed: {}", e);
+                    return ExitCode::from(2);
+                }
+            };
+            // the checker first: codegen consumes checker-validated ASTs
+            let opts = CheckOptions::default();
+            let report = check_source(&src, opts);
+            if !report.diagnostics.is_empty() {
+                for d in &report.diagnostics {
+                    eprintln!("{}", d);
+                }
+                eprintln!("ls-sem codegen: refusing - the source has checker diagnostics");
+                return ExitCode::from(1);
+            }
+            let c = codegen::emit_c(&fprog);
+            println!("{}", c);
             ExitCode::SUCCESS
         }
         "check" => {

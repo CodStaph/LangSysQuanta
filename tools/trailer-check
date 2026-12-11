@@ -34,6 +34,9 @@ PLANS = [
     # 2026-12-11 S1: the S1 execution plan (live task table - S1-1..S1-8;
     # same task-universe class as the S-/S0' plans).
     ROOT / "09-S1-执行计划.md",
+    # 2026-12-11 S2: the S2 execution plan (live task table - S2-1..S2-8;
+    # same task-universe class as the S1 plan).
+    ROOT / "10-S2-执行计划.md",
 ]
 REGISTRY = ROOT / "spec" / "REQ-registry.md"
 # registered engineering pilots (「任务号 X」 marker) live in these faces

@@ -1,0 +1,191 @@
+{
+  "run_id": "gs5-20261211T132535Z-0001",
+  "protocol": {
+    "spec": "spec/gs5-bench.md",
+    "version": "1.0.0",
+    "decisions": [
+      "D-GS5-1",
+      "D-GS5-2",
+      "D-GS5-3",
+      "D-GS5-4"
+    ]
+  },
+  "environment": {
+    "cpu": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+    "cores": 32,
+    "os": "Windows 2019Server",
+    "python": "3.14.6",
+    "checker": "spec-freeze-candidate-171-ga88ef81",
+    "affinity": "inherit",
+    "window": [
+      "2026-12-11T13:25:36+00:00",
+      "2026-12-11T13:25:41+00:00"
+    ]
+  },
+  "corpora": [
+    {
+      "tier": "10k",
+      "target_loc": 10000,
+      "loc": 10010,
+      "modules": 455,
+      "dep_fanout": 0,
+      "seed": 1,
+      "sha256": "e8ba085ce94ecfa8ff6df02782b3f3d6c11968e6c5344aaf6730f01959b6f4bb",
+      "dir": ".temp/bench-gs5/corpus-10000"
+    }
+  ],
+  "grid": [
+    {
+      "edit": "E1",
+      "state": "accept",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 27.447,
+      "p90_ms": 29.032,
+      "p99_ms": 30.676,
+      "max_ms": 30.859,
+      "cv_pct": 5.223,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": true,
+      "invalidated_functions": 1,
+      "note": "cv>5% or rc inconsistent: voided (spec \u00a74.4)",
+      "tier": "10k"
+    },
+    {
+      "edit": "E1",
+      "state": "reject",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 29.074,
+      "p90_ms": 31.179,
+      "p99_ms": 36.752,
+      "max_ms": 37.371,
+      "cv_pct": 11.56,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": true,
+      "invalidated_functions": 1,
+      "note": "cv>5% or rc inconsistent: voided (spec \u00a74.4)",
+      "tier": "10k"
+    },
+    {
+      "edit": "E2",
+      "state": "accept",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 26.918,
+      "p90_ms": 28.062,
+      "p99_ms": 29.243,
+      "max_ms": 29.374,
+      "cv_pct": 4.107,
+      "rc_consistent": true,
+      "rc": 1,
+      "invalid": false,
+      "invalidated_functions": 1,
+      "tier": "10k"
+    },
+    {
+      "edit": "E2",
+      "state": "reject",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 27.273,
+      "p90_ms": 31.061,
+      "p99_ms": 31.27,
+      "max_ms": 31.293,
+      "cv_pct": 6.793,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": true,
+      "invalidated_functions": 1,
+      "note": "cv>5% or rc inconsistent: voided (spec \u00a74.4)",
+      "tier": "10k"
+    },
+    {
+      "edit": "E3",
+      "state": "accept",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 28.866,
+      "p90_ms": 36.579,
+      "p99_ms": 42.607,
+      "max_ms": 43.277,
+      "cv_pct": 17.268,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": true,
+      "invalidated_functions": 0,
+      "note": "cv>5% or rc inconsistent: voided (spec \u00a74.4)",
+      "tier": "10k"
+    },
+    {
+      "edit": "E3",
+      "state": "reject",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 28.718,
+      "p90_ms": 29.783,
+      "p99_ms": 29.903,
+      "max_ms": 29.916,
+      "cv_pct": 3.602,
+      "rc_consistent": true,
+      "rc": 1,
+      "invalid": false,
+      "invalidated_functions": 0,
+      "tier": "10k"
+    },
+    {
+      "edit": "E4",
+      "state": "accept",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 28.745,
+      "p90_ms": 41.142,
+      "p99_ms": 50.197,
+      "max_ms": 51.203,
+      "cv_pct": 25.46,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": true,
+      "invalidated_functions": "crate",
+      "note": "cv>5% or rc inconsistent: voided (spec \u00a74.4)",
+      "tier": "10k"
+    },
+    {
+      "edit": "E4",
+      "state": "reject",
+      "warmup": 2,
+      "n": 10,
+      "p50_ms": 27.617,
+      "p90_ms": 28.662,
+      "p99_ms": 30.288,
+      "max_ms": 30.469,
+      "cv_pct": 4.677,
+      "rc_consistent": true,
+      "rc": 1,
+      "remeasured": true,
+      "invalid": false,
+      "invalidated_functions": "crate",
+      "tier": "10k"
+    }
+  ],
+  "cold": {
+    "check_ms": null,
+    "rust_reference_ms": null,
+    "boot_reference_ms": null
+  },
+  "verdict": {
+    "criterion": "p90<200ms all tiers (D-GS5-1..3)",
+    "pass": false,
+    "invalid_cells": 5,
+    "scale_flatness_ms": {},
+    "evidence_ci": null,
+    "notes": "candidates voided by CV/RC consistency are excluded from the pass decision and must be re-measured (spec \u00a74.4)"
+  }
+}
