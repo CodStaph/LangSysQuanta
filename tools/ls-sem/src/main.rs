@@ -188,11 +188,34 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "codegen" => {
-            // S2-1: the minimal backend skeleton (checker -> C)
+            // S2-1/S2-2: the backend skeleton (checker -> C); S2-2
+            // adds the target face (windows hosted / linux freestanding)
             let Some(path) = args.get(1) else {
                 eprintln!("ls-sem codegen: missing file");
                 return ExitCode::from(2);
             };
+            let mut target = ls_sem::codegen::CodegenTarget::Windows;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--target" {
+                    let Some(v) = args.get(i + 1) else {
+                        eprintln!("ls-sem codegen: --target needs windows|linux");
+                        return ExitCode::from(2);
+                    };
+                    target = match v.as_str() {
+                        "windows" => ls_sem::codegen::CodegenTarget::Windows,
+                        "linux" => ls_sem::codegen::CodegenTarget::Linux,
+                        _ => {
+                            eprintln!("ls-sem codegen: unknown target {:?}", v);
+                            return ExitCode::from(2);
+                        }
+                    };
+                    i += 2;
+                } else {
+                    eprintln!("ls-sem codegen: unknown option {:?}", args[i]);
+                    return ExitCode::from(2);
+                }
+            }
             let src = match fs::read_to_string(path) {
                 Ok(s) => s,
                 Err(e) => {
@@ -217,7 +240,7 @@ fn main() -> ExitCode {
                 eprintln!("ls-sem codegen: refusing - the source has checker diagnostics");
                 return ExitCode::from(1);
             }
-            let c = codegen::emit_c(&fprog);
+            let c = codegen::emit_c_target(&fprog, target);
             println!("{}", c);
             ExitCode::SUCCESS
         }

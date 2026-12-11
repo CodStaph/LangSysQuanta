@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 
-// --- no_std runtime skeleton (S2-1) ---
+// --- no_std runtime skeleton (S2-1, windows) ---
 static void* ls_alloc(size_t n) { return malloc(n); }
 static void ls_free(void* p) { free(p); }
 void ls_panic(const char* msg) { (void)msg; abort(); }

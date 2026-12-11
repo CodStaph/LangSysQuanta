@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""repro-check: S2-2 (10 plan) - the reproducible-builds guard.
+
+diffoscope's substance (the tool itself is not installed in this
+environment): the same input builds to the byte-identical artifact.
+Builds the linux freestanding image twice (clang -target
+x86_64-unknown-linux-gnu -ffreestanding -nostdlib -T ls.ld) and
+compares sha256; also asserts the ELF structure (magic, a nonzero
+entry point - the QEMU-runnable face; the QEMU run itself is
+environment-bound - qemu-system-x86_64 is not installed here).
+
+Usage: python tools/repro-check
+"""
+from __future__ import annotations
+
+import hashlib
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+SRC = ROOT / "tests" / "codegen" / "counter.ls"
+CSRC = ROOT / "tests" / "codegen" / "counter-linux.c"
+LD = ROOT / "tests" / "codegen" / "ls.ld"
+OUT_A = ROOT / "tests" / "codegen" / "repro-a.elf"
+OUT_B = ROOT / "tests" / "codegen" / "repro-b.elf"
+
+
+def build(out: Path) -> int:
+    r1 = subprocess.run([str(BIN), "codegen", str(SRC), "--target", "linux"],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    if r1.returncode != 0:
+        print(f"repro-check: FAIL - codegen: {r1.stderr[:120]}")
+        return 1
+    CSRC.write_text(r1.stdout, encoding="utf-8")
+    r2 = subprocess.run(
+        ["clang", "-target", "x86_64-unknown-linux-gnu",
+         "-ffreestanding", "-nostdlib", "-T", str(LD), "-o", str(out), str(CSRC)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r2.returncode != 0:
+        print(f"repro-check: FAIL - clang: {r2.stderr[:200]}")
+        return 1
+    return 0
+
+
+def main() -> int:
+    if not BIN.is_file():
+        print("repro-check: FAIL - ls-sem binary missing")
+        return 1
+    if not SRC.is_file() or not LD.is_file():
+        print("repro-check: FAIL - test source or link script missing")
+        return 1
+    failures = 0
+
+    if build(OUT_A) or build(OUT_B):
+        return 1
+
+    ha = hashlib.sha256(OUT_A.read_bytes()).hexdigest()
+    hb = hashlib.sha256(OUT_B.read_bytes()).hexdigest()
+    if ha != hb:
+        print(f"repro-check: FAIL - builds differ: {ha[:12]} != {hb[:12]}")
+        failures += 1
+
+    # the ELF structure (the QEMU-runnable face)
+    d = OUT_A.read_bytes()
+    if d[:4] != b"\x7fELF":
+        print("repro-check: FAIL - not an ELF")
+        failures += 1
+    e_entry = struct.unpack("<Q", d[24:32])[0]
+    if e_entry == 0:
+        print("repro-check: FAIL - zero entry point")
+        failures += 1
+
+    for p in (OUT_A, OUT_B):
+        p.unlink(missing_ok=True)
+
+    if failures:
+        print(f"repro-check: FAIL ({failures})")
+        return 1
+    entry_hex = "0x%x" % e_entry
+    print(f"repro-check: PASS (reproducible: sha256 {ha[:12]}... identical "
+          f"across builds; ELF entry {entry_hex})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
