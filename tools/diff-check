@@ -92,6 +92,23 @@ def binary() -> Path:
     name = "ls-sem.exe" if os.name == "nt" else "ls-sem"
     return LS_DIR / "target" / "debug" / name
 
+def registered_families() -> set[str]:
+    """S1-3 (09 plan): the documented out-of-bounds families from
+    spec/static-gap-boundary.md (ﾾ1 adjudicated + ﾾ2 registered compile-time-
+    only families). diff-check gates on zero UNdocumented static-gap."""
+    import re
+
+    reg = Path(ROOT / "spec" / "static-gap-boundary.md")
+    if not reg.is_file():
+        return set()
+    codes: set[str] = set()
+    for line in reg.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\| `?(E-LS-[A-Z-]+)`? \|", line)
+        if m:
+            codes.add(m.group(1))
+    return codes
+
+
 
 def main() -> int:
     build = subprocess.run(
@@ -106,6 +123,8 @@ def main() -> int:
     both_accept = both_reject = 0
     static_gap_files = 0
     static_gap_codes: Counter[str] = Counter()
+    undocumented: list[str] = []
+    registered = registered_families()
     disagree: list[str] = []
     vacuous: Counter[str] = Counter()
     diverge = 0
@@ -136,6 +155,8 @@ def main() -> int:
                 for c in codes.split("+"):
                     if c and c != "-":
                         static_gap_codes[c] += 1
+                        if c not in registered:
+                            undocumented.append(f"{rel} ({c})")
             continue
         # agree == yes
         if checker == "accept" and interp == "ok":
@@ -155,21 +176,31 @@ def main() -> int:
           f"{' (incl. ' + str(diverge) + ' diverge-at-step-limit)' if diverge else ''}")
     print(f"  agree-both-reject : {both_reject}")
     print(f"  vacuous (excluded): {dict(sorted(vacuous.items())) or '{}'}")
+    documented = {c for c in static_gap_codes if c in registered}
+    undocumented_codes = {c for c in static_gap_codes if c not in registered}
     print(f"  static-gap        : {static_gap_files} "
-          f"(checker-only diagnostic families; interpreter has no such rules —")
-    print(f"                       reported by family: "
-          f"{dict(sorted(static_gap_codes.items())) or '{}'}")
+          f"(checker-only diagnostic families; interpreter has no such rules —)")
+    print(f"                       documented: "
+          f"{sorted(documented)}")
+    print(f"                       undocumented: "
+          f"{sorted(undocumented_codes)}")
     print(f"  disagree          : {len(disagree)}")
     for d in disagree:
         print(f"    {d}")
+    for u in undocumented:
+        print(f"    undocumented static-gap: {u}")
     print("")
     if disagree:
         print("SUMMARY FAIL (checker accepted files the reference interpreter traps)")
         return 1
+    if undocumented_codes:
+        print("SUMMARY FAIL (undocumented static-gap families - register them in "
+              "spec/static-gap-boundary.md or adjudicate them in the interpreter)")
+        return 1
     print("SUMMARY PASS (zero disagreements on the comparable face: "
           f"{both_accept + both_reject}/{comparable} agree, "
-          f"{static_gap_files} static-gap outside interpreter adjudication, "
-          f"{sum(vacuous.values())} vacuous)")
+          f"{static_gap_files} static-gap outside interpreter adjudication "
+          f"(all documented), {sum(vacuous.values())} vacuous)")
     return 0
 
 

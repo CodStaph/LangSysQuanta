@@ -391,7 +391,11 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            let o = ls_sem::interpreter::differential_report(&src);
+            // S1-3 (09 plan): resolve trusted.lock (trust.md ﾧ1
+            // lookup order) so the trust family adjudicates in the
+            // diff face exactly as it does under `check`.
+            let lock_path = ls_sem::trust::resolve_lock_path(&path);
+            let o = ls_sem::interpreter::differential_report_with_lock(&src, lock_path.as_deref());
             let vac = match o.vacuous {
                 Some(v) => v.label().to_string(),
                 None => "-".to_string(),

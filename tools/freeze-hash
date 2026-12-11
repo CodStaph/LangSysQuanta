@@ -60,6 +60,10 @@ SCOPE = [
     "spec/cap-context.md",
     "spec/diagnostics.md",
     "spec/feature-coverage.md",
+    # 2026-12-11 S1-3: static-gap out-of-bounds registry (the diff-check
+    # documented/undocumented gate reads it; same working-spec class as
+    # feature-coverage.md).
+    "spec/static-gap-boundary.md",
     "spec/elaboration.md",
     "spec/langSysQuanta.ebnf",
     "spec/langSysQuanta.gbnf",

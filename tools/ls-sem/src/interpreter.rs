@@ -152,6 +152,10 @@ pub struct InterpState {
     /// the runtime face of the stack-bound check; unconditional
     /// recursion traps here instead of overflowing the thread stack).
     pub call_depth: u32,
+    /// S1-3 (09 plan): duplicate function names detected at load (the
+    /// runtime face of E-LS-DUP - the linker would reject these; the
+    /// interpreter traps instead of silently overwriting).
+    pub duplicate_fns: Vec<String>,
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
 }
@@ -194,6 +198,7 @@ impl Interpreter {
                 mmio_regs: BTreeMap::new(),
                 structs: BTreeMap::new(),
                 call_depth: 0,
+                duplicate_fns: Vec::new(),
                 enums: BTreeMap::new(),
                 step_count: 0,
             },
@@ -246,6 +251,9 @@ impl Interpreter {
                     let params: Vec<(String, String)> = f.params.iter()
                         .map(|p| (p.name.clone(), ty_name(&p.ty)))
                         .collect();
+                    if self.state.functions.contains_key(&f.name) {
+                        self.state.duplicate_fns.push(f.name.clone());
+                    }
                     self.state.functions.insert(f.name.clone(), FunctionDef {
                         name: f.name.clone(),
                         params,
@@ -257,6 +265,9 @@ impl Interpreter {
                     let params: Vec<(String, String)> = f.params.iter()
                         .map(|p| (p.name.clone(), ty_name(&p.ty)))
                         .collect();
+                    if self.state.functions.contains_key(&f.name) {
+                        self.state.duplicate_fns.push(f.name.clone());
+                    }
                     self.state.functions.insert(f.name.clone(), FunctionDef {
                         name: f.name.clone(),
                         params,
@@ -276,6 +287,15 @@ impl Interpreter {
     /// Run the program to completion.
     pub fn run(&mut self, program: &Program) -> InterpResult {
         self.load(program);
+        // S1-3 (09 plan): E-LS-DUP runtime face - duplicate function
+        // definitions trap (the checker rejects them statically; the
+        // interpreter must not silently keep the last definition).
+        if !self.state.duplicate_fns.is_empty() {
+            return InterpResult::Trap(format!(
+                "duplicate function definition `{}` (E-LS-DUP)",
+                self.state.duplicate_fns[0]
+            ));
+        }
         // Find the entry function (convention: "main" preferred, else first fn)
         match entry_name(program) {
             Some(name) => self.call_function(&name, Vec::new()),
@@ -1563,7 +1583,18 @@ pub struct DiffOutcome {
 /// Adjudicate one source file through both engines (single source of truth
 /// for 06 DoD 7; tools/diff-check reads the CLI rendering of this).
 pub fn differential_report(src: &str) -> DiffOutcome {
-    let report = crate::surface::check_source(src, crate::surface::CheckOptions::default());
+    differential_report_with_lock(src, None)
+}
+
+/// S1-3 (09 plan): differential adjudication with the trusted.lock
+/// resolved (the `check` CLI resolves trust.md ﾧ1's lookup order
+/// before checking; the diff face must do the same or the trust
+/// family misclassifies - e.g. the accept twin with a matching lock
+/// would show checker=reject without it).
+pub fn differential_report_with_lock(src: &str, lock_path: Option<&std::path::Path>) -> DiffOutcome {
+    let mut options = crate::surface::CheckOptions::default();
+    options.trusted_lock_path = lock_path.map(|p| p.to_path_buf());
+    let report = crate::surface::check_source(src, options);
     let checker_accepts = report.ok();
     let mut checker_codes: Vec<String> = report
         .diagnostics
