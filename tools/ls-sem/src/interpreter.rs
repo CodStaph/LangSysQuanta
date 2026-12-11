@@ -148,6 +148,10 @@ pub struct InterpState {
     /// typed Mmio[T] values index into it after window checks).
     pub mmio_regs: BTreeMap<i64, i64>,
     pub structs: BTreeMap<String, Vec<(String, String)>>, // name -> [(field_name, field_ty)]
+    /// S1-1 (09 plan): runtime call depth (UB-13 agent depth budget -
+    /// the runtime face of the stack-bound check; unconditional
+    /// recursion traps here instead of overflowing the thread stack).
+    pub call_depth: u32,
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
 }
@@ -189,6 +193,7 @@ impl Interpreter {
                 isrs: BTreeMap::new(),
                 mmio_regs: BTreeMap::new(),
                 structs: BTreeMap::new(),
+                call_depth: 0,
                 enums: BTreeMap::new(),
                 step_count: 0,
             },
@@ -280,20 +285,37 @@ impl Interpreter {
 
     /// Call a function with arguments.
     fn call_function(&mut self, name: &str, args: Vec<Value>) -> InterpResult {
-        // SD3 (08 §1 P-A): extern names dispatch to the built-in host
+        // S1-1 (09 plan): UB-13 runtime depth budget - unconditional
+        // recursion traps here (a clean trap, not a thread stack
+        // overflow); legit deep-but-finite recursion stays well under.
+        self.state.call_depth += 1;
+        if self.state.call_depth > 32 {
+            self.state.call_depth -= 1;
+            return InterpResult::Trap(
+                "runtime call depth budget exceeded (UB-13 stack bound)".to_string(),
+            );
+        }
+        // SD3 (08 ﾧ1 P-A): extern names dispatch to the built-in host
         // table before local functions (declaration validation rejects
         // name clashes, so the two namespaces cannot collide).
         if let Some(def) = self.state.externs.get(name).cloned() {
+            self.state.call_depth -= 1;
             return self.call_host(name, &def, args);
         }
         let def = match self.state.functions.get(name) {
             Some(d) => d.clone(),
-            None => return InterpResult::Trap(format!("unknown function `{}`", name)),
+            None => {
+                self.state.call_depth -= 1;
+                return InterpResult::Trap(format!("unknown function `{}`", name));
+            }
         };
         if def.params.len() != args.len() {
+            self.state.call_depth -= 1;
             return InterpResult::Trap(format!(
                 "function `{}` expects {} args, got {}",
-                name, def.params.len(), args.len()
+                name,
+                def.params.len(),
+                args.len()
             ));
         }
         let mut env = Env::new();
@@ -313,15 +335,11 @@ impl Interpreter {
             other => other,
         };
         self.state.env = saved_env;
+        self.state.call_depth -= 1;
         result
     }
 
-    /// SD3 (08 §1 P-A): dispatch a call to a declared extern through the
-    /// interpreter's built-in host table — the runtime twin of the
-    /// checker's static E-LS-ABI binding validation. The table is the
-    /// base host-ABI table's isomorphic predecessor (07 §3.1 R2): the
-    /// module only ever sees declarations; the host side owns the bodies.
-    fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value>) -> InterpResult {
+fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value>) -> InterpResult {
         // Honest single-threaded atomicity: an overlapping borrow
         // (a re-entrant RMW on the same cell) is the undefined case -
         // trap rather than panic.

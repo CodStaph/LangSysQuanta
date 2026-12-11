@@ -87,7 +87,7 @@
 | E-14 | `asm` / `Mmio` | ❌ | T4b | Lean：typed-volatile + `HonorsVolatile` 信任模型（`lean/LSys/Mmio.lean`）；B-LS/ls-sem 仅 cap 范围检查 | **H-LS-6** | 否 |
 | E-15 | FFI / `extern "C"` | ❌ | T4c | Lean：退出分类 + ABI gate + `HonorsNounwind` 信任（`lean/LSys/Ffi.lean`）；Q6 标量映射在 `tools/ls-sem` | **H-LS-5** | 否 |
 | E-16 | `panic` / 错误模型 | ❌ | abort（不 unwind） | `Result` 已实现 | **H-LS-19** | 否 |
-| E-17 | `profile`（`agent` / `kernel`） | ❌ | 效果并集 | 未实现 | 待 S0′ | 否 |
+| E-17 | `profile`（`agent` / `kernel`） | ❌ | 效果并集 | 未实现 | S1（SD8 复核：S0″ 不承接 profile 面） | 否 |
 | E-18 | `#[boundary]` trampoline | ❌ | 效果并集 | `checker-spike` 子集 | 见 `effects.md` | 否 |
 
 > `E-10` / `E-11` / `E-13` 的「规则语料：是」只表示 R6/R8/R7 的正负例是 L1 的条件，
@@ -162,10 +162,10 @@
 | **结构性豁免**（2） | `E-LS-PARSE` | 负例与冻结语法门互斥（语法错误文件过不了「全语料 ⊆ 冻结 EBNF 面」不变量）；[`tools/corpus-coverage`](../tools/corpus-coverage) EXEMPT_BASELINE 长驻持有 |
 | | `E-LS-SLICE` | 解释器运行期面（interp 时触发，非静态 check 面）；同上豁免 |
 | **B-LS 面跨面认可**（4，**已消账 2026-12-08**） | `E-LS-MAIN`、`E-LS-NO-IMPL`、`E-LS-UNSUPPORTED`（以上三码登记在 [`bls.md`](bls.md) §5.1）与 `E-LS-COHERENCE`（登记在 [`diagnostics.md`](diagnostics.md)，B-LS 是其首个实现面） | 负例在 `bootstrap/bls/tests/reject/`（行为级，`run-stage1.sh` 守护）；2026-12-08 已补 `// EXPECT:` 码位注解 32 文件（MAIN×2/NO-IMPL×3/COHERENCE×1/UNSUPPORTED×26，均为实测首诊断码，注解后全量回归 32/32 零失配）＋`tools/diag-extract` selfcheck 扫描域纳入 bls-reject——四码脱离「无负例」清单（selfcheck 24→20）；B-LS 面断言域经 `tools/corpus-coverage` 域校准（EXPECT 码计入跨面计数、不进 ls-sem 判定面；真正发码者 `names_stage.ls` 已在 BLS_SOURCES 注明） |
-| **分期持有——profile 依赖**（3） | `E-LS-OVERFLOW`、`W-LS-OVERFLOW`、`W-LS-STACK` | 语义仅在 `agent`（checked trap）/`kernel`（静态栈上界，00 §8.1 UB-13；`H-LS-29`）profile 下可判；profile 面未实现（本表 §2.2 E-17，待 S0″/S1） |
-| **分期持有——S1 单态化/布局面**（3） | `E-LS-LAYOUT`、`E-LS-MONO-SIZE`、`E-LS-ERROR-SIZE` | 单态化尺寸/布局哈希/错误域大小检查属代码生成期；随 S1（00 §9）落地 |
+| **S1-1 已交付——profile 依赖**（3＋1） | `E-LS-OVERFLOW`（agent profile 静态折叠常量算术溢出拒，UB-6 checked）、`W-LS-OVERFLOW`（kernel profile 静默回绕警告，rc=0）、`W-LS-STACK`＋`E-LS-STACK`（agent 递归栈上界：无 `#[stack(n)]` 声明⇒W-LS-STACK 警告；无条件直接自调用⇒E-LS-STACK 拒——守卫边界在 frontend AST 判，conv 层把 if 尾表达式压平为 then 值） | S1-1（09 §1；`profile agent;` conv＋Checker plumbing；UB-13 运行期深度预算随批落地——interp call cap 32，无条件递归干净 trap 而非线程栈溢出） |
+| **S1-1 已交付——S1 单态化/布局面**（3） | `E-LS-LAYOUT`（`#[repr]` 冻结词表 C/packed/align 外参数拒）、`W-LS-MONO-SIZE`（泛型函数调用点 >12 的单态化体积启发式警告——码前缀 E→W 对齐其 Reported 级，诊断表行修正随批登记）、`E-LS-ERROR-SIZE`（模块错误枚举变体 >64 拒） | S1-1（09 §1；v0 启发式如实登记——调用点计数代理实例化数） |
 | **分期持有——S1 审计/警告工具面**（4） | `E-LS-TRUST`、`W-LS-NONDET`、`W-LS-UNSAFE-DENSITY`、`W-LS-WCET` | `trusted.lock` 失败关闭与审计警告族随 `ls audit`（S1，[`trust.md`](trust.md)）；`W-LS-*` 依赖下方警告判定模式 |
-| **分期持有——运行期语义面**（1） | `E-LS-BOUNDS` | UB-1 主语义为运行期边界检查＋`abort`（00 §8.1）；静态可判子集（comptime 常量界）随 S1 comptime 求值器（06 SP2 G4-4） |
+| **S1-1 部分交付——运行期语义面**（1） | `E-LS-BOUNDS` 静态子集（§8-1 三源：字面量界——const 下标对字面长数组静态越界拒） | UB-1 主语义仍为运行期边界检查＋`abort`（00 §8.1）；静态子集随 S1-1 交付，完整 comptime 常量界（求值器扩展）随 §8-2 裁定＝S2 前置 |
 
 **W 码第三判定模式**（2026-12-08 随 SD2 落地）：`tools/conformance-run` 三态判定
 ——accept（rc=0）/reject（期望 E 码）/warn（`warn/` 域＋`// EXPECT-WARN:` 首行）；两形态
@@ -250,5 +250,7 @@
 | 2026-12-08 | **§3.1 S0″ 检查器承接行消账 3 码（A 组提前合入）**：评审 Go/No-Go 裁定「补实现后收官」，A 组 #4/#7/#11（`E-LS-ESCAPE`/`E-LS-UNSAFE`/`E-LS-DROP`）随 S0′ SP8 在收官前合入（`acca4dd`/`e0bae99`/`e0d9d94`），双例同批（reject+accept 各一）；随批 conv 层四修复（unsafe 块接入／fn 尾表达式补齐／profile 项接入／drop 名字存根接线）；REQ-003/006/010 状态 spec-only→可执行；§3.1 行移除（只减不增），组内余 W-LS-FIXIT-UNSAFE 一项 | 三码脱离无负例清单（20→17）；S0″ 首批检查器任务缩减至 ATTR/MATCH＋B 组两项 | [`results/s0-prime-review.md`](../results/s0-prime-review.md) §缺口承接＋[`06 §1`](../06-S0prime-执行计划.md) SP8 |
 | 2026-12-08 | **§3.1「S0″ 检查器任务」余项全消账（SD2 检查器静态批次）**：`E-LS-ATTR`（builtin_attr 28 名封闭集，frontend `top_attrs` 携带——此前解析后丢弃）、`E-LS-MATCH`（声明枚举穷尽性，`Type.Variant` 两段模式缺臂报缺集；Option/Result 内建参数枚举不查＝零误报子集，值类型穷尽性随 S1）、`W-LS-FIXIT-UNSAFE`（FixIt::WrapUnsafe 结构化＋validate 首拒路径）三码随 `254a62d` 合入，双例齐（W 码双形态语料）；**W 码第三判定模式同轮落地**（conformance-run warn 域＋EXPECT-WARN 首行约定，纯/双两形态一约定七码通用——原 §3.1 观察段转为已落地记录）；随批 conv 层实修两项（标量类型保真 Int/Bool/Str/U8/Unit——此前兜底 Named("Int") 产假 E-LS-TRAIT；match 表达式 conv 接入——此前整块丢为 Int(0)，即 E-LS-MATCH spec-only 根因）＋存量重复 arm 清理一处；REQ-020/033/039 spec-only→可执行；§3.1 两行移除（表渐空：S0″/S1 在册仅余分期持有 11 码），消账判据段同步 | 三码脱离无负例清单（17→**14**）；无负例欠账至此＝3 结构豁免（长驻）＋11 分期持有（S0″SD3+/S1）；conformance 面三态化（accept 24/reject 43/warn 1） | 08 §1 SD2（local-only）＋[`results/SD2-static-batch.md`](../results/SD2-static-batch.md) |
 | 2026-12-11 | **§3.1 结构性豁免行消账 1 码（SD3 P-A 宿主 ABI 试点）**：`E-LS-ABI` 随 SD3 首次发码（宽义「FFI/ABI 界静态检查族」口径，08 §8 裁定 1 候选 A）——声明面（abi 字符串不在试点已知集 `{"C","host"}`／extern 名与本地定义冲突）＋调用面（元数/参数类型绑定）双站点；conv extern 接线落地（此前 `Item::Extern` 被整批丢弃——extern 声明与调用对检查器不可见，即 E-LS-ABI spec-only 根因）；解释器内建宿主表（`host_puts`/`host_add`）＋运行期绑定镜像；REQ-013 spec-only→可执行；`tools/corpus-coverage` EXEMPT_BASELINE 移除 E-LS-ABI（3→2）＋POSITIVE_MAP 注册；`spec/diagnostics.md` 宽义口径随批写入（00 §6.4 同步重生成） | E-LS-ABI 脱离无负例清单（14→**13** 登记在册：2 结构豁免长驻＋11 分期持有）；无负例欠账＝2 结构豁免＋11 分期持有；conformance 面 accept 25/reject 45 | 08 §1 SD3（local-only）＋[`results/SD3-host-abi.md`](../results/SD3-host-abi.md) |
+| 2026-12-11 | **S1-1 检查器 profile＋layout 面交付（09 §1，REQ-012/014/015/024/026/101/106 七码首次发码）**：profile 三码——`E-LS-OVERFLOW`（agent 静态折叠常量溢出拒）/`W-LS-OVERFLOW`（kernel 静默回绕警告）/`W-LS-STACK`＋`E-LS-STACK`（agent 递归栈上界：无 `#[stack(n)]`⇒警告；无条件自调用⇒拒——守卫边界在 frontend AST 判）＋layout 三码——`E-LS-LAYOUT`（repr 词表）/`E-LS-ERROR-SIZE`（枚举 >64）/`W-LS-MONO-SIZE`（泛型调用点 >12；码前缀 E→W 对齐 Reported 级——诊断表行修正随批登记）＋`E-LS-BOUNDS` 静态子集（字面量界）；§3.1 profile 行＋layout 行转已交付、bounds 静态子集并入；conformance accept 25→31/reject 49→54/warn 1→4；差分 88/129→95/138 agree 零分歧；UB-13 运行期深度预算（interp call cap 32——无条件递归干净 trap 而非线程栈溢出） |
+| 2026-12-11 | **§3.1「待 S0″/S1」措辞复核（SD8 收官，08 §0.2 末条）**：S0″ 六里程碑＋后续面试金石全交付——profile 依赖行（3 码）措辞由「待 S0″/S1」改为明确去向「**S1**」（S0″ 不承接 profile 检查器面）；§2.2 E-17 行同步；分期持有其余 10 码（layout 3＋审计/警告 4＋运行期 1＋结构豁免 2）去向已在表内明确（S1/长驻），无需改措辞；LS-01 判决 run 落档（`results/gs1-ls01-s0dprime-20261211.json`：4/5 全程安全子集 ⇒ 进 S1） | §3.1 表维持「只减不增」；无负例欠账＝2 结构豁免（长驻）＋11 分期持有（profile 3 明确 S1） | 08 §1 SD8（local-only）＋[`../results/s0-dprime-review.md`](../results/s0-dprime-review.md) |
 
 > AI生成

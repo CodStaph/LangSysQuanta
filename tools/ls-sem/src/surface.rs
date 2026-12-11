@@ -118,6 +118,184 @@ impl CheckReport {
     }
 }
 
+/// S1-1 (09 plan): walk a surface AST collecting call callees (the
+/// monomorphization-volume and stack-bound passes consume it).
+/// `guarded` marks calls nested under an if/while guard (those may
+/// terminate; unconditional self-calls cannot).
+fn walk_calls<F: FnMut(Option<&str>)>(block: &Block, f: &mut F) {
+    for stmt in &block.stmts {
+        walk_stmt(stmt, f);
+    }
+}
+
+fn walk_stmt<F: FnMut(Option<&str>)>(stmt: &Stmt, f: &mut F) {
+    match stmt {
+        Stmt::Let { init, .. } => {
+            if let Some(e) = init {
+                walk_expr(e, f);
+            }
+        }
+        Stmt::Expr(e) => walk_expr(e, f),
+        Stmt::If { cond, then_block, else_block, .. } => {
+            walk_expr(cond, f);
+            walk_calls(then_block, f);
+            if let Some(eb) = else_block {
+                walk_calls(eb, f);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            walk_expr(cond, f);
+            walk_calls(body, f);
+        }
+        Stmt::For { iterable, body, .. } => {
+            walk_expr(iterable, f);
+            walk_calls(body, f);
+        }
+        Stmt::Comptime { body, .. } => walk_calls(body, f),
+        Stmt::Assign { place, value, .. } => {
+            walk_expr(place, f);
+            walk_expr(value, f);
+        }
+        Stmt::Unsafe { body, .. } => walk_calls(body, f),
+        Stmt::Drop { value, .. } => walk_expr(value, f),
+        Stmt::Borrow { place, body, .. } => {
+            walk_expr(place, f);
+            walk_calls(body, f);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                walk_expr(v, f);
+            }
+        }
+        Stmt::Region { body, .. } => walk_calls(body, f),
+    }
+}
+
+fn walk_expr<F: FnMut(Option<&str>)>(expr: &Expr, f: &mut F) {
+    match &expr.kind {
+        ExprKind::Call { callee, .. } => {
+            if let ExprKind::Var(name) = &callee.kind {
+                f(Some(name));
+            }
+        }
+        ExprKind::Binary { left, right, .. } => {
+            walk_expr(left, f);
+            walk_expr(right, f);
+        }
+        ExprKind::Unary { value, .. } => walk_expr(value, f),
+        ExprKind::Field(base, _) => walk_expr(base, f),
+        ExprKind::Index { base, index } => {
+            walk_expr(base, f);
+            walk_expr(index, f);
+        }
+        ExprKind::StructLit { fields, .. } => {
+            for (_, v) in fields {
+                walk_expr(v, f);
+            }
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            walk_expr(scrutinee, f);
+            for arm in arms {
+                walk_calls(&arm.body, f);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// S1-1 (09 plan): walk the frontend AST collecting unconditional
+/// direct self-calls (guarded_depth > 0 means we are inside an
+/// Expr::If / While / For guard - those calls may terminate).
+fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_depth: usize, unconditional: &mut bool) {
+    for stmt in &block.stmts {
+        match stmt {
+            crate::frontend::Stmt::Let { init: Some(e), .. } => {
+                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::ExprStmt(e, _) => {
+                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::BlockStmt(b, _) => {
+                walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::Unsafe { body, .. } => {
+                walk_frontend_calls(body, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::ComptimeBlock(b, _) => {
+                walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::Region { body, .. } => {
+                walk_frontend_calls(body, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::Defer(e, _) => {
+                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+            }
+            crate::frontend::Stmt::Drop(_, _) => {}
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        walk_frontend_expr(tail, self_name, guarded_depth, unconditional);
+    }
+}
+
+fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth: usize, unconditional: &mut bool) {
+    match e {
+        crate::frontend::Expr::Call { callee, args, .. } => {
+            if let crate::frontend::Expr::Var(path) = &**callee {
+                if path.last().map(|s| s == self_name).unwrap_or(false) && guarded_depth == 0 {
+                    *unconditional = true;
+                }
+            }
+            for a in args {
+                walk_frontend_expr(a, self_name, guarded_depth, unconditional);
+            }
+        }
+        crate::frontend::Expr::If { then_blk, else_blk, .. } => {
+            walk_frontend_calls(then_blk, self_name, guarded_depth + 1, unconditional);
+            if let Some(eb) = else_blk {
+                walk_frontend_calls(eb, self_name, guarded_depth + 1, unconditional);
+            }
+        }
+        crate::frontend::Expr::While { body, .. } => {
+            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional);
+        }
+        crate::frontend::Expr::For { body, .. } => {
+            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional);
+        }
+        crate::frontend::Expr::Match { arms, .. } => {
+            for arm in arms {
+                match &arm.body {
+                    crate::frontend::MatchArmBody::Expr(e) => {
+                        walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+                    }
+                    crate::frontend::MatchArmBody::Block(b) => {
+                        walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+                    }
+                }
+            }
+        }
+        crate::frontend::Expr::Binary { left, right, .. } => {
+            walk_frontend_expr(left, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(right, self_name, guarded_depth, unconditional);
+        }
+        crate::frontend::Expr::Unary { value, .. } => {
+            walk_frontend_expr(value, self_name, guarded_depth, unconditional);
+        }
+        crate::frontend::Expr::Field(base, _, _) => {
+            walk_frontend_expr(base, self_name, guarded_depth, unconditional);
+        }
+        crate::frontend::Expr::Index(base, idx, _) => {
+            walk_frontend_expr(base, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(idx, self_name, guarded_depth, unconditional);
+        }
+        crate::frontend::Expr::Try(v, _) => {
+            walk_frontend_expr(v, self_name, guarded_depth, unconditional);
+        }
+        _ => {}
+    }
+}
+
 pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     // SD2 (REQ-033): E-LS-ATTR closed-set check — a pre-conv walk over the
     // frontend AST (same pattern as the C-1 cap pass below). Attrs on
@@ -135,7 +313,27 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         "open", "sealed", "orphan",
     ];
     let mut attr_diags: Vec<Diagnostic> = Vec::new();
+    // S1-1 (09 plan): per-function `#[stack(n)]` annotation presence
+    // (the stack-bound pass below consumes it; attrs on fns are not
+    // carried by conv, so collect them here from the frontend AST).
+    // Also collected here: unconditional direct self-calls (the conv
+    // layer flattens an if-expression tail into its then-value, so the
+    // surface AST cannot distinguish a guarded call from a bare one -
+    // the frontend Expr::If boundary can).
+    let mut stack_annotated: BTreeMap<String, bool> = BTreeMap::new();
+    let mut unconditional_self: BTreeMap<String, bool> = BTreeMap::new();
     if let Ok(fprog) = crate::frontend::parse(src) {
+        for item in &fprog.items {
+            if let crate::frontend::Item::Fn(f) = item {
+                stack_annotated.insert(
+                    f.name.clone(),
+                    f.attrs.iter().any(|a| a.name == "stack"),
+                );
+                let mut unconditional = false;
+                walk_frontend_calls(&f.body, &f.name, 0, &mut unconditional);
+                unconditional_self.insert(f.name.clone(), unconditional);
+            }
+        }
         for (idx, attrs) in fprog.top_attrs.iter().enumerate() {
             // Module attrs stay in the C-1 domain (knob semantics); the
             // closed-set face would double-report them here.
@@ -155,6 +353,42 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                             "remove the attribute or use a closed-set name (builtin_attr)".to_string(),
                         ),
                     });
+                }
+                // S1-1 (REQ-012): `#[repr(...)]` arg validation — the
+                // frozen repr vocabulary is C / packed / align; anything
+                // else is a layout/ABI mismatch (E-LS-LAYOUT).
+                if attr.name == "repr" {
+                    if let crate::frontend::AttrKind::Paren(args) = &attr.kind {
+                        for arg in args {
+                            let known = match &arg.value {
+                                crate::frontend::AttrArgValue::Ty(
+                                    crate::frontend::Ty::Path { segments, .. },
+                                ) => {
+                                    segments.last().map(|s| {
+                                        s == "C" || s == "packed" || s == "align"
+                                    }).unwrap_or(false)
+                                }
+                                crate::frontend::AttrArgValue::Expr(
+                                    crate::frontend::Expr::Var(path),
+                                ) => {
+                                    path.last().map(|s| s == "C" || s == "packed" || s == "align").unwrap_or(false)
+                                }
+                                _ => false,
+                            };
+                            if !known {
+                                attr_diags.push(Diagnostic {
+                                    code: "E-LS-LAYOUT",
+                                    span: Span::new(arg.span.start, arg.span.end),
+                                    message: format!(
+                                        "unknown `#[repr]` argument (frozen vocabulary: C / packed / align)"
+                                    ),
+                                    fixit: Some(
+                                        "use `#[repr(C)]`, `#[repr(packed)]` or `#[repr(align)]`".to_string(),
+                                    ),
+                                });
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -210,6 +444,113 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     checker.diagnostics.extend(cap_diags);
     checker.diagnostics.extend(attr_diags);
     let mut report = checker.finish(program.functions.len());
+    // S1-1 (09 plan): profile / layout / bounds static passes (REQ-012/
+    // REQ-014/REQ-015/REQ-024/REQ-026/REQ-101/REQ-106). Errors join
+    // report.diagnostics; warnings join report.warnings (never flip rc).
+    {
+        // (a) REQ-026: module error-domain size — an enum with more
+        // than 64 variants exceeds the budget (merge / Other(u16)).
+        for e in &program.enums {
+            if e.variants.len() > 64 {
+                report.diagnostics.push(Diagnostic {
+                    code: "E-LS-ERROR-SIZE",
+                    span: e.span,
+                    message: format!(
+                        "enum `{}` has {} variants (budget 64) - merge or use Other(u16)",
+                        e.name, e.variants.len()
+                    ),
+                    fixit: Some(
+                        "merge variants or fall back to Other(u16)".to_string(),
+                    ),
+                });
+            }
+        }
+        // (b) REQ-024: monomorphization volume heuristic — a generic
+        // function called from many distinct sites monomorphizes many
+        // copies; v0 counts call sites (type inference resolves the
+        // instantiation) and reports beyond 12 (use dyn / split).
+        let generic_names: BTreeSet<String> = program
+            .functions
+            .iter()
+            .filter(|f| !f.generics.is_empty())
+            .map(|f| f.name.clone())
+            .collect();
+        let mut call_counts: BTreeMap<String, usize> = BTreeMap::new();
+        for f in &program.functions {
+            walk_calls(&f.body, &mut |callee| {
+                if let Some(c) = callee {
+                    if generic_names.contains(c) {
+                        *call_counts.entry(c.to_string()).or_insert(0) += 1;
+                    }
+                }
+            });
+        }
+        for (name, n) in &call_counts {
+            if *n > 12 {
+                report.warnings.push(Diagnostic {
+                    code: "W-LS-MONO-SIZE",
+                    span: Span::new(0, 0),
+                    message: format!(
+                        "generic function `{}` is called from {} sites - monomorphization volume budget exceeded",
+                        name, n
+                    ),
+                    fixit: Some(
+                        "use dyn / split the generic function".to_string(),
+                    ),
+                });
+            }
+        }
+        // (c) REQ-015/REQ-106: stack-bound recursion face (agent
+        // profile; kernel recursion is already E-LS-RECURSION). A
+        // recursive function without #[stack(n)] gets W-LS-STACK
+        // (bound not statically declared); an annotated function whose
+        // self-call is unconditional (a direct statement-level call,
+        // not under an if/while guard) exceeds any finite bound =>
+        // E-LS-STACK.
+        if program.profile_agent {
+            for f in &program.functions {
+                let annotated = stack_annotated.get(&f.name).copied().unwrap_or(false);
+                let mut recursive = false;
+                walk_calls(&f.body, &mut |callee| {
+                    if let Some(c) = callee {
+                        if c == f.name {
+                            recursive = true;
+                        }
+                    }
+                });
+                if recursive && !annotated {
+                    report.warnings.push(Diagnostic {
+                        code: "W-LS-STACK",
+                        span: f.span,
+                        message: format!(
+                            "function `{}` is recursive but has no `#[stack(n)]` bound",
+                            f.name
+                        ),
+                        fixit: Some(
+                            "declare `#[stack(n)]` or convert to iteration".to_string(),
+                        ),
+                    });
+                } else if recursive && annotated {
+                    // Unconditional self-call: computed on the frontend
+                    // AST (the conv layer flattens if-expression tails,
+                    // so the surface AST cannot see the guard boundary).
+                    if *unconditional_self.get(&f.name).unwrap_or(&false) {
+                        report.diagnostics.push(Diagnostic {
+                            code: "E-LS-STACK",
+                            span: f.span,
+                            message: format!(
+                                "function `{}` has an unconditional self-call - any finite `#[stack(n)]` bound is exceeded",
+                                f.name
+                            ),
+                            fixit: Some(
+                                "convert to iteration / add a terminating guard".to_string(),
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
     // SD2 (REQ-039): LS-P17 refusal surfacing — when an error's fix-it
     // parses into a structured FixIt that validate() REJECTS (the only
     // rejected class today: WrapUnsafe — a fix that would introduce
@@ -519,6 +860,10 @@ struct Program {
     /// A-11 (s0-prime-review #11): true when the file declares
     /// `profile kernel;` — the kernel profile forbids implicit drops.
     profile_kernel: bool,
+    /// S1-1 (09 plan): true when the file declares `profile agent;`
+    /// — the agent profile checks integer overflow statically
+    /// (E-LS-OVERFLOW / W-LS-OVERFLOW, UB-6).
+    profile_agent: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1156,6 +1501,7 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             consts: Vec::new(),
             externs: Vec::new(),
             profile_kernel: false,
+            profile_agent: false,
         };
     for item in fprog.items {
         match item {
@@ -1278,6 +1624,8 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             crate::frontend::Item::Profile { kind, .. } => {
                 program.profile_kernel =
                     matches!(kind, crate::frontend::ProfileKind::Kernel);
+                program.profile_agent =
+                    matches!(kind, crate::frontend::ProfileKind::Agent);
             }
             _ => {}
         }
@@ -1420,6 +1768,7 @@ impl<'a> Parser<'a> {
             consts: Vec::new(),
             externs: Vec::new(),
             profile_kernel: false,
+            profile_agent: false,
         };
         while !matches!(self.peek().kind, TokKind::Eof) {
             if self.eat_punct(";") {
@@ -2388,6 +2737,10 @@ struct Checker {
     region_heap: Region,
     region_thread: Region,
     diagnostics: Vec<Diagnostic>,
+    /// S1-1: warning-severity diagnostics produced by the checker
+    /// (W-LS-OVERFLOW / W-LS-STACK / W-LS-MONO-SIZE); merged by
+    /// finish() into report.warnings (never flip rc).
+    warnings: Vec<Diagnostic>,
     arena: Arena,
     next_var: u32,
     subst: BTreeMap<u32, Ty>,
@@ -2403,6 +2756,9 @@ struct Checker {
     /// A-11 (s0-prime-review #11): the file-level profile (`profile
     /// kernel;`) forbids implicit drops at the end of each function.
     profile_kernel: bool,
+    /// S1-1 (09 plan): agent profile — statically checked integer
+    /// overflow (E-LS-OVERFLOW) and stack-bound recursion faces.
+    profile_agent: bool,
     /// A-11: true only while the function's own body block is checked;
     /// the implicit-drop scan runs once, at that block's end, before
     /// its scope is popped (bindings of nested region/if/borrow blocks
@@ -2433,6 +2789,7 @@ impl Checker {
             region_heap,
             region_thread,
             diagnostics: Vec::new(),
+            warnings: Vec::new(),
             arena: Arena::new(options.arena_budget),
             next_var: 0,
             subst: BTreeMap::new(),
@@ -2442,6 +2799,7 @@ impl Checker {
             externs: BTreeMap::new(),
             comptime_fuel: 10000,
             profile_kernel: false,
+            profile_agent: false,
             in_fn_body: false,
             region_stats: RegionStats::default(),
         }
@@ -2450,7 +2808,7 @@ impl Checker {
     fn finish(self, functions: usize) -> CheckReport {
         CheckReport {
             diagnostics: self.diagnostics,
-            warnings: Vec::new(),
+            warnings: self.warnings,
             arena: self.arena.report(),
             functions,
             regions: self.region_count,
@@ -2460,6 +2818,11 @@ impl Checker {
 
     fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
         self.diagnostics.push(err(code, span.start, span.end, msg));
+    }
+
+    /// S1-1: warning-severity diagnostic (W-LS-*). Never flips rc.
+    fn warn(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+        self.warnings.push(err(code, span.start, span.end, msg));
     }
 
     /// Like `error`, with a machine-applicable fix-it text (LS-P12/LS-P17:
@@ -2472,6 +2835,7 @@ impl Checker {
 
     fn check_program(&mut self, program: &Program) {
         self.profile_kernel = program.profile_kernel;
+        self.profile_agent = program.profile_agent;
         // Register const names first
         for def in &program.consts {
             self.statics.insert(def.name.clone(), VarInfo {
@@ -4156,6 +4520,36 @@ impl Checker {
                             trait_name: "Arith".to_string(),
                             span: expr.span,
                         });
+                        // S1-1 (REQ-015/REQ-106, UB-6): statically folded
+                        // arithmetic overflow. Both sides const => the
+                        // result is compile-time known: agent profile
+                        // traps (E-LS-OVERFLOW), kernel profile wraps
+                        // silently (W-LS-OVERFLOW advisory).
+                        if is_const_expr(left) && is_const_expr(right) {
+                            if let (Some(a), Some(b)) = (const_int(left), const_int(right)) {
+                                let overflows = match op.as_str() {
+                                    "+" => a.checked_add(b).is_none(),
+                                    "-" => a.checked_sub(b).is_none(),
+                                    "*" => a.checked_mul(b).is_none(),
+                                    _ => false,
+                                };
+                                if overflows {
+                                    if self.profile_agent {
+                                        self.error(
+                                            "E-LS-OVERFLOW",
+                                            expr.span,
+                                            "integer overflow in a statically folded expression (agent profile: checked)".to_string(),
+                                        );
+                                    } else if self.profile_kernel {
+                                        self.warn(
+                                            "W-LS-OVERFLOW",
+                                            expr.span,
+                                            "integer overflow in a statically folded expression wraps silently (kernel profile: use checked_*/wrapping_*)".to_string(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
                         Inferred::plain(self.resolve(&ty))
                     }
                     _ => Inferred::plain(Ty::Error),
@@ -4166,9 +4560,15 @@ impl Checker {
                 let i = self.infer(index, ctx, effects);
                 self.unify(&Ty::Int, &i.ty, index.span);
                 let mut cur = self.resolve(&b.ty);
+                let mut static_len: Option<u32> = None;
                 loop {
                     match cur.clone() {
-                        Ty::Array(t, _) | Ty::Buffer(t) | Ty::Slice(t) => {
+                        Ty::Array(t, n) => {
+                            static_len = Some(n);
+                            cur = self.resolve(&t);
+                            break;
+                        }
+                        Ty::Buffer(t) | Ty::Slice(t) => {
                             cur = self.resolve(&t);
                             break;
                         }
@@ -4183,7 +4583,25 @@ impl Checker {
                         }
                     }
                 }
-                Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
+                // S1-1 (REQ-014/REQ-101, UB-1 static subset): a const
+                // index against a literal-length array is statically
+                // bounds-checked (E-LS-BOUNDS). Runtime indices and
+                // Buffer/Slice keep the runtime check face.
+                if let Some(n) = static_len {
+                    if is_const_expr(index) {
+                        if let Some(v) = const_int(index) {
+                            if v < 0 || v as u32 >= n {
+                                self.error_fix(
+                                    "E-LS-BOUNDS",
+                                    expr.span,
+                                    format!("index {} is out of bounds for `Array[_, {}]`", v, n),
+                                    format!("check the index against the length {}", n),
+                                );
+                            }
+                        }
+                    }
+                }
+Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
             }
             ExprKind::StructLit { mode, name, fields } => {
                 let Some(info) = self.structs.get(name).cloned() else {

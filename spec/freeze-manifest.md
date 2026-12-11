@@ -19,14 +19,14 @@ a781e19bb2e81571e6eee4275656dddeaa261887d1a1c56deac39a2330575788  spec/f0.md
 283f8f50164a004ec533042026a0240d93bd160a0d19e5874af41ee723673560  spec/modes.md
 6a9024a1f392c1d0a3075501bb0b8f1a64310c6e37cd17ce1275a6047049925b  spec/effects.md
 c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-context.md
-5bc6f797d524a71dfca056d2438ed0403f127c2f0c6d3a61424bb20e461c62d8  spec/diagnostics.md
-c1cb16480680705d76e46c4012810173f8808ab0c887fc7dae832523ffa750e7  spec/feature-coverage.md
+b069625a86db55bba75b40b35f358344d0c9639e56699c2402b24c72fbe9a1b7  spec/diagnostics.md
+8651b266cd25bee118cc712b8399135be7414c4a504f5f7c507e01cd61ab6965  spec/feature-coverage.md
 2ed09bbdfd1f649e4a9014e96eedb68d49046d6fe59e0e0dc937e469917a4d41  spec/elaboration.md
 56a87ab43b0e10e3690c209b255b7877302b6619ee48b8ef9779856ca9dde9dc  spec/langSysQuanta.ebnf
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
-a68db247d0620641f5a0512493bcab1221c091266849e72e08a401427829f4e1  tests/conformance/README.md
+5c37cab8303fde823847db88a03bfebd0628b32fce04435da412beaa84958e2f  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -43,7 +43,7 @@ edb23906ef13bf28d9e39cd214f80982fe8d17d062bc4e6e591cc96c9a8b71c2  spec/gs5-bench
 fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-bench
 85a30b44f6736a3ad20709aeed4025d4d9d2e62d88222a4510ec5a22212ca920  spec/gs3-bench.md
 4a42bffd47b81bbc439480a85ac8820e60e2aef1897524ceb5c577f8548a80a6  tests/gs3/README.md
-29b3445fa4a86d486f167cf0021c5dd89b3f0b8e9c52bf6a5317571fb8c1fdac  tools/corpus-coverage
+ed195c84bc1fb2a980fd94f041e720061a0a694865206615cf5ea0fbe10c5c58  tools/corpus-coverage
 1733e9b78125271dd71471221cf76f16f7ab17cf13ec3aaf531e64eb70649ab2  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
@@ -91,6 +91,7 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 | 变更记录追加 | 2026-12-11 SD6 P-D MMIO 驱动试点（**任务号 SD6**，08 §1；实现提交 `24a4d1a`；批次报告 [`../results/SD6-mmio-pilot.md`](../results/SD6-mmio-pilot.md)——任务号经 REQ-registry REQ-007 承接任务列在册）：`Mmio.new(lo, hi)` 内建构造器（类型 `Mmio[Int]`）＋`store_u8`/`load_u8` typed 接收者方法面（非 Mmio 接收者 `E-LS-TYPE` 拒，UB-11 类型面）；解释器假 MMIO 地址空间（`Value::Mmio{base,size}`＋`mmio_regs` 寄存器文件，越界 trap＝bus fault 镜像）；语料 `dossiers/mmio/` 试点对＋conformance 负例 `E-LS-TYPE-mmio-non-window.ls`＋Rust 参照 `rust-ref/18-mmio-uart.rs`（#18 试金石，unsafe-surface 种类 0）；`tests/conformance/README.md` 计数随行（reject 47→48）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 | 变更记录追加 | 2026-12-11 SD7 F3 目标占位＋gs1 参照臂补齐（**任务号 SD7**，08 §1；实现提交 `d8048d9`＋fix `c4b213c`；批次报告 [`../results/SD7-target-placeholder.md`](../results/SD7-target-placeholder.md)——任务号经 REQ-registry REQ-307 承接任务列在册）：`x86_64-windows` 进 target 矩阵（检查器/spec 占位——LLP64 数据模型 long 32-bit 断言；CLI 四目标；未知 triple exit 2 负例面；产物后端留 S2，为 S1 bindgen/调用约定检查预铺）；`spec/toolchain.md` target 矩阵 T1→T4；gs1 Rust 参照臂补齐（D-GS1-3）：`19-ring-buffer.rs`（环形缓冲）＋`20-interrupt.rs`（中断＋UB-7 镜像）——逐件标注 L-Sys 审计原语锚点，`rustc --crate-type lib` 可编译；`tools/unsafe-surface` 128 文件 zero unknown categories；`tests/gs1/README.md` 试金石面五枚全齐——**spec/toolchain.md 与 tests/gs1/README.md SCOPE 条目指纹随行重生成** |
 | 变更记录追加 | 2026-12-11 SD9 调度器试金石（**任务号 SD9**，08 §1 后续面；实现提交 `ccf3026`；批次报告 [`../results/SD9-scheduler-pilot.md`](../results/SD9-scheduler-pilot.md)——任务号经 REQ-registry REQ-307 承接任务列＋「任务号」标记在册）：单线程协作式 round-robin 调度试点（任务表＋就绪环＋`while` 主循环派发链）；解释器控制流缺口两处修复（`while` 块尾求值——此前循环体静默不跑；`if/else` 分支——此前 else-if 链静默落空，差分 agree 84→88）；语料 `dossiers/scheduler/` 试点对＋conformance 负例 `E-LS-MOVE-scheduler-dispatch-after-move.ls`＋Rust 参照 `rust-ref/21-scheduler.rs`（#21 试金石，零 unsafe——**六面试金石全齐**）；`tests/conformance/README.md` 计数随行（reject 48→49）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
+| 变更记录追加 | 2026-12-11 SD4 P-B 无锁队列试点（**任务号 SD4**，08 §1；实现提交 `ba3fffa`；批次报告 [`../results/SD4-lockfree-pilot.md`](../results/SD4-lockfree-pilot.md)——任务号经 REQ-registry REQ-004 承接任务列在册）：解释器原子面（`Value::Atomic` 共享可变单元格＋RMW 返旧值＋`Atomic.new` 双引擎）＋赋值表达式 soundness 实修（此前静默吞 store）＋SPSC 环 FIFO 校验返回 0；语料 `dossiers/lockfree/` 试点对＋conformance 负例 `E-LS-RACE-lockfree-plain-access.ls`＋Rust 参照 `rust-ref/lockfree.rs`（#17 试金石，unsafe-surface 种类 0）；差分零分歧（agree 70→74） |
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
 > tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。

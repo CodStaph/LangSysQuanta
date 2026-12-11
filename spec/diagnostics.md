@@ -49,7 +49,7 @@
 | `E-LS-ARITY` | 调用实参个数/类型位置不匹配 | Enforced（片段） | 修正实参/签名 |
 | `E-LS-DUP` | 重复定义：函数/字段/变体同名 | Enforced（片段） | 改名/合并 |
 | `E-LS-BUFFER-CAP` | `Buffer[T]` 超出静态容量 | Enforced（片段） | 扩容 / `push` 前检查 `len < cap` |
-| `E-LS-MONO-SIZE` | 单态化体积超预算 | Reported | 用 `dyn`/拆分泛型 |
+| `W-LS-MONO-SIZE` | 单态化体积超预算 | Reported | 用 `dyn`/拆分泛型 |
 | `E-LS-STATIC` | `static mut` 或非法 `static` 类型 | Enforced | 改 `val`/`shared`/`cell` |
 | `E-LS-ERROR-SIZE` | 模块错误枚举超预算 | Enforced | 合并/`Other(u16)` |
 | `E-LS-TRUST` | `Trusted` 声明不完整/哈希不符 | Enforced | 补审计元数据/重新审计 |

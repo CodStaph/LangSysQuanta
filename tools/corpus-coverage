@@ -104,6 +104,12 @@ POSITIVE_MAP: dict[str, list[str]] = {
     "E-LS-REGION-ESCAPE": [
         "accept/combined-region-borrow-contract.ls",
     ],
+    # S1-1 (09 plan): profile + layout + bounds static faces
+    "E-LS-OVERFLOW": ["accept/profile-agent-checked-overflow-ok.ls"],
+    "E-LS-STACK": ["accept/profile-agent-stack-annotated.ls"],
+    "E-LS-LAYOUT": ["accept/repr-c-valid.ls"],
+    "E-LS-ERROR-SIZE": ["accept/enum-size-budget-ok.ls"],
+    "E-LS-BOUNDS": ["accept/bounds-const-index-ok.ls"],
     # SP8 A-4 (2026-12-08): E-LS-ESCAPE first emission in ls-sem, store-site
     # dispatch (ref-carrying value => lifetime escape)
     "E-LS-ESCAPE": ["accept/accept-escape-ref-store-in-region.ls"],
