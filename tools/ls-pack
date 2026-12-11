@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""ls-pack: S1-6 (09 plan) - the minimal package manager (baremetal.md
+toolchain face; 09 plan S1-6: manifest + lockfile + cap union +
+trusted.lock; registry LOCAL only).
+
+The minimal contract:
+
+  ls.toml (manifest)      name/version/deps/capabilities
+  .ls-registry/           the LOCAL registry (package dirs, each
+                          with its own ls.toml + sources)
+  ls.lock (lockfile)      resolved versions + the cap union +
+                          per-package trusted content hashes
+
+Resolution: deps resolve from the local registry only (no network -
+the registry face is local by design); a missing package or an
+unsatisfiable version FAILS loudly. The cap union is the union of the
+manifest's and every resolved dep's capabilities (cap-context.md
+C8: module caps must be a subset of the manifest's capability list).
+
+Usage: python tools/ls-pack [--registry DIR] [--out FILE]
+       reads ./ls.toml; writes ./ls.lock
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def fnv1a64_hex(text: str) -> str:
+    """fnv1a64 (the trusted.lock hash algorithm - same as ls-sem's
+    content_hash; implemented inline - no cross-tool import)."""
+    h = 0xcbf29ce484222325
+    for b in text.encode("utf-8"):
+        h ^= b
+        h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+MANIFEST_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=\s*\"([^\"]*)\"\s*$")
+DEPS_RE = re.compile(r"^\s*\[\[deps\]\]\s*$")
+
+
+def parse_manifest(text: str) -> dict:
+    name = ver = None
+    caps: list[str] = []
+    deps: list[tuple[str, str]] = []
+    section = "root"
+    for line in text.splitlines():
+        if DEPS_RE.match(line):
+            section = "deps"
+            continue
+        if line.strip().startswith("capabilities]"):
+            section = "caps"
+            continue
+        if line.strip().startswith("[") and line.strip().endswith("]"):
+            section = "root"
+            continue
+        if line.strip().startswith("capabilities"):
+            # capabilities = ["A", "B"] - bracket content (the generic
+            # regex stops at the first inner quote)
+            for c in re.findall(r'"([^"]+)"', line):
+                caps.append(c)
+            continue
+        m = MANIFEST_RE.match(line)
+        if not m:
+            continue
+        key, val = m.group(1), m.group(2)
+        if section == "root" and key == "name":
+            name = val
+        elif section == "root" and key == "version":
+            ver = val
+        elif section == "deps":
+            deps.append((key, val))
+        elif key == "capabilities":
+            # both forms: header + items, or inline capabilities = ["A"]
+            if val.startswith("["):
+                for c in re.findall(r'"([^"]+)"', val):
+                    caps.append(c)
+            elif val:
+                caps.append(val)
+        elif section == "caps":
+            caps.append(val)
+    return {"name": name, "version": ver, "caps": caps, "deps": deps}
+
+
+def load_registry_pkg(reg: Path, name: str) -> dict | None:
+    d = reg / name
+    if not (d / "ls.toml").is_file():
+        return None
+    return parse_manifest((d / "ls.toml").read_text(encoding="utf-8"))
+
+
+def resolve(name: str, ver: str, reg: Path,
+           seen: dict | None = None) -> tuple[dict, list[str]]:
+    """Return (resolved pkg, cap union) for one package; recursive."""
+    if seen is None:
+        seen = {}
+    if name in seen:
+        return seen[name], []
+    pkg = load_registry_pkg(reg, name)
+    if pkg is None:
+        raise KeyError(f"package `{name}` not found in local registry `{reg}`")
+    # version satisfaction: exact match or a range request "*" (the
+    # minimal lockfile face - no version arithmetic in S1-6)
+    if ver not in ("*", pkg["version"]):
+        raise KeyError(
+            f"package `{name}` version {ver} unsatisfiable "
+            f"(registry has {pkg['version']})")
+    union = list(pkg["caps"])
+    for dep_name, dep_ver in pkg["deps"]:
+        dep, dep_union = resolve(dep_name, dep_ver, reg, seen)
+        for c in dep_union:
+            if c not in union:
+                union.append(c)
+    seen[name] = pkg
+    return pkg, union
+
+
+def main() -> int:
+    reg = ROOT / "tests" / "pack" / ".ls-registry"
+    out = ROOT / "ls.lock"
+    args = sys.argv[1:]
+    if "--registry" in args:
+        reg = Path(args[args.index("--registry") + 1])
+    if "--out" in args:
+        out = Path(args[args.index("--out") + 1])
+    manifest_p = ROOT / "tests" / "pack" / "ls.toml"
+    if "--manifest" in args:
+        manifest_p = Path(args[args.index("--manifest") + 1])
+    if not manifest_p.is_file():
+        print("ls-pack: FAIL - ./ls.toml missing")
+        return 2
+    manifest = parse_manifest(manifest_p.read_text(encoding="utf-8"))
+    if not manifest["name"] or not manifest["version"]:
+        print("ls-pack: FAIL - manifest needs name + version")
+        return 2
+    try:
+        # the root manifest is the packed app (not registry-resolved);
+        # deps resolve from the local registry only
+        resolved = {manifest["name"]: manifest}
+        union: list[str] = []
+        for dep_name, dep_ver in manifest["deps"]:
+            dep, dep_union = resolve(dep_name, dep_ver, reg, resolved)
+            resolved[dep_name] = dep
+            for c in dep_union:
+                if c not in union:
+                    union.append(c)
+    except KeyError as e:
+        print(f"ls-pack: FAIL - {e}")
+        return 1
+    # cap union: manifest + all resolved deps (dedup, order-stable)
+    allcaps = list(manifest["caps"])
+    for c in union:
+        if c not in allcaps:
+            allcaps.append(c)
+    # trusted content hashes per resolved package (fnv1a64 of the
+    # manifest text - the trusted.lock face: generated/registry code
+    # is never auto-trusted; the lock records the hash for audit)
+    lines = [
+        "# ls.lock - resolved by ls-pack (local registry only)",
+        f"manifest = {manifest['name']} {manifest['version']}",
+        "cap-union = [" + ", ".join(f'"{c}"' for c in allcaps) + "]",
+        "[packages]",
+    ]
+    for name, pkg in sorted(resolved.items()):
+        pkg_toml = reg / name / "ls.toml"
+        h = (fnv1a64_hex(pkg_toml.read_text(encoding="utf-8"))
+             if pkg_toml.is_file() else "local")
+        lines.append(f'{name} = "{pkg["version"]}"  # trusted: {h}')
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"ls-pack: PASS - {manifest['name']} resolved "
+          f"({len(resolved)} package(s)); cap-union = {allcaps}; "
+          f"lockfile -> {out.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

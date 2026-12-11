@@ -1,0 +1,4 @@
+# trusted.lock stub (@generated code is NEVER auto-trusted -
+# baremetal.md B-4; this records the hash for human review).
+content_hash = sha256:0b8d52b7e852970aede51a78f1379daf188321f0462722560e6d5264666fae52
+generated = uart

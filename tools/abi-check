@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""abi-check: S1-6 (09 plan) - the C header import face (baremetal.md B-1).
+
+`ls abi-check` minimal face: a C header's structs are checked field-by-
+field against the L-Sys `repr(C)` structs they mirror (baremetal.md §2:
+FFI 结构布局必须与 C 头文件逐字段一致). The C subset parsed:
+
+  struct Name { type field; type field[MAX]; ... }   (+ typedefs)
+
+Field comparison: count, names, order, and the type mapping
+(int<->Int, uintN_t<->U< N >, float<->F32, T*<->rawptr[T], ...).
+A mismatch (missing field, type drift, order swap) reports per-field
+and exits 1 - the import gate for generated/hand-written FFI structs.
+
+Usage: python tools/abi-check <header.h> <source.ls>
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+# C type -> L-Sys type (the FFI layout vocabulary, baremetal.md §2)
+TYPE_MAP = {
+    "int": "Int",
+    "unsigned int": "UInt",
+    "int8_t": "I8",
+    "uint8_t": "U8",
+    "int16_t": "I16",
+    "uint16_t": "U16",
+    "int32_t": "I32",
+    "uint32_t": "U32",
+    "int64_t": "I64",
+    "uint64_t": "U64",
+    "uintptr_t": "USize",
+    "intptr_t": "ISize",
+    "size_t": "USize",
+    "float": "F32",
+    "double": "F64",
+    "char": "Char",
+    "bool": "Bool",
+    "void": "Unit",
+}
+
+# struct forms: `struct Name { ... }`, `typedef struct Name { ... };`,
+# and the anonymous typedef `typedef struct { ... } Name;`
+STRUCT_RE = re.compile(
+    r"(?:typedef\s+)?struct\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{([^}]*)\}", re.S)
+FIELD_RE = re.compile(
+    r"([A-Za-z_][\w\s]*?)\s+([A-Za-z_][\w]*)(?:\[(\d+)\])?\s*;")
+
+
+def parse_c_header(text: str) -> dict[str, list[tuple[str, str]]]:
+    """struct name -> [(field name, L-Sys type)] in declaration order."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for m in STRUCT_RE.finditer(text):
+        body = m.group(2)
+        # the anonymous typedef form names the struct AFTER the body
+        name = m.group(1)
+        if name is None:
+            tail = text[m.end(): m.end() + 80]
+            tm = re.match(r"\s*[};]?\s*([A-Za-z_][A-Za-z0-9_]*)\s*;", tail)
+            if tm:
+                name = tm.group(1)
+            else:
+                continue
+        if name in out:
+            continue
+        fields: list[tuple[str, str]] = []
+        for fm in FIELD_RE.finditer(body):
+            ty = fm.group(1).strip()
+            fname = fm.group(2)
+            # pointer types: T* -> rawptr[T]
+            if ty.endswith("*"):
+                inner = ty[:-1].strip()
+                ty = f"rawptr[{TYPE_MAP.get(inner, inner)}]"
+            else:
+                ty = TYPE_MAP.get(ty, ty)
+            fields.append((fname, ty))
+        out[name] = fields
+    return out
+
+
+def parse_ls_structs(text: str) -> dict[str, list[tuple[str, str]]]:
+    """repr(C) structs: name -> [(field name, raw type text)]."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    # struct bodies: struct Name { fields } possibly #[repr(C)] above
+    blocks = re.finditer(
+        r"struct\s+([A-Za-z_][\w]*)\s*\{([^}]*)\}", text)
+    for m in blocks:
+        name = m.group(1)
+        body = m.group(2)
+        fields: list[tuple[str, str]] = []
+        for line in body.splitlines():
+            line = line.split("//")[0].strip().rstrip(";").strip()
+            if not line:
+                continue
+            parts = line.split(":")
+            if len(parts) == 2:
+                fields.append((parts[0].strip(),
+                               parts[1].strip().rstrip(",").strip()))
+        if fields:
+            out[name] = fields
+    return out
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print("usage: python tools/abi-check <header.h> <source.ls>")
+        return 2
+    header_p, ls_p = Path(sys.argv[1]), Path(sys.argv[2])
+    if not header_p.is_file() or not ls_p.is_file():
+        print("abi-check: FAIL - input file missing")
+        return 2
+
+    c_structs = parse_c_header(header_p.read_text(encoding="utf-8",
+                                                  errors="replace"))
+    ls_structs = parse_ls_structs(ls_p.read_text(encoding="utf-8",
+                                                  errors="replace"))
+    errors: list[str] = []
+    checked = 0
+    for name, c_fields in c_structs.items():
+        if name not in ls_structs:
+            errors.append(f"struct `{name}`: not declared in {ls_p.name}")
+            continue
+        checked += 1
+        ls_fields = ls_structs[name]
+        if len(c_fields) != len(ls_fields):
+            errors.append(
+                f"struct `{name}`: field count {len(c_fields)} (C) != "
+                f"{len(ls_fields)} (L-Sys)")
+            continue
+        for (cname, cty), (lname, lty) in zip(c_fields, ls_fields):
+            if cname != lname:
+                errors.append(
+                    f"struct `{name}`: field order/name drift: C `{cname}` "
+                    f"vs L-Sys `{lname}`")
+            if cty != lty:
+                errors.append(
+                    f"struct `{name}`: field `{cname}` type drift: "
+                    f"C `{cty}` vs L-Sys `{lty}`")
+    if errors:
+        for e in errors:
+            print(f"  ABI MISMATCH: {e}")
+        print(f"abi-check: FAIL ({len(errors)} mismatch(es), "
+              f"{checked} struct(s) checked)")
+        return 1
+    print(f"abi-check: PASS ({checked} struct(s) field-by-field "
+          f"consistent with the C header)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

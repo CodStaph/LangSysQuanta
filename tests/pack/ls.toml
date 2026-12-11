@@ -1,0 +1,7 @@
+name = "app"
+version = "0.1.0"
+capabilities = ["Unsafe"]
+
+[[deps]]
+uart-driver = "1.0.0"
+hw-timer = "2.1.0"

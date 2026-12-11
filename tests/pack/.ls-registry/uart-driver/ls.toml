@@ -1,0 +1,5 @@
+name = "uart-driver"
+version = "1.0.0"
+capabilities = ["Mmio[0x1000,0x1fff]", "Hw"]
+
+[[deps]]

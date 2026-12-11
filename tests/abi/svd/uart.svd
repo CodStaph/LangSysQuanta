@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<device>
+  <name>uart-demo</name>
+  <peripherals>
+    <peripheral>
+      <name>uart</name>
+      <baseAddress>0x40001000</baseAddress>
+      <size>0x1000</size>
+      <registers>
+        <register>
+          <name>CR</name>
+          <addressOffset>0x0</addressOffset>
+          <size>word</size>
+          <access>read-write</access>
+        </register>
+        <register>
+          <name>DR</name>
+          <addressOffset>0x4</addressOffset>
+          <size>word</size>
+          <access>read-write</access>
+        </register>
+        <register>
+          <name>STATUS</name>
+          <addressOffset>0x8</addressOffset>
+          <size>byte</size>
+          <access>read-only</access>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

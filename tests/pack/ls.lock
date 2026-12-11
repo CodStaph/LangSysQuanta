@@ -1,0 +1,7 @@
+# ls.lock - resolved by ls-pack (local registry only)
+manifest = app 0.1.0
+cap-union = ["Unsafe", "Mmio[0x1000,0x1fff]", "Hw", "Mmio[0x2000,0x2fff]", "Irq"]
+[packages]
+app = "0.1.0"  # trusted: local
+hw-timer = "2.1.0"  # trusted: f752a42ebdde83c2
+uart-driver = "1.0.0"  # trusted: c417c8cab7e43546

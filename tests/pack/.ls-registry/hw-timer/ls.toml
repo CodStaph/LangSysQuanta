@@ -1,0 +1,6 @@
+name = "hw-timer"
+version = "2.1.0"
+capabilities = ["Mmio[0x2000,0x2fff]", "Irq"]
+
+[[deps]]
+uart-driver = "1.0.0"
