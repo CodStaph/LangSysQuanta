@@ -84,8 +84,7 @@ rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/20-interrupt.rs -o <tmp
 交换三面安全子集内，与本参照全程安全同级。
 
 （注：调度器试金石随后续批——S0″ 试点面已交付环形缓冲/中断两枚，
-五试金石 Rust 参照臂四枚齐：slab／无锁队列／环形缓冲／中断／MMIO。）
-交付补齐（D-GS1-3：阶段 0 仅 slab）。
+五试金石 Rust 参照臂五枚全齐：slab／无锁队列／环形缓冲／中断／MMIO（GS1 判决 run 口径以 00 §9 为准，§8 裁定 4 已裁定）。）
 
 ## 维护规则
 
