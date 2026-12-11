@@ -26,7 +26,7 @@ c1cb16480680705d76e46c4012810173f8808ab0c887fc7dae832523ffa750e7  spec/feature-c
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
-b9b3123c1425022d7996a84553ba1f119322d0073594e9819506fc5d73ddf254  tests/conformance/README.md
+a68db247d0620641f5a0512493bcab1221c091266849e72e08a401427829f4e1  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -47,7 +47,7 @@ fec2dbcda14af0289cb91d6acea15a8a5fd513c878b05a685c755f7cfd1e235a  tools/gs3-benc
 1733e9b78125271dd71471221cf76f16f7ab17cf13ec3aaf531e64eb70649ab2  spec/test-matrix.md
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
-4eebc415cf76e4258dbbf3b4fd375634f8c43ada34f914e3b533ada5cb169f91  tests/gs1/README.md
+70782eb8505ea1cafff38cfed56bb12b67f96e90e440784586dd7aac99cfd3b5  tests/gs1/README.md
 a8e0d9d55a4e5438faac140a8ab5c2b042f9195890a866b47b88bfeac19c017e  tools/trailer-check
 198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
@@ -90,6 +90,7 @@ ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-a
 | 变更记录追加 | 2026-12-11 SD5 P-C 中断处理试点（**任务号 SD5**，08 §1；实现提交 `b12dbcd`；批次报告 [`../results/SD5-interrupt-pilot.md`](../results/SD5-interrupt-pilot.md)——任务号经 REQ-registry REQ-019 承接任务列在册）：`E-LS-IRQ` 新站点（ISR 声明面：`#[irq(level = N)]` level 封闭 0..=7／ISR 签名必含 `eff(Irq)`，00 §4.7 规则 4）；frontend fn 级 attrs 携带落地（此前 fn 项 attrs 解析后丢弃）；解释器 IRQ 注入模型（`raise_irq(level, arg)` 派发注册 ISR 当帧调用）；UB-7 面结论（除零 trap＝定义行为 abort，selftest 探针实证）；语料 `dossiers/irq/` 试点对＋conformance 负例 `E-LS-IRQ-isr-no-eff.ls`；同批 SD4 feat 补登机器面负例 `E-LS-RACE-lockfree-plain-access.ls`（red-timing G4-07 同批）；`tests/conformance/README.md` 计数随行（reject 45→47）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 | 变更记录追加 | 2026-12-11 SD6 P-D MMIO 驱动试点（**任务号 SD6**，08 §1；实现提交 `24a4d1a`；批次报告 [`../results/SD6-mmio-pilot.md`](../results/SD6-mmio-pilot.md)——任务号经 REQ-registry REQ-007 承接任务列在册）：`Mmio.new(lo, hi)` 内建构造器（类型 `Mmio[Int]`）＋`store_u8`/`load_u8` typed 接收者方法面（非 Mmio 接收者 `E-LS-TYPE` 拒，UB-11 类型面）；解释器假 MMIO 地址空间（`Value::Mmio{base,size}`＋`mmio_regs` 寄存器文件，越界 trap＝bus fault 镜像）；语料 `dossiers/mmio/` 试点对＋conformance 负例 `E-LS-TYPE-mmio-non-window.ls`＋Rust 参照 `rust-ref/18-mmio-uart.rs`（#18 试金石，unsafe-surface 种类 0）；`tests/conformance/README.md` 计数随行（reject 47→48）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 | 变更记录追加 | 2026-12-11 SD7 F3 目标占位＋gs1 参照臂补齐（**任务号 SD7**，08 §1；实现提交 `d8048d9`＋fix `c4b213c`；批次报告 [`../results/SD7-target-placeholder.md`](../results/SD7-target-placeholder.md)——任务号经 REQ-registry REQ-307 承接任务列在册）：`x86_64-windows` 进 target 矩阵（检查器/spec 占位——LLP64 数据模型 long 32-bit 断言；CLI 四目标；未知 triple exit 2 负例面；产物后端留 S2，为 S1 bindgen/调用约定检查预铺）；`spec/toolchain.md` target 矩阵 T1→T4；gs1 Rust 参照臂补齐（D-GS1-3）：`19-ring-buffer.rs`（环形缓冲）＋`20-interrupt.rs`（中断＋UB-7 镜像）——逐件标注 L-Sys 审计原语锚点，`rustc --crate-type lib` 可编译；`tools/unsafe-surface` 128 文件 zero unknown categories；`tests/gs1/README.md` 试金石面五枚全齐——**spec/toolchain.md 与 tests/gs1/README.md SCOPE 条目指纹随行重生成** |
+| 变更记录追加 | 2026-12-11 SD9 调度器试金石（**任务号 SD9**，08 §1 后续面；实现提交 `ccf3026`；批次报告 [`../results/SD9-scheduler-pilot.md`](../results/SD9-scheduler-pilot.md)——任务号经 REQ-registry REQ-307 承接任务列＋「任务号」标记在册）：单线程协作式 round-robin 调度试点（任务表＋就绪环＋`while` 主循环派发链）；解释器控制流缺口两处修复（`while` 块尾求值——此前循环体静默不跑；`if/else` 分支——此前 else-if 链静默落空，差分 agree 84→88）；语料 `dossiers/scheduler/` 试点对＋conformance 负例 `E-LS-MOVE-scheduler-dispatch-after-move.ls`＋Rust 参照 `rust-ref/21-scheduler.rs`（#21 试金石，零 unsafe——**六面试金石全齐**）；`tests/conformance/README.md` 计数随行（reject 48→49）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
 > tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。
