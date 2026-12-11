@@ -50,7 +50,7 @@
 | REQ-024 | diagnostics.md §1 | AC·诊断码 | `W-LS-MONO-SIZE` | — | 语料未建 | — | spec-only |
 | REQ-025 | diagnostics.md §1 | AC·诊断码 | `E-LS-STATIC` | — | tests/conformance/checker-spike/reject/E-LS-STATIC-top-mut.ls | checker-spike（`static mut` 顶层拒绝；2026-12-06 G4-07 补嵌轮） | 可执行（checker-spike） |
 | REQ-026 | diagnostics.md §1 | AC·诊断码 | `E-LS-ERROR-SIZE` | — | 语料未建 | — | spec-only |
-| REQ-027 | diagnostics.md §1 | AC·诊断码 | `E-LS-TRUST` | — | 语料未建 | — | spec-only |
+| REQ-027 | diagnostics.md §1 | AC·诊断码 | `E-LS-TRUST` | — | tests/conformance/reject/E-LS-TRUST-stale-lock.ls＋tests/conformance/accept/trusted-annotated-with-lock.ls＋trusted.lock 侧车 | — | 可执行（S1-2；trusted.lock 失败关闭，fnv1a64 内容哈希，trust.md §1 查找序） |
 | REQ-028 | diagnostics.md §1 | AC·诊断码 | `E-LS-PROFILE` | — | tests/conformance/checker-spike/reject/E-LS-PROFILE-boundary-ref-param.ls | checker-spike（`#[boundary]` 携 ref 参数；ls-sem target 模块另有发码点，待语料） | 可执行（checker-spike） |
 | REQ-029 | diagnostics.md §1 | AC·诊断码 | `E-LS-COHERENCE` | — | 语料未建 | — | spec-only |
 | REQ-030 | diagnostics.md §1 | AC·诊断码 | `E-LS-LEAK` | — | tests/conformance/checker-spike/reject/E-LS-LEAK-drop-linear.ls | checker-spike（`let _ = t` 丢弃线性 DmaToken；2026-12-06） | 可执行（checker-spike） |
@@ -59,11 +59,11 @@
 | REQ-033 | diagnostics.md §1 | AC·诊断码 | `E-LS-ATTR` | tests/conformance/accept/accept-attr-closed-set.ls | tests/conformance/reject/E-LS-ATTR-unknown-attribute.ls | S0″ SD2（builtin_attr 28 名封闭集校验，08 §1；frontend top_attrs 携带——此前被解析后丢弃） | 可执行 | |
 | REQ-034 | diagnostics.md §1 | AC·诊断码 | `E-LS-DIAL` | tests/conformance/accept/accept-c1-module-caps.ls（ls-sem） | tests/conformance/checker-spike/reject/E-LS-DIAL-bounds-off-no-contract.ls、tests/conformance/reject/E-LS-DIAL-bounds-loosen.ls（ls-sem 模块面，2026-12-06 C-1 接线） | checker-spike；ls-sem C-1（validate knob 单调面） | 可执行（ls-sem＋checker-spike） |
 | REQ-035 | diagnostics.md §1 | AC·诊断码 | `W-LS-STACK` | — | 语料未建（UB-13 模型已机械化） | lean/LSys/Stack.lean（T4d） | spec-only＋模型机械化 |
-| REQ-036 | diagnostics.md §1 | AC·诊断码 | `W-LS-UNSAFE-DENSITY` | — | 语料未建 | — | spec-only |
-| REQ-037 | diagnostics.md §1 | AC·诊断码 | `W-LS-NONDET` | — | 语料未建 | — | spec-only |
+| REQ-036 | diagnostics.md §1 | AC·诊断码 | `W-LS-UNSAFE-DENSITY` | — | tests/conformance/warn/W-LS-UNSAFE-DENSITY-over-budget.ls＋tests/conformance/accept/unsafe-density-within-budget.ls | — | 可执行（S1-2；v0 密度预算 25%，≥4 函数起算） |
+| REQ-037 | diagnostics.md §1 | AC·诊断码 | `W-LS-NONDET` | — | tests/conformance/warn/W-LS-NONDET-unmarked-hw-effect.ls＋tests/conformance/accept/nondet-marked-hw-effect.ls | — | 可执行（S1-2；硬件效果未标 #[nondet]＝隐式非确定性） |
 | REQ-038 | diagnostics.md §1 | AC·诊断码 | `W-LS-OVERFLOW` | — | 语料未建 | — | spec-only |
 | REQ-039 | diagnostics.md §1 | AC·诊断码 | `W-LS-FIXIT-UNSAFE` | —（纯形态＝rc=0 仅 W 码，后续 W 码属性警告语料补） | tests/conformance/warn/W-LS-FIXIT-UNSAFE-unsafe-fixit-refused.ls（双形态：rc=1＋W 码骑在 E-LS-UNSAFE 被拒修复上，conformance-run warn 域第三判定态） | S0′ SP3（fix-it AST patch，06 §1）；S0″ SD2（FixIt::WrapUnsafe 结构化＋validate 首拒路径＋第三判定态，08 §1） | 可执行 | |
-| REQ-040 | diagnostics.md §1 | AC·诊断码 | `W-LS-WCET` | — | 语料未建 | — | spec-only |
+| REQ-040 | diagnostics.md §1 | AC·诊断码 | `W-LS-WCET` | — | tests/conformance/warn/W-LS-WCET-hw-with-loop.ls＋tests/conformance/accept/wcet-hw-no-loop.ls | — | 可执行（S1-2；硬件效果＋循环共现启发式） |
 | REQ-041 | bls.md §5.1 | AC·诊断码 | `E-LS-UNSUPPORTED` | bootstrap/bls/tests/（B-LS 子集正例族） | bootstrap/bls/tests/reject/bls_buffer.ls、bootstrap/bls/tests/reject/bls_comptime.ls 等 38 处 | bootstrap B1（R3.6 结构化推进中） | 可执行（B-LS） |
 | REQ-042 | bls.md §5.1 | AC·诊断码 | `E-LS-MAIN` | bootstrap/bls/tests/hello.ls | bootstrap/bls/tests/reject/bls_main_params.ls、bootstrap/bls/tests/reject/bls_main_ret.ls | bootstrap B0 | 可执行（B-LS） |
 | REQ-043 | bls.md §5.1 | AC·诊断码 | `E-LS-NO-IMPL` | bootstrap/bls/tests/gen_struct.ls | bootstrap/bls/tests/reject/bls_no_impl.ls、bootstrap/bls/tests/reject/trait_call_no_impl.ls、bootstrap/bls/tests/reject/impl_add_int.ls、bootstrap/bls/tests/reject/struct_add_no_impl.ls | bootstrap B7/R2.6-C/R2.6-E（R3.6 结构化） | 可执行（B-LS） |
