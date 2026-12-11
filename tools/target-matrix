@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""target-matrix: S2-6 (10 plan) - the three-target matrix guard.
+
+The T1/T2/T3 checker faces (S2-6):
+  - T1 windows (LLP64): the hosted face - codegen -> clang -> run
+  - T2 linux (LP64): the freestanding face - codegen -> clang -target
+  - T3 arm/aarch64 (LP64): the cross-compile face - clang --target
+    aarch64-unknown-linux-gnu
+
+The LLP64/LP64 data-model check: the emission must use fixed-width
+types (int64_t etc.) - a bare long/int would mean data-model drift
+between the targets (the checker face).
+
+Usage: python tools/target-matrix
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+SRC = ROOT / "tests" / "codegen" / "counter.ls"
+
+
+def emit(target: str) -> tuple[int, str]:
+    r = subprocess.run([str(BIN), "codegen", str(SRC), "--target", target],
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout
+
+
+def main() -> int:
+    if not BIN.is_file():
+        print("target-matrix: FAIL - ls-sem binary missing")
+        return 1
+    if not SRC.is_file():
+        print("target-matrix: FAIL - test source missing")
+        return 1
+    failures = 0
+
+    for target, clang_args, note in [
+        ("windows", ["-Wl,-subsystem:console"],
+         "T1 windows (LLP64) hosted"),
+        ("linux", ["-target", "x86_64-unknown-linux-gnu", "-c"],
+         "T2 linux (LP64) freestanding cross"),
+        ("arm", ["-target", "aarch64-unknown-linux-gnu", "-c"],
+         "T3 arm (LP64) cross-compile"),
+    ]:
+        rc, c = emit(target)
+        if rc != 0:
+            print(f"target-matrix: FAIL - {target}: codegen refused")
+            failures += 1
+            continue
+        # the LLP64/LP64 data-model check
+        import re
+        leaks = []
+        for i, line in enumerate(c.splitlines(), 1):
+            code = line.lstrip()
+            if code.startswith("//"):
+                continue
+            for bad in ("long ", "long\t", " int ", " int\t"):
+                if bad in code and not any(w in code for w in
+                        ("int64_t", "uint8_t", "size_t", "(int)",
+                         "(intptr_t)", "int main")):
+                    leaks.append(f"line {i}: {code.strip()}")
+                    break
+        if leaks:
+            print(f"target-matrix: FAIL - {target}: data-model leaks")
+            for l in leaks[:3]:
+                print("  " + l)
+            failures += 1
+            continue
+        # the cross-compile (arm/linux) or the hosted build (windows)
+        tmp = ROOT / "tests" / "codegen" / f"_matrix-{target}.c"
+        tmp.write_text(c, encoding="utf-8")
+        if target == "windows":
+            r = subprocess.run(["clang", "-Wl,-subsystem:console",
+                               "-o", str(tmp.parent / "_matrix.exe"),
+                               str(tmp)],
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        else:
+            r = subprocess.run(["clang"] + clang_args + [str(tmp)],
+                               capture_output=True, text=True,
+                               encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            print(f"target-matrix: FAIL - {target} compile: "
+                  f"{r.stderr[:100]}")
+            failures += 1
+            continue
+        print(f"target-matrix: {target} PASS ({note}; "
+              f"data-model clean)")
+
+    if failures:
+        print(f"target-matrix: FAIL ({failures})")
+        return 1
+    print("target-matrix: PASS (T1/T2/T3 x data-model check)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

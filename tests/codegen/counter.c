@@ -42,9 +42,9 @@ atomic_cell* c, int64_t v) {
 int64_t twice(
 int64_t x) {
     if ((x > 0)) {
-    (void)add((&(atomic_cell){.v = 0}), x);
+    return add((&(atomic_cell){.v = 0}), x);
     } else {
-    (void)0;
+    return 0;
     }
 }
 

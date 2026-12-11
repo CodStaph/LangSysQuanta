@@ -5,240 +5,240 @@
       "stone": "scheduler",
       "face": "interpreter",
       "tier": "cold",
-      "median": 0.0327,
-      "min": 0.0327,
+      "median": 0.0319,
+      "min": 0.0319,
       "runs": 1
     },
     {
       "stone": "scheduler",
       "face": "codegen",
       "tier": "cold",
-      "median": 0.6615,
-      "min": 0.6615,
+      "median": 0.6638,
+      "min": 0.6638,
       "runs": 1
     },
     {
       "stone": "scheduler",
       "face": "rustc",
       "tier": "cold",
-      "median": 0.2944,
-      "min": 0.2944,
+      "median": 0.3018,
+      "min": 0.3018,
       "runs": 1
     },
     {
       "stone": "scheduler",
       "face": "interpreter",
       "tier": "warm",
+      "median": 0.0344,
+      "min": 0.0344,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "codegen",
+      "tier": "warm",
+      "median": 0.4627,
+      "min": 0.4627,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "rustc",
+      "tier": "warm",
+      "median": 0.2877,
+      "min": 0.2877,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "interpreter",
+      "tier": "hot",
+      "median": 0.0346,
+      "min": 0.0292,
+      "runs": 30
+    },
+    {
+      "stone": "scheduler",
+      "face": "codegen",
+      "tier": "hot",
+      "median": 0.4754,
+      "min": 0.4427,
+      "runs": 30
+    },
+    {
+      "stone": "scheduler",
+      "face": "rustc",
+      "tier": "hot",
+      "median": 0.2885,
+      "min": 0.2771,
+      "runs": 30
+    },
+    {
+      "stone": "lockfree",
+      "face": "interpreter",
+      "tier": "cold",
       "median": 0.0353,
       "min": 0.0353,
       "runs": 1
     },
     {
-      "stone": "scheduler",
-      "face": "codegen",
-      "tier": "warm",
-      "median": 0.5125,
-      "min": 0.5125,
-      "runs": 1
-    },
-    {
-      "stone": "scheduler",
-      "face": "rustc",
-      "tier": "warm",
-      "median": 0.2915,
-      "min": 0.2915,
-      "runs": 1
-    },
-    {
-      "stone": "scheduler",
-      "face": "interpreter",
-      "tier": "hot",
-      "median": 0.0321,
-      "min": 0.0301,
-      "runs": 30
-    },
-    {
-      "stone": "scheduler",
-      "face": "codegen",
-      "tier": "hot",
-      "median": 0.4716,
-      "min": 0.4505,
-      "runs": 30
-    },
-    {
-      "stone": "scheduler",
-      "face": "rustc",
-      "tier": "hot",
-      "median": 0.2937,
-      "min": 0.2716,
-      "runs": 30
-    },
-    {
-      "stone": "lockfree",
-      "face": "interpreter",
-      "tier": "cold",
-      "median": 0.0333,
-      "min": 0.0333,
-      "runs": 1
-    },
-    {
       "stone": "lockfree",
       "face": "codegen",
       "tier": "cold",
-      "median": 0.7106,
-      "min": 0.7106,
+      "median": 0.6422,
+      "min": 0.6422,
       "runs": 1
     },
     {
       "stone": "lockfree",
       "face": "rustc",
       "tier": "cold",
-      "median": 0.2291,
-      "min": 0.2291,
+      "median": 0.2427,
+      "min": 0.2427,
       "runs": 1
     },
     {
       "stone": "lockfree",
       "face": "interpreter",
       "tier": "warm",
-      "median": 0.0306,
-      "min": 0.0306,
+      "median": 0.0308,
+      "min": 0.0308,
       "runs": 1
     },
     {
       "stone": "lockfree",
       "face": "codegen",
       "tier": "warm",
-      "median": 0.4647,
-      "min": 0.4647,
+      "median": 0.4731,
+      "min": 0.4731,
       "runs": 1
     },
     {
       "stone": "lockfree",
       "face": "rustc",
       "tier": "warm",
-      "median": 0.2397,
-      "min": 0.2397,
+      "median": 0.2319,
+      "min": 0.2319,
       "runs": 1
     },
     {
       "stone": "lockfree",
       "face": "interpreter",
       "tier": "hot",
-      "median": 0.0315,
-      "min": 0.0291,
+      "median": 0.0368,
+      "min": 0.0297,
       "runs": 30
     },
     {
       "stone": "lockfree",
       "face": "codegen",
       "tier": "hot",
-      "median": 0.4692,
-      "min": 0.4464,
+      "median": 0.4762,
+      "min": 0.4598,
       "runs": 30
     },
     {
       "stone": "lockfree",
       "face": "rustc",
       "tier": "hot",
-      "median": 0.5785,
-      "min": 0.2265,
+      "median": 0.2509,
+      "min": 0.2244,
       "runs": 30
     },
     {
       "stone": "irq",
       "face": "interpreter",
       "tier": "cold",
-      "median": 0.1002,
-      "min": 0.1002,
+      "median": 0.0352,
+      "min": 0.0352,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "codegen",
       "tier": "cold",
-      "median": 1.9906,
-      "min": 1.9906,
+      "median": 0.6496,
+      "min": 0.6496,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "rustc",
       "tier": "cold",
-      "median": 0.6765,
-      "min": 0.6765,
+      "median": 0.2091,
+      "min": 0.2091,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "interpreter",
       "tier": "warm",
-      "median": 0.0968,
-      "min": 0.0968,
+      "median": 0.029,
+      "min": 0.029,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "codegen",
       "tier": "warm",
-      "median": 1.2822,
-      "min": 1.2822,
+      "median": 0.5015,
+      "min": 0.5015,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "rustc",
       "tier": "warm",
-      "median": 0.5932,
-      "min": 0.5932,
+      "median": 0.2184,
+      "min": 0.2184,
       "runs": 1
     },
     {
       "stone": "irq",
       "face": "interpreter",
       "tier": "hot",
-      "median": 0.1021,
-      "min": 0.0779,
+      "median": 0.0318,
+      "min": 0.0287,
       "runs": 30
     },
     {
       "stone": "irq",
       "face": "codegen",
       "tier": "hot",
-      "median": 1.4617,
-      "min": 0.8526,
+      "median": 0.5149,
+      "min": 0.4617,
       "runs": 30
     },
     {
       "stone": "irq",
       "face": "rustc",
       "tier": "hot",
-      "median": 0.7263,
-      "min": 0.5947,
+      "median": 0.2272,
+      "min": 0.2048,
       "runs": 30
     },
     {
       "stone": "mmio",
       "face": "interpreter",
       "tier": "cold",
-      "median": 0.0957,
-      "min": 0.0957,
+      "median": 0.0286,
+      "min": 0.0286,
       "runs": 1
     },
     {
       "stone": "mmio",
       "face": "interpreter",
       "tier": "warm",
-      "median": 0.1041,
-      "min": 0.1041,
+      "median": 0.0318,
+      "min": 0.0318,
       "runs": 1
     },
     {
       "stone": "mmio",
       "face": "interpreter",
       "tier": "hot",
-      "median": 0.1018,
-      "min": 0.0852,
+      "median": 0.0317,
+      "min": 0.0288,
       "runs": 30
     }
   ]

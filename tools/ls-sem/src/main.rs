@@ -205,6 +205,7 @@ fn main() -> ExitCode {
                     target = match v.as_str() {
                         "windows" => ls_sem::codegen::CodegenTarget::Windows,
                         "linux" => ls_sem::codegen::CodegenTarget::Linux,
+                        "arm" => ls_sem::codegen::CodegenTarget::Arm,
                         _ => {
                             eprintln!("ls-sem codegen: unknown target {:?}", v);
                             return ExitCode::from(2);

@@ -50,9 +50,9 @@ int64_t count_down(
 int64_t n) {
     if (++count_down_depth > 64) { ls_panic("recursion bound"); }
     if ((n > 0)) {
-    (void)count_down((n - 1));
+    return count_down((n - 1));
     } else {
-    (void)0;
+    return 0;
     }
 }
 

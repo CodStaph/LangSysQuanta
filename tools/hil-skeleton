@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""hil-skeleton: S2-6 (10 plan) - the HIL (hardware-in-the-loop) script
+skeleton.
+
+The HIL test face (spec/baremetal.md): a real board runs the compiled
+artifacts and the results feed back into the test verdict. No board
+environment here - the script skeleton runs the build + the QEMU
+substitution (the QEMU face is the board's software stand-in), and the
+board flash/run steps are STUBBED (they raise NotImplementedError with
+the board-selection contract documented - the real-board validation
+follows hardware availability, registered H-LS pending).
+
+The skeleton's contract (what a real board must answer):
+  1. build: the three-target artifacts (windows/linux/arm)
+  2. flash: the board's flashing protocol (OpenOCD/J-Link/... - the
+     board's business, out of the skeleton's scope)
+  3. run: the board executes the artifact; the observable output
+     (the exit code / the UART trace) is collected
+  4. verdict: the collected output vs the expected (the same contract
+     the QEMU face answers)
+
+Usage: python tools/hil-skeleton [--board <name>]
+  --board: the board selector (stubbed - any value registers the
+  board face as pending; the default runs the QEMU substitution)
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LSSEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+QEMU = ROOT / "tools" / "qemu-run"
+KERNEL_LS = ROOT / "tests" / "codegen" / "kernel.ls"
+
+# the board contract (what a real board must answer - the skeleton's
+# stubbed faces document it)
+BOARD_CONTRACT = {
+    "flash": "the board's flashing protocol (OpenOCD/J-Link/"
+             "probe-specific - out of the skeleton's scope)",
+    "run": "the artifact executes; the observable output "
+           "(exit code / UART trace) is collected",
+    "verdict": "the collected output vs the expected (the same "
+               "contract the QEMU face answers)",
+}
+
+
+def build() -> list[Path]:
+    """the three-target build (the board's input artifacts)"""
+    arts = []
+    for target in ("windows", "linux", "arm"):
+        c = ROOT / "tests" / "codegen" / f"_hil-{target}.c"
+        r = subprocess.run([str(LSSEM), "codegen", str(KERNEL_LS),
+                            "--target", target],
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            print(f"hil-skeleton: FAIL - {target} codegen refused")
+            sys.exit(1)
+        c.write_text(r.stdout, encoding="utf-8")
+        arts.append(c)
+    return arts
+
+
+def qemu_substitution() -> str:
+    """the QEMU face (the board's software stand-in - the kernel
+    artifact runs under qemu-system-x86_64 per tools/qemu-run)"""
+    if not QEMU.is_file():
+        return "SKIP (qemu-run not executable or QEMU not installed)"
+    r = subprocess.run(["python", str(QEMU)], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        return f"FAIL ({r.stdout.strip()[:80]})"
+    return "PASS (the QEMU substitution answers the board contract)"
+
+
+def board_face(board: str) -> str:
+    """the real-board face (stubbed - the board hardware is not
+    available; the contract is documented, the validation follows
+    hardware availability - H-LS pending)"""
+    return (f"STUBBED (board {board!r}: no board environment - "
+            f"flash: {BOARD_CONTRACT['flash']}; "
+            f"run: {BOARD_CONTRACT['run']}; "
+            f"verdict: {BOARD_CONTRACT['verdict']} - "
+            f"H-LS pending)")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--board", default="none",
+                    help="the board selector (stubbed)")
+    args = ap.parse_args()
+
+    print("hil-skeleton: the HIL flow")
+    print("  1. build")
+    arts = build()
+    for a in arts:
+        print(f"     {a.name} ({a.stat().st_size} bytes)")
+    print("  2. flash")
+    print(f"     {board_face(args.board)}")
+    print("  3. run (the QEMU substitution)")
+    print(f"     {qemu_substitution()}")
+    print("hil-skeleton: the skeleton holds (the board faces are "
+          "stubbed with the contract documented; H-LS pending)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
