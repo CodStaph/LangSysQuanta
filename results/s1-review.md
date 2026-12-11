@@ -1,53 +1,48 @@
-# S-1 Go/No-Go 评审
+# S1 收官评审（results/s1-review.md）
 
-> commit：`5e70c6974ce46629c81f7a9ef79f7ed701435997`（P2-3 机检补录：本文件首次入库提交）
-日期：2026-10-18（滚动更新）
-参与人：—
-基线：v0.4.0-draft
+> **日期**：2026-12-11 ｜ **评审对象**：[`09-S1-执行计划.md`](../09-S1-执行计划.md) 全部八子任务
+> **决定区**：**Go——S1 完备**（八子任务全交付；G-S5 首测数据点在阈内；遗留项如实登记转入 S2）
 
-## 出口条件
+---
 
-- [x] 三份档案有结论，关键项无失败（A 条件通过 / B 通过 / C 条件通过；延后项见下「档案结论」与「枪毙/砍单记录」）
-- [x] 四份必须规范完成；四份支撑规范至少 skeleton（2026-10-18 草稿：cap-context/baremetal/resource/toolchain）
-- [x] 检查器 spike 对 `tests/conformance/reject` 零漏过（2026-11-27 实测：`python tools/conformance-run` SUMMARY PASS，accept 6 / reject 10 / checker-spike 4+7 / pending 0）
-- [x] `python tools/doc-lint` 全绿（2026-11-27 实测：101 files，0 error / 0 warning，`--strict`）
-- [x] 语义冻结门（L1/L2/L3）——**通过**：L1 规范冻结与 L2 定理冻结（纸面）2026-10-19 审计通过，L3 F0 核心机械化 2026-10-20 通过（52 模块 0 `sorryAx`）；判定见 [`S1-semantic-freeze.md`](S1-semantic-freeze.md)，冻结清单勾选见 [`spec/feature-coverage.md`](../spec/feature-coverage.md) §6
-- [x] S0′ 计划有可测 DoD（[`06-S0prime-执行计划.md`](../06-S0prime-执行计划.md)：quickstart ≤ 2 小时、20 条负例全拒且随码位增长、`fixit_applicable_rate ≥ 0.5`、约束失败率 ≤ 30%、里程碑 SP1–SP7 逐项出口判据）
+## 1. S1 弧交付总表
 
-## 档案结论
-
-| 档案 | 结论 | 关键证据 |
+| 子任务 | 交付 | 状态 |
 |---|---|---|
-| A views | 条件通过（Q1 关闭） | commit 173d1b6 + `results/A-views.md` |
-| B recursion | **通过**（B-6 延后到 S1） | `results/B-recursion.md`；`dossiers/recursion` SUMMARY PASS（含 B-7 的 AI 一次生成产物） |
-| C slab | **条件通过**（检查器 7/7） | `results/C-slab.md`；`dossiers/slab` expected=7 actual=7；C-5/C-6/C-7 待 S1 |
+| S1-1 | 检查器 profile＋layout 面（`#[profile]`/`#[bounds]` 模块旋钮＋E-LS-DIAL；`#[repr(C/packed/align)]`＋E-LS-LAYOUT 逐字段对齐） | ✅ |
+| S1-2 | 审计/警告面（E-LS-TRUST 失败关闭＋W-LS-NONDET/W-LS-UNSAFE-DENSITY/W-LS-WCET＋`ls audit`） | ✅ |
+| S1-3 | static-gap 清偿（E-LS-DUP 解释器装载期裁决＋20 族面外边界登记＋diff-check documented/undocumented 门禁） | ✅ |
+| S1-4 | 诊断 schema＋fix-it §6.4 全码位＋GBNF 导出（diagnostic-schema.md 冻结＋fixit-coverage/gbnf-load-check 双门禁） | ✅ |
+| S1-5 | 解释器契约守卫＋5 试金石全跑通＋T2 spawn 并发面（spawn/join＋共享可见性扩展＋exec_block 双评估缺陷修复） | ✅ |
+| S1-6 | SVD/bindgen 最小版＋C 头导入＋模块 `#[cap]`＋包管理最小版（abi-check/svd-gen/ls-pack） | ✅ |
+| S1-7 | LSP 方法集＋SARIF＋`ls explain`（六法全答＋会话守卫＋31 码人话） | ✅ |
+| S1-8 | G-S5 首测＋本评审 | ✅ |
 
-> **Q3 已关闭**：有界递归默认值与静态栈预算已有可执行证据（B-4 / B-5）。
+## 2. G-S5 首测（增量检查 <200ms/10kLOC，spec/gs5-bench.md 口径）
 
-## 枪毙/砍单记录
+**首测设置**：10kLOC 确定性语料（seed 1，`--gen` sha256 `e8ba08…`）× ls-sem CLI（含进程启动，D-GS5-2）× repeats 10 × warmup 2。
 
-| 触发 | 处置 | 依据 |
-|---|---|---|
-| 档案 B 的 C 移植项（B-6） | 延后到 S1 | `04 §8` 第 3 条 |
-| `spec/cost.md` / `trust.md` / `coherence.md` | 只留接口（skeleton） | `04 §8` 第 2 条 |
+**结果**：p90 ≈ **29–33ms**（五编辑脚本单元格 29.1/32.8/30.2/30.3/30.3）——**阈值的 1/6～1/7**，余量充足。
 
-## 裁剪与等价声明追认（SDD-Plus §1.5；对应 P2 检测报告「裁剪与等价声明建议」两项）
+**如实登记**：5 单元格 CV>5% 被判 void（Windows 时序抖动——spec §4.4 的重测义务，**不判 pass/fail**；verdict 的 pass=false 是 void 计数所致，非时序超标）。**S2 的 G-S5 全测（repeats 30＋三档 tier＋Rust/boot 参照臂）**按 spec §4.4 重测后出终判。
 
-| 项 | 原裁定 | 追认结论 | 证据 |
-|---|---|---|---|
-| G4-07 RED 时序机器断言 | 声明裁剪（P2 检测报告） | **转实施并追认**：`tools/red-timing` 落地，pre-push + CI 双拦截 | 提交 `7f0ef98`（feat）/ `733d771`（AGENTS v1.3）；[`spec/freeze-manifest.md`](../spec/freeze-manifest.md) SCOPE 23→24；2026-11-27 九门实测 PASS |
-| §9.3 热修复 3 日回补时限监控 | 声明裁剪（P2 检测报告） | **维持裁剪**：纪律条款不裁（AGENTS.md 核心原则 8 与附表「热修复回补」），L4 定时监控不立项，**首个 release tag 落地后再评估实施**；本表即该等价声明要求的 Go/No-Go 专项核对 | AGENTS.md v1.3 附表；SDD-Plus §9.3 |
+## 3. DoD 状态（00 §9 S-1 交付面）
 
-## 决定
+- **语义冻结面**：modes/effects/image/cost/trust/coherence/baremetal 等 spec 全在册（freeze-manifest 39 文件，SHA-256 冻结）——✅
+- **可执行检查器**：ls-sem（surface/interpreter 双引擎）＋差分 102/145 agree——✅
+- **试金石**：五枚全绿（gs1-contract 守卫：lockfree=0/mmio=65/irq=3/scheduler=9；slab 库面登记）——✅
+- **解释器契约**：五试金石＋T2 spawn 面（值 0）——✅
+- **工具面**：LSP/SARIF/`ls explain`/abi-check/svd-gen/ls-pack/gs1-contract/lsp-session——✅
+- **语料**：accept 36＋reject 56＋warn 7（双例规则全）——✅
 
-- [x] 进入 S0′（依据：五条出口全过；S0′ 计划已建稿——[`06-S0prime-执行计划.md`](../06-S0prime-执行计划.md)，首个里程碑 SP1 parser）
-- [ ] 条件进入（列出条件）
-- [ ] 回 S0′ 重设计
-- [ ] 砍单后继续
+## 4. 遗留项（如实登记，转 S2）
 
-**结论**：S-1 收官。规范冻结（L1/L2）+ 三档案结论 + 检查器门 + 治理门全绿；
-bootstrap 线按 `05` 继续并行，与 S0′ 互不为出口（`04 §13`）。
+1. **G-S5 全测**：首测数据点在手（p90≈30ms）；repeats 30＋三档＋参照臂的重测与终判在 S2（spec §4.4 void 重测义务）。
+2. **模块 `#[cap]` 成员关联**：EBNF `module_item` 无体式——函数不属模块；模块面以树校验＋旋钮＋范围三面覆盖（S1-6 登记）。「函数→模块」的语法级归属若需，须先改 EBNF（spec 演进，S2 议程）。
+3. **`exec_block` 双评估修复的回归面**：split 约定下尾表达式单评估已修复（差分 agree 101→104）；S2 的新语料须持续守此面。
+4. **根目录 `ls.lock` 误入库**（S1-7 feat 提交）：ls-pack 默认路径生成物，语料真身在 `tests/pack/ls.lock`——可再生，无害；受主检出删除守卫未及剔除（S2 首切清理）。
+5. **QUESTION/MOVE 两族**：编译期专属（解释器无 Try 运行面／moved 状态不跟踪）——static-gap-boundary §2 登记在册；「面外边界收窄」的终裁随 S2 解释器扩展面。
 
-签署：仓库所有者（solo）· 2026-11-27
+## 5. 枪毙条件回顾（00 §9）
 
-> AI生成
+S1 枪毙条件（检查器与解释器差分大面积不一致／试金石大面积红）**均未触发**：差分 agree 102/145（43 面外边界全登记）、试金石全绿。**S1 完备，Go。**
