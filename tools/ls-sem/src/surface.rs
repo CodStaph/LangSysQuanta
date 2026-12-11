@@ -4247,6 +4247,13 @@ impl Checker {
             let (mode, footprint) = self.transfer_mode(arg, ctx);
             match mode {
                 Some(ModeTag::Iso) | Some(ModeTag::Atom) => {}
+                // S1-5 (09 plan): the shared-visibility model extension -
+                // shared values cross spawn by design (that is the shared
+                // visibility model: one declaration, aliases in every
+                // domain see one location). The plain-access discipline
+                // (atomic ops or live Guards) still applies inside the
+                // child domain.
+                Some(ModeTag::Shared) => {}
                 Some(ModeTag::Val) => {
                     // Region constraint `∃r ∈ footprint: r ⊑ thread` (06 DoD 5)
                     self.region_stats.constraints += 1;
@@ -4265,10 +4272,14 @@ impl Checker {
                         );
                     }
                 }
-                _ => self.error(
+                // S1-5: untracked args (literals, fresh constructions -
+                // transfer_mode finds no aliased var) are fresh values:
+                // copied across the domain boundary, no transfer concern.
+                None => {}
+                Some(_) => self.error(
                     "E-LS-RACE",
                     arg.span,
-                    "cross-domain transfer requires `iso`, `atom`, or a region-safe `val`",
+                    "cross-domain transfer requires `iso`, `atom`, a region-safe `val`, or `shared`",
                 ),
             }
         }
@@ -4352,6 +4363,20 @@ impl Checker {
     fn check_move(&mut self, expr: &Expr, ty: &Ty, ctx: &mut FnCtx, span: Span, what: &str) {
         if self.is_copy(ty) {
             return;
+        }
+        // S1-5 (09 plan): the shared-visibility model - a shared var is
+        // aliased, never moved (sharing duplicates the alias; the
+        // plain-access discipline applies inside the receiving domain).
+        // Exempting shared vars here (not the copy lattice - a struct
+        // wrapping a shared cell stays non-copy: moving it is still a
+        // move of the outer ownership) keeps E-LS-MOVE sound on owned
+        // receivers while letting shared cells cross spawn repeatedly.
+        if let ExprKind::Var(name) = &expr.kind {
+            if let Some(info) = ctx.lookup(name) {
+                if var_mode(info) == Some(ModeTag::Shared) {
+                    return;
+                }
+            }
         }
         let mut blocked = false;
         if let Some(place) = place_of(expr) {

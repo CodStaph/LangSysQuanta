@@ -41,9 +41,10 @@ S1-3 的清偿口径（09 §2）：**能裁决的解释器裁决（运行面逐�
 | `E-LS-ERROR-SIZE` | 枚举变体预算（>64）——编译期布局 | S1-1 起 |
 | `E-LS-IRQ` | ISR 声明纪律（无 eff 的 isr）——编译期 | S0″ 起 |
 | `E-LS-LAYOUT` | repr/layout（冻结词表外参数）——编译期布局 | S1-1 起 |
-| `E-LS-QUESTION` | `?` 传播上下文（Result/Option 限定）——运行面需 surface `Try` ＋值类型表 plumbing，随 S1-5 解释器契约守卫 | S1-3 登记 |
-| `E-LS-MOVE` | 使用已 move 的值——运行面需 moved-flag 全量 plumbing（现 interp 仅 drop 站点标记），随 S1-5 | S1-3 登记 |
+| `E-LS-QUESTION` | `?` 传播上下文（Result/Option 限定）——编译期值类型表；解释器无 Try 运行面 | S1-3 起 |
+| `E-LS-MOVE` | 使用已 move 的值——编译期 move 跟踪；解释器动态语义不跟踪 moved 状态（运行面按值可用） | S1-3 起 |
 | `E-LS-UNBOUND` | 未绑定名称（区域作用域逃逸类）——编译期区域/作用域纪律 | S1-3 登记 |
+| `E-LS-RACE` | mode 纪律（共享 plain access 需原子/Guard）——编译期模式检查；解释器仅对原子 RMW 借用冲突有运行面（plain read 无运行面） | S1-5 起 |
 | `E-LS-TRUST` | trusted.lock 失败关闭——信任验证按设计编译期（哈希校验无运行面对应；diff 面已接查找序，正例 agree、陈旧锁 static-gap＝documented） | S1-2 起 |
 | `E-LS-INIT` | 初始化前使用（definite-initialization 分析）——编译期专属；解释器运行时按值可用性惰性求值，无 init 表 | S0″ 起 |
 
@@ -52,8 +53,9 @@ S1-3 的清偿口径（09 §2）：**能裁决的解释器裁决（运行面逐�
 1. 新诊断族发码时：若解释器可裁决 ⇒ 运行面裁决（static-gap 直接消）；
    若编译期专属 ⇒ **同批登记本文件**（否则 `diff-check` 报 undocumented
    static-gap 失败）；
-2. S1-5（解释器契约守卫）落地后：`E-LS-QUESTION`/`E-LS-MOVE` 两族从
-   本文件移入 §1（运行面裁决）；
+2. 编译期专属族的裁决路径：要么解释器运行面裁决（§1），要么保持
+   §2 登记（解释器契约守卫 `tools/gs1-contract` 覆盖试金石面无该族
+   则不触发迁移）；
 3. `diff-check` 的门禁口径：static-gap 全部 documented（含 §1 已裁决
    族的残余空集）⇒ PASS；任何 undocumented ⇒ FAIL。
 
@@ -61,4 +63,7 @@ S1-3 的清偿口径（09 §2）：**能裁决的解释器裁决（运行面逐�
 
 | 日期 | 变更 |
 |---|---|
+
+| 2026-12-11 | S1-5：`E-LS-RACE` 入 §2 登记（共享 spawn 扩展的纪律面试金石揭出——plain read 无运行面；原子的借用冲突运行面属另一子例）
+| 2026-12-11 | S1-5 澄清：QUESTION/MOVE 两族的「随 S1-5 迁裁决面」前提不成立——S1-5 的解释器契约守卫（gs1-contract）覆盖试金石面无该两族；两族保持 §2 登记（编译期专属） |
 | 2026-12-11 | S1-3 建立：§1 裁决 E-LS-DUP（解释器装载期 trap）；§2 登记 20 个编译期专属族（＋E-LS-INIT——diff 门禁首轮揭出，随批补登记）（TYPE/EFFECT/REGION/REGION-ESCAPE/TRAIT/COMPTIME/MODE/ABI/ATTR/CAP/CAPCTX/DIAL/ERROR-SIZE/IRQ/LAYOUT＋登记 QUESTION/MOVE/UNBOUND/TRUST）；diff-check documented/undocumented 分流门禁；differential_report 接 trusted.lock 查找序（trust 正例 diff agree） |

@@ -23,10 +23,13 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：35 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：36 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
+  S1-5 新增（T2 spawn 并发面试金石，2026-12-11）：
+  `accept-t2-spawn-shared.ls`（spawn/join＋共享可见性——解释器契约
+  `tools/gs1-contract` 断言值 0）；
   TM-0 新增（[`spec/test-matrix.md`](../../spec/test-matrix.md) 双例规则）：
   `accept-mode-return-owned.ls`、`accept-move-use-target.ls`、
   `accept-irq-rank-order.ls`（边界内侧档），
@@ -59,7 +62,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：55 条，全部由 **ls-sem** 判定（含期望码）：
+- `reject/`：56 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、

@@ -49,6 +49,9 @@ pub enum Value {
     Atomic(std::rc::Rc<std::cell::RefCell<i64>>),
     /// SD4: order token (`Order.SeqCst` path value).
     Order(String),
+    /// S1-5 (09 plan): a spawn handle - the id of a completed (run-to-
+    /// completion reference model) task's result. `join(h)` retrieves it.
+    Handle(u64),
     /// SD6 (08 milestone): typed MMIO window value - base + size
     /// (the fake MMIO address space's window; UB-11 face: typed
     /// MMIO access cannot alias-UB - the window is type-fixed).
@@ -71,6 +74,7 @@ impl Value {
             Value::Tuple(_) => "Tuple",
             Value::Variant { .. } => "Variant",
             Value::Atomic(_) => "Atomic",
+            Value::Handle(_) => "Handle",
             Value::Order(_) => "Order",
             Value::Mmio { .. } => "Mmio",
             Value::Func { .. } => "Fn",
@@ -114,6 +118,7 @@ impl fmt::Display for Value {
                 write!(f, "{}.({})", name, parts.join(", "))
             }
             Value::Atomic(c) => write!(f, "Atomic({})", c.borrow()),
+            Value::Handle(h) => write!(f, "Handle({})", h),
             Value::Order(o) => write!(f, "Order.{}", o),
             Value::Mmio { base, size } => write!(f, "Mmio[{}..{}]", base, base + *size as i64),
             Value::Func { name, .. } => write!(f, "<fn {}>", name),
@@ -156,6 +161,11 @@ pub struct InterpState {
     /// runtime face of E-LS-DUP - the linker would reject these; the
     /// interpreter traps instead of silently overwriting).
     pub duplicate_fns: Vec<String>,
+    /// S1-5 (09 plan): spawn handle table (T2 concurrency face -
+    /// handle id -> completed task result; run-to-completion model).
+    pub task_results: BTreeMap<u64, Value>,
+    /// S1-5: next spawn handle id.
+    pub next_handle: u64,
     pub enums: BTreeMap<String, Vec<String>>, // name -> [variant_name]
     pub step_count: u64,
 }
@@ -199,6 +209,8 @@ impl Interpreter {
                 structs: BTreeMap::new(),
                 call_depth: 0,
                 duplicate_fns: Vec::new(),
+                task_results: BTreeMap::new(),
+                next_handle: 0,
                 enums: BTreeMap::new(),
                 step_count: 0,
             },
@@ -519,19 +531,15 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 InterpResult::Diverge => return InterpResult::Diverge,
             }
         }
-        // Check for tail expression
-        if let Some(tail) = self.get_tail_expr(stmts) {
-            return self.eval_expr(tail);
-        }
+        // S1-5 defect fix: the tail-expression re-evaluation here was a
+        // DOUBLE EVALUATION under the split-convention bodies (stmts hold
+        // statements; the tail lives in `tail`, evaluated by callers -
+        // call_function / the BlockStmt arm). A body ending in a plain
+        // `expr;` statement got its last statement evaluated twice (the
+        // spawn trial stone measured a spawned +10 twice: cell 20 instead
+        // of 10). The split convention makes this re-evaluation both
+        // wrong and redundant - removed.
         InterpResult::Value(Value::Unit)
-    }
-
-    /// Get the tail expression from a block (if any).
-    fn get_tail_expr<'a>(&self, stmts: &'a [FStmt]) -> Option<&'a Expr> {
-        if let Some(FStmt::ExprStmt(expr, _)) = stmts.last() {
-            return Some(expr);
-        }
-        None
     }
 
     /// Execute a single statement.
@@ -649,12 +657,55 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 };
                 self.eval_unary(op_str, v)
             }
+            // S1-5 (09 plan): the T2 spawn face - spawn(expr) runs the
+            // spawned task to completion at the spawn site (the
+            // deterministic reference model: no true interleaving, but
+            // shared cells are visible across the task boundary - the
+            // shared-visibility runtime mirror). The result is parked
+            // under a fresh handle; join(h) retrieves it.
+            Expr::Spawn(inner, _) => {
+                let v = match self.eval_expr(inner) {
+                    InterpResult::Value(v) => v,
+                    other => return other,
+                };
+                let h = self.state.next_handle;
+                self.state.next_handle += 1;
+                self.state.task_results.insert(h, v);
+                InterpResult::Value(Value::Handle(h))
+            }
             Expr::Call { callee, args, .. } => {
                 // SD5 (08 milestone): raise_irq(level, arg) builtin - the
                 // injectable IRQ model: dispatch to the ISR registered for
                 // that level (single-threaded injection = the hardware
                 // raise point's synchronous twin).
                 if let Expr::Var(path) = callee.as_ref() {
+                    // S1-5: join(h) builtin - retrieve a spawn handle's
+                    // result (move-out: a second join on the same handle
+                    // traps - the value was consumed).
+                    if path.len() == 1 && path[0] == "join" {
+                        if args.len() != 1 {
+                            return InterpResult::Trap(
+                                "join expects exactly one handle argument".to_string(),
+                            );
+                        }
+                        let h = match self.eval_expr(&args[0]) {
+                            InterpResult::Value(Value::Handle(h)) => h,
+                            InterpResult::Value(other) => {
+                                return InterpResult::Trap(format!(
+                                    "join argument is not a spawn handle, found `{}`",
+                                    other.ty()
+                                ));
+                            }
+                            other => return other,
+                        };
+                        return match self.state.task_results.remove(&h) {
+                            Some(v) => InterpResult::Value(v),
+                            None => InterpResult::Trap(format!(
+                                "join: no result for handle {} (unknown or already joined)",
+                                h
+                            )),
+                        };
+                    }
                     if path.len() == 1 && path[0] == "raise_irq" {
                         if args.len() != 2 {
                             return InterpResult::Trap(

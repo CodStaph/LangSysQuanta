@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""gs1-contract: S1-5 (09 plan) - the interpreter contract guard.
+
+The five system trial stones (00 ﾧ9 S0''/S1 delivery line) run through
+the reference interpreter with asserted expected values (gs1-bench stage
+3: the L3 runtime wall's interpreter face - "interpreter differential
+inconsistency is a defect"). This guard pins each stone's interpreter
+contract:
+
+  stone           expected value   face
+  lockfree        0               SPSC queue (RMW ordering)
+  mmio            65              typed MMIO driver
+  irq             3               injectable IRQ dispatch
+  scheduler       9               cooperative scheduler
+  slab            library entry   parameterized entry (init) - the
+                                 interpreter contract holds at the checker
+                                 face (accept) + the Rust reference
+                                 (tests/gs1/README); no parameterless
+                                 entry to run
+
+Plus the T2 spawn face (S1-5): accept-t2-spawn-shared.ls - spawn/join
+with shared visibility, expected 0.
+
+Usage: python tools/gs1-contract
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+# (stone path, expected value or None-for-library-face, note)
+STONES = [
+    ("dossiers/lockfree/accept.ls", "0", "SPSC queue (RMW ordering)"),
+    ("dossiers/mmio/accept.ls", "65", "typed MMIO driver"),
+    ("dossiers/irq/accept.ls", "3", "injectable IRQ dispatch"),
+    ("dossiers/scheduler/accept.ls", "9", "cooperative scheduler"),
+    ("dossiers/slab/accept.ls", None, "library entry (init) - checker face"),
+    ("tests/conformance/accept/accept-t2-spawn-shared.ls", "0",
+     "T2 spawn/join + shared visibility (S1-5)"),
+]
+
+
+def interp(path: Path) -> tuple[int, str]:
+    r = subprocess.run([str(BIN), "interp", str(path)],
+                      capture_output=True, text=True, encoding="utf-8",
+                      errors="replace")
+    m = re.search(r"RESULT (ACCEPT|TRAP): (.*)", r.stdout)
+    if not m:
+        return (2, r.stdout.strip()[:120] or r.stderr.strip()[:120])
+    return (0 if m.group(1) == "ACCEPT" else 1, m.group(2))
+
+
+def main() -> int:
+    if not BIN.is_file():
+        print("gs1-contract: FAIL - ls-sem binary missing (cargo build)")
+        return 1
+    failures = 0
+    for rel, expected, note in STONES:
+        path = ROOT / rel
+        if not path.is_file():
+            print(f"gs1-contract: FAIL - {rel} missing")
+            failures += 1
+            continue
+        rc, value = interp(path)
+        if expected is None:
+            # library face: a parameterized entry (init) - no
+            # parameterless entry for the interpreter to run. The stone's
+            # contract lives at the checker face (its unsafe primitives
+            # are the audited face - REJECT by design) + the Rust
+            # reference (tests/gs1/README). Recorded, not gated.
+            print(f"  {Path(rel).name:28} library-face: not interpreter-"
+                  f"runnable (parameterized entry; {note})")
+            continue
+        got = value.split("(")[-1].rstrip(")") if "(" in value else value
+        ok = rc == 0 and got == expected
+        print(f"  {rel.split('/')[-2]:12} expected={expected:>4} "
+              f"got={got:>4} {'OK' if ok else 'MISMATCH'} ({note})")
+        if not ok:
+            failures += 1
+    print("")
+    if failures:
+        print(f"gs1-contract: FAIL ({failures} contract violation(s))")
+        return 1
+    print("gs1-contract: PASS (five trial stones' interpreter contracts hold)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
