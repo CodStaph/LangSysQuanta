@@ -32,6 +32,36 @@ fn main() -> ExitCode {
         usage();
         return ExitCode::SUCCESS;
     }
+    if args[0] == "audit" {
+        // S1-2 (09 plan): `ls audit` minimal face - trusted.lock
+        // failure-closed verification + the audit report (trust.md
+        // interface table: lock hash verification results, entries
+        // checked, mismatches).
+        let Some(path) = args.get(1) else {
+            eprintln!("ls-sem audit: missing file");
+            return ExitCode::from(2);
+        };
+        let path = PathBuf::from(path);
+        let src = match fs::read_to_string(&path) {
+            Ok(src) => src,
+            Err(e) => {
+                eprintln!("ls-sem audit: cannot read {}: {}", path.display(), e);
+                return ExitCode::from(2);
+            }
+        };
+        let lock = ls_sem::trust::read_lock(&path).unwrap_or_default();
+        let report = ls_sem::trust::audit(&src, &lock);
+        println!("ls audit: {} entries, source hash {}", report.entries, report.source);
+        if report.mismatches.is_empty() {
+            println!("ls audit: PASS (all content hashes match)");
+        } else {
+            for m in &report.mismatches {
+                println!("ls audit: MISMATCH - {}", m);
+            }
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
+    }
     match args[0].as_str() {
         "selftest" => {
             let checks: [(&str, fn() -> Result<(), String>); 3] = [
@@ -210,6 +240,10 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
+            // S1-2 (09 plan): resolve trusted.lock (trust.md ﾧ1 lookup
+            // order) before the check - a #[trusted(...)]-annotated
+            // function needs the lock for the failure-closed verify.
+            options.trusted_lock_path = ls_sem::trust::resolve_lock_path(&path);
             let report = check_source(&src, options);
             if format == "sarif" {
                 // SP3: SARIF output; SD2: warnings ride along at level

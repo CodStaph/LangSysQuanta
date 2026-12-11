@@ -59,12 +59,17 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CheckOptions {
     /// Simulated arena budget in bytes.
     pub arena_budget: usize,
     /// SP3: maximum diagnostics to report before truncating.
     pub max_diagnostics: usize,
+    /// S1-2 (09 plan): resolved trusted.lock path (the CLI resolves the
+    /// trust.md ﾧ1 lookup order: LS_TRUSTED_LOCK -> source dir -> cwd).
+    /// None + a `#[trusted(...)]`-annotated function => failure-closed
+    /// E-LS-TRUST (the Safe closure does not hold without a lock).
+    pub trusted_lock_path: Option<std::path::PathBuf>,
 }
 
 /// 06 DoD item 5 measurement: region-subordination constraint statistics
@@ -93,6 +98,7 @@ impl Default for CheckOptions {
         Self {
             arena_budget: 1 << 20,
             max_diagnostics: 100,
+            trusted_lock_path: None,
         }
     }
 }
@@ -206,40 +212,60 @@ fn walk_expr<F: FnMut(Option<&str>)>(expr: &Expr, f: &mut F) {
 /// S1-1 (09 plan): walk the frontend AST collecting unconditional
 /// direct self-calls (guarded_depth > 0 means we are inside an
 /// Expr::If / While / For guard - those calls may terminate).
-fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_depth: usize, unconditional: &mut bool) {
+/// Returns whether the block contains ANY direct self-call (guarded or
+/// not); sets `unconditional` when the call sits at guarded_depth == 0.
+fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_depth: usize, unconditional: &mut bool) -> bool {
+    let mut found = false;
     for stmt in &block.stmts {
         match stmt {
             crate::frontend::Stmt::Let { init: Some(e), .. } => {
-                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+                if walk_frontend_expr(e, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::ExprStmt(e, _) => {
-                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+                if walk_frontend_expr(e, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::BlockStmt(b, _) => {
-                walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+                if walk_frontend_calls(b, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::Unsafe { body, .. } => {
-                walk_frontend_calls(body, self_name, guarded_depth, unconditional);
+                if walk_frontend_calls(body, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::ComptimeBlock(b, _) => {
-                walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+                if walk_frontend_calls(b, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::Region { body, .. } => {
-                walk_frontend_calls(body, self_name, guarded_depth, unconditional);
+                if walk_frontend_calls(body, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::Defer(e, _) => {
-                walk_frontend_expr(e, self_name, guarded_depth, unconditional);
+                if walk_frontend_expr(e, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
             }
             crate::frontend::Stmt::Drop(_, _) => {}
             _ => {}
         }
     }
     if let Some(tail) = &block.tail {
-        walk_frontend_expr(tail, self_name, guarded_depth, unconditional);
+        if walk_frontend_expr(tail, self_name, guarded_depth, unconditional) {
+            found = true;
+        }
     }
+    found
 }
 
-fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth: usize, unconditional: &mut bool) {
+fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth: usize, unconditional: &mut bool) -> bool {
     match e {
         crate::frontend::Expr::Call { callee, args, .. } => {
             if let crate::frontend::Expr::Var(path) = &**callee {
@@ -247,53 +273,140 @@ fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth:
                     *unconditional = true;
                 }
             }
-            for a in args {
-                walk_frontend_expr(a, self_name, guarded_depth, unconditional);
-            }
-        }
-        crate::frontend::Expr::If { then_blk, else_blk, .. } => {
-            walk_frontend_calls(then_blk, self_name, guarded_depth + 1, unconditional);
-            if let Some(eb) = else_blk {
-                walk_frontend_calls(eb, self_name, guarded_depth + 1, unconditional);
-            }
-        }
-        crate::frontend::Expr::While { body, .. } => {
-            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional);
-        }
-        crate::frontend::Expr::For { body, .. } => {
-            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional);
-        }
-        crate::frontend::Expr::Match { arms, .. } => {
-            for arm in arms {
-                match &arm.body {
-                    crate::frontend::MatchArmBody::Expr(e) => {
-                        walk_frontend_expr(e, self_name, guarded_depth, unconditional);
-                    }
-                    crate::frontend::MatchArmBody::Block(b) => {
-                        walk_frontend_calls(b, self_name, guarded_depth, unconditional);
+            let mut found = false;
+            if let crate::frontend::Expr::Var(path) = &**callee {
+                if path.last().map(|s| s == self_name).unwrap_or(false) {
+                    found = true;
+                    if guarded_depth == 0 {
+                        *unconditional = true;
                     }
                 }
             }
+            for a in args {
+                if walk_frontend_expr(a, self_name, guarded_depth, unconditional) {
+                    found = true;
+                }
+            }
+            found
+        }
+        crate::frontend::Expr::If { then_blk, else_blk, .. } => {
+            let mut found = false;
+            if walk_frontend_calls(then_blk, self_name, guarded_depth + 1, unconditional) {
+                found = true;
+            }
+            if let Some(eb) = else_blk {
+                if walk_frontend_calls(eb, self_name, guarded_depth + 1, unconditional) {
+                    found = true;
+                }
+            }
+            found
+        }
+        crate::frontend::Expr::While { body, .. } => {
+            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional)
+        }
+        crate::frontend::Expr::For { body, .. } => {
+            walk_frontend_calls(body, self_name, guarded_depth + 1, unconditional)
+        }
+        crate::frontend::Expr::Match { arms, .. } => {
+            let mut found = false;
+            for arm in arms {
+                match &arm.body {
+                    crate::frontend::MatchArmBody::Expr(e) => {
+                        if walk_frontend_expr(e, self_name, guarded_depth, unconditional) {
+                            found = true;
+                        }
+                    }
+                    crate::frontend::MatchArmBody::Block(b) => {
+                        if walk_frontend_calls(b, self_name, guarded_depth, unconditional) {
+                            found = true;
+                        }
+                    }
+                }
+            }
+            found
         }
         crate::frontend::Expr::Binary { left, right, .. } => {
-            walk_frontend_expr(left, self_name, guarded_depth, unconditional);
-            walk_frontend_expr(right, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(left, self_name, guarded_depth, unconditional)
+                || walk_frontend_expr(right, self_name, guarded_depth, unconditional)
         }
         crate::frontend::Expr::Unary { value, .. } => {
-            walk_frontend_expr(value, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(value, self_name, guarded_depth, unconditional)
         }
         crate::frontend::Expr::Field(base, _, _) => {
-            walk_frontend_expr(base, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(base, self_name, guarded_depth, unconditional)
         }
         crate::frontend::Expr::Index(base, idx, _) => {
-            walk_frontend_expr(base, self_name, guarded_depth, unconditional);
-            walk_frontend_expr(idx, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(base, self_name, guarded_depth, unconditional)
+                || walk_frontend_expr(idx, self_name, guarded_depth, unconditional)
         }
         crate::frontend::Expr::Try(v, _) => {
-            walk_frontend_expr(v, self_name, guarded_depth, unconditional);
+            walk_frontend_expr(v, self_name, guarded_depth, unconditional)
         }
-        _ => {}
+        _ => false,
     }
+}
+
+/// S1-2 (09 plan): count `unsafe` blocks in a surface body.
+fn count_unsafe(block: &Block, n: &mut usize) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Unsafe { body, .. } => {
+                *n += 1;
+                count_unsafe(body, n);
+            }
+            Stmt::If { then_block, else_block, .. } => {
+                count_unsafe(then_block, n);
+                if let Some(eb) = else_block {
+                    count_unsafe(eb, n);
+                }
+            }
+            Stmt::While { body, .. } => count_unsafe(body, n),
+            Stmt::For { body, .. } => count_unsafe(body, n),
+            Stmt::Region { body, .. } => count_unsafe(body, n),
+            Stmt::Borrow { body, .. } => count_unsafe(body, n),
+            _ => {}
+        }
+    }
+}
+
+/// S1-2 (09 plan): does the frontend body contain a loop (the WCET
+/// heuristic)? The surface conv layer drops top-level While statements,
+/// so the loop detection runs on the frontend AST.
+fn body_has_frontend_loop(block: &crate::frontend::Block) -> bool {
+    for stmt in &block.stmts {
+        match stmt {
+            crate::frontend::Stmt::BlockStmt(b, _) => {
+                if body_has_frontend_loop(b) {
+                    return true;
+                }
+            }
+            crate::frontend::Stmt::Unsafe { body, .. } => {
+                if body_has_frontend_loop(body) {
+                    return true;
+                }
+            }
+            crate::frontend::Stmt::Region { body, .. } => {
+                if body_has_frontend_loop(body) {
+                    return true;
+                }
+            }
+            crate::frontend::Stmt::ComptimeBlock(b, _) => {
+                if body_has_frontend_loop(b) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        if matches!(
+            tail.as_ref(),
+            crate::frontend::Expr::While { .. } | crate::frontend::Expr::For { .. }
+        ) {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
@@ -322,6 +435,12 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     // the frontend Expr::If boundary can).
     let mut stack_annotated: BTreeMap<String, bool> = BTreeMap::new();
     let mut unconditional_self: BTreeMap<String, bool> = BTreeMap::new();
+    // S1-2 (09 plan): `#[trusted(...)]` / `#[nondet]` annotation presence
+    // (attrs on fns are not carried by conv).
+    let mut trusted_annotated: BTreeMap<String, bool> = BTreeMap::new();
+    let mut nondet_annotated: BTreeSet<String> = BTreeSet::new();
+    let mut recursive_fns: BTreeSet<String> = BTreeSet::new();
+    let mut loop_fns: BTreeSet<String> = BTreeSet::new();
     if let Ok(fprog) = crate::frontend::parse(src) {
         for item in &fprog.items {
             if let crate::frontend::Item::Fn(f) = item {
@@ -329,9 +448,22 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                     f.name.clone(),
                     f.attrs.iter().any(|a| a.name == "stack"),
                 );
+                trusted_annotated.insert(
+                    f.name.clone(),
+                    f.attrs.iter().any(|a| a.name == "trusted"),
+                );
+                if f.attrs.iter().any(|a| a.name == "nondet") {
+                    nondet_annotated.insert(f.name.clone());
+                }
                 let mut unconditional = false;
-                walk_frontend_calls(&f.body, &f.name, 0, &mut unconditional);
+                let recursive = walk_frontend_calls(&f.body, &f.name, 0, &mut unconditional);
                 unconditional_self.insert(f.name.clone(), unconditional);
+                if recursive {
+                    recursive_fns.insert(f.name.clone());
+                }
+                if body_has_frontend_loop(&f.body) {
+                    loop_fns.insert(f.name.clone());
+                }
             }
         }
         for (idx, attrs) in fprog.top_attrs.iter().enumerate() {
@@ -432,14 +564,14 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     let program = match parse(src) {
         Ok(p) => p,
         Err(d) => {
-            let mut checker = Checker::new(options);
+            let mut checker = Checker::new(options.clone());
             checker.diagnostics.push(d);
             checker.diagnostics.extend(cap_diags);
             checker.diagnostics.extend(attr_diags);
             return checker.finish(0);
         }
     };
-    let mut checker = Checker::new(options);
+    let mut checker = Checker::new(options.clone());
     checker.check_program(&program);
     checker.diagnostics.extend(cap_diags);
     checker.diagnostics.extend(attr_diags);
@@ -500,6 +632,91 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                 });
             }
         }
+        // (d) REQ-027: trusted closure (trust.md ﾧ1, failure-closed).
+        // A `#[trusted(...)]`-annotated function needs a matching
+        // trusted.lock entry whose content_hash == fnv1a64(src). Missing
+        // entry / hash mismatch / no lock resolved => E-LS-TRUST.
+        if let Some(trusted_fn) = program
+            .functions
+            .iter()
+            .find(|f| trusted_annotated.get(&f.name).copied().unwrap_or(false))
+        {
+            let lock_src = match &options.trusted_lock_path {
+                Some(p) => crate::trust::parse_lock(&std::fs::read_to_string(p).unwrap_or_default()),
+                None => Vec::new(),
+            };
+            if let Some(problem) = crate::trust::verify(
+                &lock_src,
+                "main",
+                &trusted_fn.name,
+                src,
+            ) {
+                report.diagnostics.push(Diagnostic {
+                    code: "E-LS-TRUST",
+                    span: trusted_fn.span,
+                    message: problem,
+                    fixit: Some(
+                        "refresh trusted.lock (content_hash must match the source) or remove the annotation".to_string(),
+                    ),
+                });
+            }
+        }
+        // (e) REQ-036: implicit nondeterminism - a hardware-effect
+        // function (Hw/Dma/Irq) without `#[nondet]` is implicitly
+        // nondeterministic (00 ﾧ1211: time/random/hardware must be
+        // marked + effects explicit).
+        for f in &program.functions {
+            let hw = f.effects.iter().any(|e| e == "Hw" || e == "Dma" || e == "Irq");
+            if hw && !nondet_annotated.contains(&f.name) {
+                report.warnings.push(Diagnostic {
+                    code: "W-LS-NONDET",
+                    span: f.span,
+                    message: format!(
+                        "function `{}` has hardware effects but no `#[nondet]` marking (implicit nondeterminism)",
+                        f.name
+                    ),
+                    fixit: Some("mark the function `#[nondet]` or declare the effect".to_string()),
+                });
+            }
+        }
+        // (f) REQ-037: unsafe density (00 ﾧ1518: CI counts unsafe
+        // primitive kinds first, density second). v0: unsafe blocks /
+        // functions over 25% of the module.
+        let mut unsafe_blocks = 0usize;
+        for f in &program.functions {
+            count_unsafe(&f.body, &mut unsafe_blocks);
+        }
+        // v0: density is meaningless on tiny modules - the budget
+        // applies from 4 functions up (small pilot modules exempt).
+        if program.functions.len() >= 4 && unsafe_blocks * 4 > program.functions.len() {
+            report.warnings.push(Diagnostic {
+                code: "W-LS-UNSAFE-DENSITY",
+                span: Span::new(0, 0),
+                message: format!(
+                    "unsafe density over threshold: {} unsafe blocks in {} functions (v0 budget 25%)",
+                    unsafe_blocks, program.functions.len()
+                ),
+                fixit: Some("review the unsafe area / refactor".to_string()),
+            });
+        }
+        // (g) REQ-040: WCET face (00 ﾧ1245: MMIO volatile counts +
+        // interrupt-masked intervals). v0 heuristic: a hardware-effect
+        // function containing a loop - the worst-case bound is not
+        // statically computable; the co-occurrence warns.
+        for f in &program.functions {
+            let hw = f.effects.iter().any(|e| e == "Hw" || e == "Dma" || e == "Irq");
+            if hw && loop_fns.contains(&f.name) {
+                report.warnings.push(Diagnostic {
+                    code: "W-LS-WCET",
+                    span: f.span,
+                    message: format!(
+                        "function `{}` combines hardware effects with a loop - worst-case bound not statically computable",
+                        f.name
+                    ),
+                    fixit: Some("shorten the critical section / split the function".to_string()),
+                });
+            }
+        }
         // (c) REQ-015/REQ-106: stack-bound recursion face (agent
         // profile; kernel recursion is already E-LS-RECURSION). A
         // recursive function without #[stack(n)] gets W-LS-STACK
@@ -510,14 +727,7 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         if program.profile_agent {
             for f in &program.functions {
                 let annotated = stack_annotated.get(&f.name).copied().unwrap_or(false);
-                let mut recursive = false;
-                walk_calls(&f.body, &mut |callee| {
-                    if let Some(c) = callee {
-                        if c == f.name {
-                            recursive = true;
-                        }
-                    }
-                });
+                let recursive = recursive_fns.contains(&f.name);
                 if recursive && !annotated {
                     report.warnings.push(Diagnostic {
                         code: "W-LS-STACK",

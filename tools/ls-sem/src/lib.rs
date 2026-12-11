@@ -11,6 +11,7 @@ pub mod frontend;
 pub mod interpreter;
 pub mod runtime;
 pub mod state;
+pub mod trust;
 pub mod surface;
 pub mod target;
 

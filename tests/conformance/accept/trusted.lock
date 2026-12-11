@@ -1,0 +1,9 @@
+[[trusted]]
+crate = "main"
+version = "0.1.0"
+content_hash = "fnv1a64:ae90e5d120d2a14a"
+audit_report_hash = "fnv1a64:0123456789abcdef"
+scope = "public-api"
+assumptions = ["audited wrapper"]
+auditor = "internal"
+date = "2026-12-11"

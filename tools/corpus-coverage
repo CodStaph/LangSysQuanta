@@ -110,6 +110,8 @@ POSITIVE_MAP: dict[str, list[str]] = {
     "E-LS-LAYOUT": ["accept/repr-c-valid.ls"],
     "E-LS-ERROR-SIZE": ["accept/enum-size-budget-ok.ls"],
     "E-LS-BOUNDS": ["accept/bounds-const-index-ok.ls"],
+    # S1-2 (09 plan): audit/trust face
+    "E-LS-TRUST": ["accept/trusted-annotated-with-lock.ls"],
     # SP8 A-4 (2026-12-08): E-LS-ESCAPE first emission in ls-sem, store-site
     # dispatch (ref-carrying value => lifetime escape)
     "E-LS-ESCAPE": ["accept/accept-escape-ref-store-in-region.ls"],

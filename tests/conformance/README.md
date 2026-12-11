@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：31 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：35 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -59,7 +59,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：54 条，全部由 **ls-sem** 判定（含期望码）：
+- `reject/`：55 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -126,7 +126,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   `E-LS-DIAL-bounds-off-no-contract`）。ls-sem 的 surface
   尚未覆盖这些构造，因此由 checker-spike 继续守；
 - `pending/`：**0 条**（2026-10-19 全部迁移）。
-- `warn/`：4 条（SD2 第三判定态；S1-1 批 +3）：`W-LS-FIXIT-UNSAFE-unsafe-fixit-refused.ls`
+- `warn/`：7 条（SD2 第三判定态；S1-1 批 +3、S1-2 批 +3）：`W-LS-FIXIT-UNSAFE-unsafe-fixit-refused.ls`
   （双形态：rc=1 ＋ `W-LS-FIXIT-UNSAFE`＋`E-LS-UNSAFE` 两码齐——警告骑在错误诊断被拒的
   机器修复上；纯形态＝rc=0＋仅 W 码，属后续属性警告 W 码；一态约定七码通用）。
 - SD2 首码双例：reject＋`E-LS-ATTR-unknown-attribute.ls`＋`E-LS-MATCH-non-exhaustive-enum.ls`；
@@ -162,6 +162,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 | 日期 | 变更 |
 |---|---|
 | 2026-12-08 | SD2 检查器静态批次（08 §1，REQ-020/033/039 三码首次发码）：① `E-LS-ATTR` 首次发码（非 module 项顶级属性封闭集校验；frontend `Program.top_attrs` 新增携带——此前后被丢弃；拒 `#[derive]` 等 AI 高频非法属性）双例；② `E-LS-MATCH` 首次发码（声明枚举穷尽性：`Type.Variant` 两段模式＋缺臂报缺集；Option/Result 等内建参数枚举不查＝零误报子集，值类型穷尽性 S1）双例；③ W 码第三判定态（`warn/` 目录＋`// EXPECT-WARN:` 首行；纯/双两形态一约定）＋`W-LS-FIXIT-UNSAFE` 语义级落地（FixIt::WrapUnsafe 结构化＋validate 首次拒绝路径；CLI fixit 行 machine-applicable 判定纳入 validate）＋`CheckReport.warnings` 警告道；④ 随批真修复：conv 层标量类型保真（Int/Bool/Str/U8/Unit 此前兜底成 Named，凡走 frontend/conv 路径的文件标量算术全报假 TRAIT——首个 conv 面正例语料揭出）＋match 表达式 conv 接入（此前整块丢为 Int(0)，臂体对 Checker 不可见）；accept 22→24、reject 41→43、warn 0→1 |
+| 2026-12-11 | **S1-2 检查器审计/警告面（09 §1，REQ-027/036/037/040 四码首次发码＋`ls audit` 最小面）**：① `E-LS-TRUST`（trusted 闭包失败关闭——`#[trusted(...)]` 注解的函数须有匹配的 trusted.lock 条目且 content_hash＝fnv1a64(源)；缺条目/哈希不符/无锁⇒拒——trust.md §1 查找序 LS_TRUSTED_LOCK→源目录→cwd；正例＋陈旧锁双例，lock 侧车文件随语料）；② `W-LS-NONDET`（硬件效果函数未标 `#[nondet]`＝隐式非确定性，00 §1211）；③ `W-LS-UNSAFE-DENSITY`（unsafe 密度超 v0 预算 25%，≥4 函数起算——小模块免，00 §1518）；④ `W-LS-WCET`（硬件效果＋循环共现——最坏情况上界静态不可算，00 §1245；循环检测在 frontend AST 判——conv 层丢顶层 While 语句）；⑤ `ls audit` 子命令（lock 哈希校验＋审计报告）；实现发现：conv 层不转换顶层 While/If 语句（surface AST 不可见）——递归/循环两检测迁移至 frontend walker；accept 31→35、reject 54→55、warn 4→7（四码双例齐，G4-07） |
 | 2026-12-11 | **S1-1 检查器 profile＋layout 面（09 §1，REQ-012/014/015/024/026/101/106 七码首次发码）**：① profile 三码——`E-LS-OVERFLOW`（agent profile 静态折叠常量算术溢出拒，UB-6 checked）＋`W-LS-OVERFLOW`（kernel profile 静默回绕警告，rc=0）＋`W-LS-STACK`/`E-LS-STACK`（agent profile 递归栈上界：无 `#[stack(n)]` 声明⇒W-LS-STACK 警告；无条件直接自调用⇒E-LS-STACK 拒——守卫边界在 frontend AST 判〔conv 层把 if 尾表达式压平为其 then 值，surface AST 不可辨守卫〕）；② layout 三码——`E-LS-LAYOUT`（`#[repr]` 冻结词表 C/packed/align 外的参数拒）＋`E-LS-ERROR-SIZE`（枚举变体 >64 拒）＋`W-LS-MONO-SIZE`（泛型函数调用点 >12 的单态化体积启发式警告）；③ `E-LS-BOUNDS` 静态子集（§8-1 三源：字面量界——const 下标对字面长数组静态越界拒）；profile 接线（`profile agent;` conv＋Checker plumbing，Program.profile_agent）；accept 25→31、reject 49→54、warn 1→4（七码双例齐，G4-07） |
 | 2026-12-11 | SD3 P-A 宿主 ABI 试点（08 §1，REQ-013 `E-LS-ABI` 首次发码，§8 裁定 1 候选 A）：① 声明面（abi 字符串不在试点已知集 `{"C","host"}`／extern 名与本地定义冲突）＋调用面（元数／参数类型绑定）双站点发码；conv extern 接线落地（此前 Item::Extern 被整批丢弃——extern 声明与调用对检查器不可见，E-LS-ABI spec-only 的根因）；解释器内建宿主表（`host_puts`/`host_add`）＋运行期绑定镜像；accept 24→25、reject 43→45（正例＋双负例，dossiers/hostabi/ 试点档案同批） |
 | 2026-12-11 | SD5 P-C 中断处理试点（08 §1，ISR 声明面新站点）：`#[irq(level = N)]` 声明面检查（level 封闭 0..=7／ISR 签名必含 eff(Irq)——00 §4.7 规则 4）发 `E-LS-IRQ`（既有锁 rank 站点之外的新声明面站点，conformance 负例 `E-LS-IRQ-isr-no-eff.ls`）；frontend fn 级 attrs 携带落地（此前 fn 项 attrs 被解析后丢弃——ISR 声明对检查器不可见的同型根因）；解释器 IRQ 注入模型（`raise_irq(level, arg)` 派发注册 ISR 当帧调用；未注册 level trap）；UB-7 面结论（除零 trap＝定义行为 abort，selftest 探针实证）；语料 `dossiers/irq/` 试点对 | reject 45→46 | 08 §1 SD5（local-only）＋[`results/SD5-interrupt-pilot.md`](../results/SD5-interrupt-pilot.md) |
