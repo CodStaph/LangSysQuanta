@@ -9,7 +9,6 @@ static void* ls_alloc(size_t n) { return malloc(n); }
 static void ls_free(void* p) { free(p); }
 void ls_panic(const char* msg) { (void)msg; abort(); }
 // atomic intrinsics (the unsafe primitive vocabulary)
-typedef struct { volatile int64_t v; } atomic_cell;
 static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }
 static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
