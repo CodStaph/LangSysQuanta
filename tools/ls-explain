@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""ls-explain: S1-7 (09 plan) - the human-language explanation face.
+
+00 设计初稿 D36: `ls explain E-LS-*`（人话 + 反例）- a diagnostic code
+explained in plain language with its discipline, the fix-it, and a
+counterexample (the conformance corpus's reject file for that code - the
+minimal reproduction).
+
+Usage: python tools/ls-explain <E-LS-CODE>
+       python tools/ls-explain <E-LS-CODE> --file <source.ls>
+         (explains the diagnostics a source file actually produced)
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+# Human-language explanations (diagnostics.md §2/§3 vocabulary, D36):
+# code -> (discipline, fix-it)
+EXPLAIN: dict[str, tuple[str, str]] = {
+    "E-LS-ALIAS": ("区域级别名冲突——一个值的两个别名在同一 region 重叠写",
+                   "缩短借用/改 val/cell"),
+    "E-LS-ALLOC": ("分配超出预算——一次分配超过模块的 alloc 预算",
+                   "拆分配/提高 #[alloc(N)]"),
+    "E-LS-ATTR": ("未知属性——封闭属性集之外的属性",
+                   "删除或改用登记属性"),
+    "E-LS-BUFFER-CAP": ("缓冲区容量越界——slice 长度超缓冲区容量",
+                        "缩小 slice 范围"),
+    "E-LS-CAP": ("令牌缺失/越界——用到的 cap 不在模块/令牌授权内",
+                 "补 Cap[...]/缩小范围"),
+    "E-LS-CAPCTX": ("unsafe 上下文缺失——无模块 cap 的 unsafe",
+                    "加 #[cap(...)] 或模块声明"),
+    "E-LS-COMPTIME": ("comptime 块非常量——块内含运行时操作",
+                      "移出非常量表达式"),
+    "E-LS-DIAL": ("旋钮收紧不继承——子模块放宽父模块的旋钮",
+                  "子模块只能收紧不能放宽"),
+    "E-LS-DROP": ("隐式 drop——kernel profile 下非 Copy 值未显式 drop",
+                  "补 drop 语句"),
+    "E-LS-DUP": ("重复函数名——链接期会拒的定义重复",
+                 "改名或去重"),
+    "E-LS-EFFECT": ("效果未声明——函数用了未在 eff(...) 声明的效果",
+                    "补 eff(...)"),
+    "E-LS-ESCAPE": ("存活期超界——值的存活期超过其 region",
+                    "提升 region/复制"),
+    "E-LS-IRQ": ("中断处理违规——ISR 的现场保存/返回违规",
+                 "按向量表登记修复"),
+    "E-LS-INIT": ("未初始化读取——读未初始化存储",
+                   "初始化后再读"),
+    "E-LS-LAYOUT": ("布局不匹配——repr 布局与 C 头漂移",
+                    "逐字段对齐 repr(C)"),
+    "E-LS-MATCH": ("match 非穷尽——枚举分支未覆盖全部变体",
+                   "补分支或 _"),
+    "E-LS-MODE": ("mode 违规——该 mode 的操作不适用",
+                  "改 mode 或操作"),
+    "E-LS-MOVE": ("使用已 move 的值——move 后源仍被用",
+                  "复制/重排/改 iso"),
+    "E-LS-QUESTION": ("? 传播上下文错——非 Result/Option 上用 ?",
+                      "包 Result/Option"),
+    "E-LS-RACE": ("mode 不允许跨域——跨域转移的 mode 不合规",
+                  "改 iso/val/shared"),
+    "E-LS-REGION": ("region 违规——区域约束不满足",
+                     "改 region 或约束"),
+    "E-LS-REGION-ESCAPE": ("引用/box 逃出 region——逃逸约束违反",
+                           "改 val/复制/改 Alloc[Heap]"),
+    "E-LS-TRAIT": ("trait 违规——trait 求解失败",
+                    "补 impl 或改约束"),
+    "E-LS-TRUST": ("trusted 失败关闭——trusted.lock 缺条目/哈希不符",
+                   "补 trusted.lock 条目"),
+    "E-LS-TRUST-NOLOCK": ("trusted 无锁——注 trusted 但无锁文件",
+                          "补 trusted.lock"),
+    "E-LS-TRY": ("try 上下文——非 Result/Option 的 ?/try",
+                 "包 Result/Option"),
+    "E-LS-TYPE": ("类型不匹配——实参/返回类型漂移",
+                   "对齐类型"),
+    "E-LS-UNBOUND": ("未声明名——用了未声明的标识符",
+                     "声明或改名"),
+    "E-LS-UNKNOWN-FIELD": ("未知字段——结构体无此字段",
+                            "改字段名"),
+    "E-LS-UNSAFE": ("安全块用裸内存——裸内存操作在 unsafe 外",
+                    "包 unsafe"),
+    "E-LS-WCET": ("WCET 不可静态判——硬件效果+循环共现",
+                  "拆分循环/标注 nondet"),
+}
+
+
+def counterexample(code: str) -> str:
+    """The conformance corpus's reject file for this code (the minimal
+    reproduction). None when the corpus has no twin yet."""
+    matches = sorted((ROOT / "tests" / "conformance" / "reject")
+                     .glob(f"*{code}*.ls"))
+    if not matches:
+        return "(语料暂无该码反例——按 fix-it 修复即可)"
+    p = matches[0]
+    lines = p.read_text(encoding="utf-8").splitlines()
+    # strip the EXPECT/comment header, keep the body
+    body = [ln for ln in lines if not ln.startswith("//")]
+    return "\n".join(body[:12])
+
+
+def explain_code(code: str) -> int:
+    if code not in EXPLAIN:
+        print(f"ls-explain: 未知诊断码 `{code}`（{len(EXPLAIN)} 码在表）")
+        return 2
+    discipline, fixit = EXPLAIN[code]
+    print(f"{code}")
+    print(f"  人话   : {discipline}")
+    print(f"  fix-it : {fixit}")
+    print(f"  反例   :")
+    for ln in counterexample(code).splitlines():
+        print(f"    {ln}")
+    return 0
+
+
+def explain_file(path: Path) -> int:
+    """Explain the diagnostics a source file actually produced."""
+    if not BIN.is_file():
+        print("ls-explain: FAIL - ls-sem binary missing")
+        return 1
+    r = subprocess.run([str(BIN), "check", str(path)],
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    # diagnostics go to stderr (the summary lines to stdout) - both
+    codes = re.findall(r"(E-LS-(?:[A-Z]+-)*[A-Z]+)", r.stdout + r.stderr)
+    if not codes:
+        print(f"ls-explain: {path.name} - 0 诊断（clean）")
+        return 0
+    seen: list[str] = []
+    for c in codes:
+        if c not in seen:
+            seen.append(c)
+    for c in seen:
+        explain_code(c)
+        print("")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args:
+        print("usage: python tools/ls-explain <E-LS-CODE> [--file x.ls]")
+        return 2
+    if args[0] == "--file" or "--file" in args:
+        i = args.index("--file")
+        path = Path(args[i + 1])
+        if not path.is_file():
+            print("ls-explain: FAIL - file missing")
+            return 2
+        return explain_file(path)
+    return explain_code(args[0])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

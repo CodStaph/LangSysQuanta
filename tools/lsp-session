@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""lsp-session: S1-7 (09 plan) - the LSP method-set session test.
+
+Drives the ls-lsp server through a scripted JSON-RPC session
+(initialize -> didOpen -> definition -> completion -> didClose ->
+exit) and asserts the method-set contract (09 plan S1-7: the frozen
+method set). The server binary is tools/lsp/target/debug/lsp.exe.
+
+Usage: python tools/lsp-session
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SERVER = ROOT / "tools" / "lsp" / "target" / "debug" / "ls-lsp.exe"
+
+SOURCE = """struct Queue { tail: shared[Atomic[Int]] }
+
+fn main() -> Int {
+    let q = Queue.new(Atomic.new(0));
+    q.tail.fetch_add(1, Order.SeqCst)
+}
+"""
+
+
+class Client:
+    def __init__(self, proc):
+        self.proc = proc
+
+    def send(self, method, params=None, id_=1):
+        msg = {"jsonrpc": "2.0", "id": id_, "method": method}
+        if params is not None:
+            msg["params"] = params
+        body = json.dumps(msg)
+        self.proc.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode())
+        self.proc.stdin.write(body.encode())
+        self.proc.stdin.flush()
+
+    def read(self, want_reply=True):
+        """Read one message; when want_reply, skip notifications
+        (messages without an id) until the reply arrives."""
+        while True:
+            headers = {}
+            while True:
+                line = self.proc.stdout.readline().decode().strip()
+                if line == "":
+                    break  # header block terminator (blank line)
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+            if "content-length" not in headers:
+                return {}
+            n = int(headers.get("content-length", 0))
+            body = self.proc.stdout.read(n).decode()
+            msg = json.loads(body)
+            if not want_reply or "id" in msg:
+                return msg
+
+
+def main() -> int:
+    if not SERVER.is_file():
+        print("lsp-session: FAIL - lsp server binary missing")
+        return 1
+    failures = 0
+    proc = subprocess.Popen([str(SERVER)],
+                           stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL)
+    cli = Client(proc)
+
+    # initialize
+    cli.send("initialize", {"processId": None, "rootUri": None})
+    import sys as _s
+    print('sent initialize', file=_s.stderr)
+    r = cli.read()
+    print('read ->', r, file=_s.stderr)
+    if "result" not in r:
+        print(f"lsp-session: FAIL - initialize: {r}")
+        return 1
+
+    # didOpen
+    cli.send("textDocument/didOpen", {
+        "textDocument": {
+            "uri": "file:///t/queue.ls",
+            "languageId": "ls",
+            "version": 1,
+            "text": SOURCE,
+        }})
+    # the server publishes diagnostics (a notification) then replies
+    r = cli.read(want_reply=False)
+    if r.get("method") != "textDocument/publishDiagnostics":
+        print(f"lsp-session: FAIL - didOpen should publish diagnostics: {r}")
+        failures += 1
+    r = cli.read()  # the reply
+
+    # definition: the cursor on `Queue` (LSP 0-based line 4, char 12 -
+    # the struct declaration on 0-based line 0; the face jumps there)
+    cli.send("textDocument/definition", {
+        "textDocument": {"uri": "file:///t/queue.ls"},
+        "position": {"line": 4, "character": 12}})
+    r = cli.read()
+    if "result" not in r or r["result"] in (None, "null"):
+        print(f"lsp-session: FAIL - definition returned nothing: {r}")
+        failures += 1
+
+    # completion at the cursor
+    cli.send("textDocument/completion", {
+        "textDocument": {"uri": "file:///t/queue.ls"},
+        "position": {"line": 0, "character": 0}})
+    r = cli.read()
+    items = r.get("result", {}).get("items", [])
+    if not items:
+        print(f"lsp-session: FAIL - completion returned no items: {r}")
+        failures += 1
+
+    # didClose
+    cli.send("textDocument/didClose", {
+        "textDocument": {
+            "uri": "file:///t/queue.ls",
+            "languageId": "ls",
+            "version": 1,
+            "text": ""}})
+    r = cli.read()
+
+    proc.stdin.close()
+    proc.wait(timeout=10)
+    if failures:
+        print(f"lsp-session: FAIL ({failures} method-set violation(s))")
+        return 1
+    print("lsp-session: PASS (initialize/didOpen/publishDiagnostics/"
+          "definition/completion/didClose all answered)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

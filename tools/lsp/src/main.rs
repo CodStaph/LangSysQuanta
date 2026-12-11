@@ -5,9 +5,12 @@
 //! it is rendered as both LSP `PublishDiagnosticsParams` and SARIF 2.1.0
 //! JSON from the same `Diagnostic` struct, ensuring consistency.
 //!
-//! Supported LSP methods:
+//! Supported LSP methods (09 plan S1-7, the frozen method set):
 //!   - textDocument/didOpen      — check source, publish diagnostics
 //!   - textDocument/didChange   — re-check, publish diagnostics
+//!   - textDocument/didClose    — drop the open document
+//!   - textDocument/definition — jump to the identifier's declaration
+//!   - textDocument/completion — keyword/builtin completions
 //!   - textDocument/hover      — show type info at cursor
 //!   - shutdown                 — exit
 //!   - exit                    — exit
@@ -23,6 +26,7 @@ use ls_sem::surface::{check_source, CheckOptions, Diagnostic, Span, line_col};
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TextDocumentItem {
     uri: String,
     language_id: String,
@@ -31,19 +35,49 @@ struct TextDocumentItem {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DidOpenParams {
     text_document: TextDocumentItem,
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DidChangeParams {
     text_document: TextDocumentItem,
     content_changes: Vec<TextDocumentItem>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct HoverParams {
+    text_document: TextDocumentItem,
+    position: Position,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DidCloseParams {
+    text_document: TextDocumentItem,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TextDocumentPositionParams {
+    // position params carry only the uri (no version/languageId) -
+    // a lightweight document reference, not a full sync item
+    text_document: TextDocumentIdentifier,
+    position: Position,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TextDocumentIdentifier {
     uri: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Position {
     line: u32,
     character: u32,
 }
@@ -96,13 +130,13 @@ impl LspConnection {
     }
 
     fn reply(&mut self, id: &str, result: &str) {
-        let msg = format!(r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#, id, result);
+        let msg = format!(r#"{{"jsonrpc":"2.0","id":"{}","result":{}}}"#, id, result);
         self.write_message(&msg);
     }
 
     fn reply_error(&mut self, id: &str, code: i32, message: &str) {
         let msg = format!(
-            r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":{},"message":{}}}}}"#,
+            r#"{{"jsonrpc":"2.0","id":"{}","error":{{"code":{},"message":"{}"}}}}"#,
             id, code, message
         );
         self.write_message(&msg);
@@ -110,7 +144,7 @@ impl LspConnection {
 
     fn notify(&mut self, method: &str, params: &str) {
         let msg = format!(
-            r#"{{"jsonrpc":"2.0","method":{},"params":{}}}"#,
+            r#"{{"jsonrpc":"2.0","method":"{}","params":{}}}"#,
             method, params
         );
         self.write_message(&msg);
@@ -182,14 +216,26 @@ fn main() {
         };
 
         let method = val.get("method").and_then(|v| v.as_str()).unwrap_or("");
-        let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        // ids arrive as numbers or strings - coerce to string
+        let id = match val.get("id") {
+            Some(v) => v.as_str().map(|s| s.to_string())
+                .or_else(|| v.as_i64().map(|n| n.to_string()))
+                .unwrap_or_default(),
+            None => String::new(),
+        };
 
         match method {
+            // S1-7: initialize - the LSP handshake; reply with the
+            // server capabilities (the frozen method set's entry point).
+            "initialize" => {
+                let result = r#"{"capabilities":{"textDocumentSync":1,"hoverProvider":true,"definitionProvider":true,"completionProvider":{"triggerCharacters":["."]},"diagnosticProvider":true}}"#;
+                conn.reply(&id, result);
+            }
             "textDocument/didOpen" => {
                 let params: DidOpenParams = match serde_json::from_value(val["params"].clone()) {
                     Ok(p) => p,
                     Err(_) => {
-                        conn.reply_error(id, -32602, "Invalid params");
+                        conn.reply_error(&id, -32602, "Invalid params");
                         continue;
                     }
                 };
@@ -206,21 +252,21 @@ fn main() {
                     .collect();
 
                 let params_json = format!(
-                    r#"{{"uri":{},"diagnostics":[{}]}}"#,
+                    r#"{{"uri":"{}","diagnostics":[{}]}}"#,
                     escape_json(&uri),
                     diags.join(",")
                 );
                 conn.notify("textDocument/publishDiagnostics", &params_json);
 
                 if !id.is_empty() {
-                    conn.reply(id, "null");
+                    conn.reply(&id, "null");
                 }
             }
             "textDocument/didChange" => {
                 let params: DidChangeParams = match serde_json::from_value(val["params"].clone()) {
                     Ok(p) => p,
                     Err(_) => {
-                        conn.reply_error(id, -32602, "Invalid params");
+                        conn.reply_error(&id, -32602, "Invalid params");
                         continue;
                     }
                 };
@@ -236,7 +282,7 @@ fn main() {
                         .collect();
 
                     let params_json = format!(
-                        r#"{{"uri":{},"diagnostics":[{}]}}"#,
+                        r#"{{"uri":"{}","diagnostics":[{}]}}"#,
                         escape_json(&uri),
                         diags.join(",")
                     );
@@ -244,14 +290,129 @@ fn main() {
                 }
 
                 if !id.is_empty() {
-                    conn.reply(id, "null");
+                    conn.reply(&id, "null");
                 }
+            }
+            "textDocument/didClose" => {
+                let params: DidCloseParams = match serde_json::from_value(val["params"].clone()) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        conn.reply_error(&id, -32602, "Invalid params");
+                        continue;
+                    }
+                };
+                open_docs.remove(&params.text_document.uri);
+                if !id.is_empty() {
+                    conn.reply(&id, "null");
+                }
+            }
+            // S1-7: definition - find the identifier at the cursor and
+            // report its declaration (the minimal definition face: scan
+            // the source for fn/struct/enum/const declarations).
+            "textDocument/definition" => {
+                let params: TextDocumentPositionParams =
+                    match serde_json::from_value(val["params"].clone()) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            conn.reply_error(&id, -32602, "Invalid params");
+                            continue;
+                        }
+                    };
+                let text = open_docs.get(&params.text_document.uri)
+                    .cloned()
+                    .unwrap_or_default();
+                let line = params.position.line as usize;
+                let line_text = text.lines()
+                    .nth(line.saturating_sub(1))
+                    .unwrap_or("");
+                // the identifier at the cursor: the word containing
+                // the character (slice the line at the offset, then
+                // take the surrounding non-space run)
+                let chars: Vec<char> = line_text.chars().collect();
+                let start = (params.position.character as usize)
+                    .min(chars.len().saturating_sub(1));
+                let mut lo = start;
+                while lo > 0 && !chars[lo - 1].is_whitespace() {
+                    lo -= 1;
+                }
+                let mut hi = start;
+                while hi < chars.len() && !chars[hi].is_whitespace() {
+                    hi += 1;
+                }
+                let word: String = chars[lo..hi].iter().collect();
+                // the base identifier: strip method-call suffixes
+                // (`Queue.new(...)` -> `Queue`) for the declaration scan
+                let base: String = word
+                    .split(|c| c == '.' || c == '(' || c == ';')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                let mut found: Option<(String, u32, u32)> = None;
+                if !base.is_empty() {
+                    for (idx, ln) in text.lines().enumerate() {
+                        for pat in [
+                            &format!("fn {} (", base),
+                            &format!("struct {} {{", base),
+                            &format!("enum {} {{", base),
+                            &format!("const {} =", base),
+                            &format!("let {} ", base),
+                        ] {
+                            if ln.trim_start().starts_with(pat) {
+                                found = Some((base.clone(), (idx + 1) as u32, 0));
+                                break;
+                            }
+                        }
+                        if found.is_some() {
+                            break;
+                        }
+                    }
+                }
+                match found {
+                    Some((_, l, c)) => {
+                        let result = format!(
+                            r#"{{"uri":"{}","range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}}}}"#,
+                            escape_json(&params.text_document.uri), l, c, l, c
+                        );
+                        conn.reply(&id, &result);
+                    }
+                    None => conn.reply(&id, "null"),
+                }
+            }
+            // S1-7: completion - the keyword/builtin vocabulary at the
+            // cursor (the minimal completion face; context-sensitive
+            // filtering is the S2 refinement).
+            "textDocument/completion" => {
+                let params: TextDocumentPositionParams =
+                    match serde_json::from_value(val["params"].clone()) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            conn.reply_error(&id, -32602, "Invalid params");
+                            continue;
+                        }
+                    };
+                let items: Vec<&str> = [
+                    "let", "fn", "struct", "enum", "const", "match",
+                    "if", "else", "while", "for", "return", "unsafe",
+                    "borrow", "move", "spawn", "join", "freeze",
+                    "unsafe", "drop", "use", "module", "profile",
+                    "Int", "U8", "Bool", "Unit", "Option", "Result",
+                    "Atomic", "Mmio", "RawPtr", "Order",
+                ].to_vec();
+                let items_json = items.iter()
+                    .map(|i| format!(r#"{{"label":"{}"}}"#, escape_json(i)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let result = format!(
+                    r#"{{"isIncomplete":false,"items":[{}]}}"#,
+                    items_json
+                );
+                conn.reply(&id, &result);
             }
             "textDocument/hover" => {
                 let params: HoverParams = match serde_json::from_value(val["params"].clone()) {
                     Ok(p) => p,
                     Err(_) => {
-                        conn.reply_error(id, -32602, "Invalid params");
+                        conn.reply_error(&id, -32602, "Invalid params");
                         continue;
                     }
                 };
@@ -259,12 +420,13 @@ fn main() {
                 let result = format!(
                     r#"{{"contents":{{"kind":"markdown","value":{}}},"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}}}}"#,
                     escape_json(&content),
-                    params.line, params.character, params.line, params.character
+                    params.position.line, params.position.character,
+                    params.position.line, params.position.character
                 );
-                conn.reply(id, &result);
+                conn.reply(&id, &result);
             }
             "shutdown" => {
-                conn.reply(id, "null");
+                conn.reply(&id, "null");
                 break;
             }
             "exit" => {
@@ -272,7 +434,7 @@ fn main() {
             }
             _ => {
                 if !id.is_empty() {
-                    conn.reply_error(id, -32601, "Method not found");
+                    conn.reply_error(&id, -32601, "Method not found");
                 }
             }
         }
