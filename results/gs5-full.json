@@ -1,0 +1,245 @@
+{
+  "repeats": 30,
+  "rows": [
+    {
+      "stone": "scheduler",
+      "face": "interpreter",
+      "tier": "cold",
+      "median": 0.0327,
+      "min": 0.0327,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "codegen",
+      "tier": "cold",
+      "median": 0.6615,
+      "min": 0.6615,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "rustc",
+      "tier": "cold",
+      "median": 0.2944,
+      "min": 0.2944,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "interpreter",
+      "tier": "warm",
+      "median": 0.0353,
+      "min": 0.0353,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "codegen",
+      "tier": "warm",
+      "median": 0.5125,
+      "min": 0.5125,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "rustc",
+      "tier": "warm",
+      "median": 0.2915,
+      "min": 0.2915,
+      "runs": 1
+    },
+    {
+      "stone": "scheduler",
+      "face": "interpreter",
+      "tier": "hot",
+      "median": 0.0321,
+      "min": 0.0301,
+      "runs": 30
+    },
+    {
+      "stone": "scheduler",
+      "face": "codegen",
+      "tier": "hot",
+      "median": 0.4716,
+      "min": 0.4505,
+      "runs": 30
+    },
+    {
+      "stone": "scheduler",
+      "face": "rustc",
+      "tier": "hot",
+      "median": 0.2937,
+      "min": 0.2716,
+      "runs": 30
+    },
+    {
+      "stone": "lockfree",
+      "face": "interpreter",
+      "tier": "cold",
+      "median": 0.0333,
+      "min": 0.0333,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "codegen",
+      "tier": "cold",
+      "median": 0.7106,
+      "min": 0.7106,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "rustc",
+      "tier": "cold",
+      "median": 0.2291,
+      "min": 0.2291,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "interpreter",
+      "tier": "warm",
+      "median": 0.0306,
+      "min": 0.0306,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "codegen",
+      "tier": "warm",
+      "median": 0.4647,
+      "min": 0.4647,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "rustc",
+      "tier": "warm",
+      "median": 0.2397,
+      "min": 0.2397,
+      "runs": 1
+    },
+    {
+      "stone": "lockfree",
+      "face": "interpreter",
+      "tier": "hot",
+      "median": 0.0315,
+      "min": 0.0291,
+      "runs": 30
+    },
+    {
+      "stone": "lockfree",
+      "face": "codegen",
+      "tier": "hot",
+      "median": 0.4692,
+      "min": 0.4464,
+      "runs": 30
+    },
+    {
+      "stone": "lockfree",
+      "face": "rustc",
+      "tier": "hot",
+      "median": 0.5785,
+      "min": 0.2265,
+      "runs": 30
+    },
+    {
+      "stone": "irq",
+      "face": "interpreter",
+      "tier": "cold",
+      "median": 0.1002,
+      "min": 0.1002,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "codegen",
+      "tier": "cold",
+      "median": 1.9906,
+      "min": 1.9906,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "rustc",
+      "tier": "cold",
+      "median": 0.6765,
+      "min": 0.6765,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "interpreter",
+      "tier": "warm",
+      "median": 0.0968,
+      "min": 0.0968,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "codegen",
+      "tier": "warm",
+      "median": 1.2822,
+      "min": 1.2822,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "rustc",
+      "tier": "warm",
+      "median": 0.5932,
+      "min": 0.5932,
+      "runs": 1
+    },
+    {
+      "stone": "irq",
+      "face": "interpreter",
+      "tier": "hot",
+      "median": 0.1021,
+      "min": 0.0779,
+      "runs": 30
+    },
+    {
+      "stone": "irq",
+      "face": "codegen",
+      "tier": "hot",
+      "median": 1.4617,
+      "min": 0.8526,
+      "runs": 30
+    },
+    {
+      "stone": "irq",
+      "face": "rustc",
+      "tier": "hot",
+      "median": 0.7263,
+      "min": 0.5947,
+      "runs": 30
+    },
+    {
+      "stone": "mmio",
+      "face": "interpreter",
+      "tier": "cold",
+      "median": 0.0957,
+      "min": 0.0957,
+      "runs": 1
+    },
+    {
+      "stone": "mmio",
+      "face": "interpreter",
+      "tier": "warm",
+      "median": 0.1041,
+      "min": 0.1041,
+      "runs": 1
+    },
+    {
+      "stone": "mmio",
+      "face": "interpreter",
+      "tier": "hot",
+      "median": 0.1018,
+      "min": 0.0852,
+      "runs": 30
+    }
+  ]
+}

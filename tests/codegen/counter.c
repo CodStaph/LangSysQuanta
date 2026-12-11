@@ -4,7 +4,17 @@
 #include <stddef.h>
 #include <stdlib.h>
 
-// --- no_std runtime skeleton (S2-1, windows) ---
+// --- no_std runtime skeleton (S2-1/S2-3, windows) ---
+typedef struct { volatile int64_t v; } atomic_cell;
+typedef void (*irq_fn)(atomic_cell*);
+static irq_fn irq_vector[8] = {0};
+static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }
+static void irq_regs_init(void) {
+// the ISR registrations ride the linux emission
+}
+void raise_irq(uint32_t level, atomic_cell* cell) {
+if (level < 8 && irq_vector[level]) { irq_vector[level](cell); }
+}
 static void* ls_alloc(size_t n) { return malloc(n); }
 static void ls_free(void* p) { free(p); }
 void ls_panic(const char* msg) { (void)msg; abort(); }
@@ -31,7 +41,11 @@ atomic_cell* c, int64_t v) {
 
 int64_t twice(
 int64_t x) {
-    return ((x > 0) ? add((&(atomic_cell){.v = 0}), x) : 0);
+    if ((x > 0)) {
+    (void)add((&(atomic_cell){.v = 0}), x);
+    } else {
+    (void)0;
+    }
 }
 
 int main(

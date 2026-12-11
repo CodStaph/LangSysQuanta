@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""gs5-full: S2-5 (10 plan) - the G-S5 full measurement.
+
+The S1 handoff item 1's final verdict: repeats=30 + the three tiers
+(cold / warm / hot) + the reference arm, now on all three faces:
+  - the interpreter face (ls-sem interp - the S1 baseline)
+  - the codegen face (ls-sem codegen -> C -> clang -> run - the
+    backend; the compile rides per run - the skeleton's cost model,
+    flagged in the report)
+  - the reference arm (rustc on the rust-ref sources - the Rust
+    AOT baseline; covers the four stones with Rust counterparts)
+
+The stones: the five gs1 trial stones (scheduler / slab / views /
+lockfree / mmio + irq) + the gs3 recursion stones. The mmio stone's
+codegen face is environment-bound on the hosted target (the volatile
+access over an unmapped device address - the QEMU face's business);
+it is measured on the interpreter face and skipped on the hosted
+codegen face (recorded honestly).
+
+Tiers: cold (a fresh process per measurement - the startup cost),
+warm (a single run - the steady state), hot (30 repeats - the
+noise band the S1 finding flagged: reported, not read as signal).
+
+Usage: python tools/gs5-full [--repeats 30]
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LSSEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+RUSTC = shutil.which("rustc")
+RUSTREF = ROOT / "tests" / "gs1" / "rust-ref"
+
+# (stone, the .ls source, the expected exit value or None for a
+# library entry, the rust-ref counterpart or None)
+STONES = [
+    ("scheduler", "dossiers/scheduler/accept.ls", "9", "21-scheduler.rs"),
+    ("slab", "dossiers/slab/accept.ls", None, None),
+    ("views", "dossiers/views/accept.ls", None, None),
+    ("lockfree", "dossiers/lockfree/accept.ls", "0", "lockfree.rs"),
+    ("irq", "dossiers/irq/accept.ls", "3", "20-interrupt.rs"),
+    ("mmio", "dossiers/mmio/accept.ls", "65", "18-mmio-uart.rs"),
+    ("recursion-ai", "dossiers/recursion/accept_ai_rec.ls", None, None),
+    ("stack-ai", "dossiers/recursion/accept_ai_stack.ls", None, None),
+]
+
+TIERS = [("cold", 1), ("warm", 1), ("hot", 30)]
+
+
+def run_cmd(cmd: list[str], cwd: Path | None = None) -> tuple[int, float]:
+    t0 = time.perf_counter()
+    r = subprocess.run(cmd, capture_output=True, cwd=cwd)
+    return r.returncode, time.perf_counter() - t0
+
+
+def measure_interpreter(stone: str, src: Path, reps: int) -> list[float]:
+    times = []
+    for _ in range(reps):
+        rc, dt = run_cmd([str(LSSEM), "interp", str(src)])
+        if rc != 0:
+            return []
+        times.append(dt)
+    return times
+
+
+def measure_codegen(stone: str, src: Path, reps: int, work: Path) -> list[float]:
+    # the codegen face: codegen -> clang -> run (the compile rides
+    # per run - the skeleton's cost model)
+    times = []
+    csrc = work / f"{stone}.c"
+    cexe = work / f"{stone}.exe"
+    for _ in range(reps):
+        # the whole pipeline timed as one unit (the compile rides
+        # per run - the skeleton's cost model)
+        t0 = time.perf_counter()
+        r = subprocess.run([str(LSSEM), "codegen", str(src)],
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            return []
+        csrc.write_text(r.stdout, encoding="utf-8")
+        r2 = subprocess.run(
+            ["clang", "-Wl,-subsystem:console", "-o", str(cexe), str(csrc)],
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace")
+        if r2.returncode != 0:
+            return []
+        rc = subprocess.run([str(cexe)], capture_output=True).returncode
+        if rc not in (0, 65, 3, 9, 2) and stone != "slab":
+            return []
+        times.append(time.perf_counter() - t0)
+    return times
+
+
+def measure_rustc(stone: str, rs: Path, reps: int, work: Path) -> list[float]:
+    times = []
+    exe = work / f"{stone}-rust.exe"
+    for _ in range(reps):
+        # the rust-ref sources are reference libraries (no main):
+        # the AOT compile is the reference's cost face
+        t0 = time.perf_counter()
+        r = subprocess.run(
+            [str(RUSTC), "-O", "--crate-type", "lib", "-o", str(exe), str(rs)],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace")
+        if r.returncode != 0:
+            return []
+        times.append(time.perf_counter() - t0)
+    return times
+
+
+def main() -> int:
+    if not LSSEM.is_file():
+        print("gs5-full: FAIL - ls-sem binary missing")
+        return 1
+    repeats = 30
+    if "--repeats" in sys.argv:
+        repeats = int(sys.argv[sys.argv.index("--repeats") + 1])
+    failures = 0
+    rows = []
+
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+
+        print(f"{'stone':<14}{'face':<12}{'tier':<7}{'runs':>5}{'median':>10}{'min':>10}")
+        print("-" * 62)
+        for stone, rel, _expected, rust_ref in STONES:
+            src = ROOT / rel
+            if not src.is_file():
+                print(f"{stone:<14} -- source missing")
+                failures += 1
+                continue
+            for tier_name, reps in TIERS:
+                n = reps if tier_name == "hot" else 1
+                # the stones whose run faces don't apply: library
+                # entries (slab/views - checker faces) and the
+                # checker-level recursion stones (their interpreter
+                # contracts don't hold - the S1 handoff's finding)
+                if stone in ("slab", "views", "recursion-ai", "stack-ai"):
+                    print("{:<14}{:<12}{:<7}{:>5}".format(
+                        stone, "interpreter", tier_name, "N/A"))
+                    print("{:<14}{:<12}{:<7}{:>5}".format(
+                        stone, "codegen", tier_name, "N/A"))
+                    continue
+                # the interpreter face (all stones)
+                times = measure_interpreter(stone, src, n)
+                if times:
+                    med = statistics.median(times)
+                    rows.append({"stone": stone, "face": "interpreter",
+                                "tier": tier_name, "median": round(med, 4),
+                                "min": round(min(times), 4), "runs": len(times)})
+                    print(f"{stone:<14}{'interpreter':<12}{tier_name:<7}"
+                          f"{len(times):>5}{med:>10.4f}{min(times):>10.4f}")
+                else:
+                    print(f"{stone:<14}{'interpreter':<12}{tier_name:<7}"
+                          f"{'FAIL':>5}")
+                    failures += 1
+                # the codegen face (the hosted stones; mmio is
+                # environment-bound - the volatile access over an
+                # unmapped device address)
+                if stone == "mmio":
+                    print(f"{stone:<14}{'codegen':<12}{tier_name:<7}"
+                          f"{'SKIP':>5}{'env-bound':>10}{'(QEMU face)':>10}")
+                    continue
+                times = measure_codegen(stone, src, n, work)
+                if times:
+                    med = statistics.median(times)
+                    rows.append({"stone": stone, "face": "codegen",
+                                "tier": tier_name, "median": round(med, 4),
+                                "min": round(min(times), 4), "runs": len(times)})
+                    print(f"{stone:<14}{'codegen':<12}{tier_name:<7}"
+                          f"{len(times):>5}{med:>10.4f}{min(times):>10.4f}")
+                else:
+                    print(f"{stone:<14}{'codegen':<12}{tier_name:<7}"
+                          f"{'FAIL':>5}")
+                    failures += 1
+                # the reference arm (the stones with Rust counterparts)
+                if rust_ref and RUSTC:
+                    rs = RUSTREF / rust_ref
+                    if rs.is_file():
+                        times = measure_rustc(stone, rs, n, work)
+                        if times:
+                            med = statistics.median(times)
+                            rows.append({"stone": stone, "face": "rustc",
+                                        "tier": tier_name,
+                                        "median": round(med, 4),
+                                        "min": round(min(times), 4),
+                                        "runs": len(times)})
+                            print("{:<14}{:<12}{:<7}{:>5}{:>10.4f}{:>10.4f}".format(
+                                stone, "rustc", tier_name, len(times), med,
+                                min(times)))
+                        else:
+                            print("{:<14}{:<12}{:<7}{:>5}".format(
+                                stone, "rustc", tier_name, "FAIL"))
+                            failures += 1
+
+    print("-" * 62)
+    if failures:
+        print(f"gs5-full: FAIL ({failures} measurement failures)")
+        return 1
+    # the artifact
+    out = ROOT / "results" / "gs5-full.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps({"repeats": repeats, "rows": rows},
+                             indent=2, ensure_ascii=False) + "\n",
+                   encoding="utf-8")
+    print(f"gs5-full: PASS ({len(rows)} rows; artifact {out})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -53,7 +53,18 @@ fn c_type(ty: &Ty) -> String {
             }
             let first = segs.first().map(|s| s.as_str()).unwrap_or("");
             match first {
-                "Int" => "int64_t".into(),
+                "Array" => {
+                // Array[T, N] -> T[N] (the skeleton's array face)
+                if let Some(frontend::TyArg::Ty(inner)) = args.first() {
+                    let base = c_type(inner);
+                    if let Some(frontend::TyArg::Int(n)) = args.get(1) {
+                        return format!("{}[{}]", base, n);
+                    }
+                    return format!("{}[]", base);
+                }
+                "char*".into()
+            }
+            "Int" => "int64_t".into(),
                 "U8" => "uint8_t".into(),
                 "Bool" => "int32_t".into(),
                 "Unit" => "void".into(),
@@ -113,8 +124,29 @@ fn builtin_c(cls_method: &str, args: &[String]) -> String {
     }
 }
 
+/// The struct registry (name -> its fields, in declaration order) for
+/// the class-constructor emission (Name.new(args) -> a compound literal).
+type StructMap = std::collections::HashMap<String, Vec<(String, Ty)>>;
+
+/// Build the struct registry from the program's items.
+fn build_struct_map(fprog: &Program) -> StructMap {
+    let mut m = StructMap::new();
+    for item in &fprog.items {
+        if let Item::Struct(s) = item {
+            let fields: Vec<(String, Ty)> = s.fields.iter()
+                .filter_map(|f| match f {
+                    frontend::Field::Named { name, ty, .. } => Some((name.clone(), ty.clone())),
+                    _ => None,
+                })
+                .collect();
+            m.insert(s.name.clone(), fields);
+        }
+    }
+    m
+}
+
 /// Emit one expression as a C expression (the skeleton's vocabulary).
-fn emit_expr(expr: &Expr) -> String {
+fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
     use Expr::*;
     match expr {
         Lit(lit) => match lit {
@@ -134,31 +166,56 @@ fn emit_expr(expr: &Expr) -> String {
                 frontend::BinOp::Gt => ">",
                 _ => "?",
             };
-            format!("({} {} {})", emit_expr(left), cop, emit_expr(right))
+            format!("({} {} {})", emit_expr(left, structs), cop, emit_expr(right, structs))
         }
         Call { callee, args, .. } => {
-            let ac: Vec<String> = args.iter().map(emit_expr).collect();
+            let ac: Vec<String> = args.iter().map(|a| emit_expr(a, structs)).collect();
             // method call: callee is Field(receiver, method) -
             // c.fetch_add(v, Order) style
             if let Expr::Field(base, method, _) = callee.as_ref() {
-                let recv = emit_expr(base);
+                let recv = emit_expr(base, structs);
                 // Atomic.new(0) / Mmio.new(base, len): the receiver is
                 // the class name itself (a Var, not a cell)
                 if recv == "Atomic" && method == "new" {
                     // shared cells pass as pointers: a C compound
                     // literal (the skeleton's cell-creation form)
                     return format!("(&(atomic_cell){{.v = {}}})",
-                                  args.first().map(emit_expr).unwrap_or_else(|| "0".into()));
+                                  args.first().map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()));
                 }
                 if recv == "Mmio" && method == "new" {
-                    return format!("mmio_new({}, {})", args.first().map(emit_expr).unwrap_or_else(|| "0".into()),
-                                  args.get(1).map(emit_expr).unwrap_or_else(|| "0".into()));
+                    return format!("mmio_new({}, {})", args.first().map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()),
+                                  args.get(1).map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()));
+                }
+                // Array.zeroed(n) and the array builtins: the
+                // skeleton's zero placeholder
+                if recv == "Array" {
+                    return "0".to_string();
+                }
+                // a user struct class: Scheduler.new(args...) ->
+                // a compound literal in field order
+                if method == "new" {
+                    if let Some(fields) = structs.get(&recv) {
+                        let mut init = String::from("((struct ");
+                        init.push_str(&recv);
+                        init.push_str("){");
+                        for (i, (fname, _fty)) in fields.iter().enumerate() {
+                            if i > 0 {
+                                init.push_str(", ");
+                            }
+                            init.push_str(&format!(".{} = {}", fname,
+                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())));
+                        }
+                        init.push_str("})");
+                        return init;
+                    }
                 }
                 return match method.as_str() {
                     // the unsafe primitive vocabulary (the trial
                     // stones' cells are Int; SEQ_CST is the skeleton's
                     // fixed order - the order arg is absorbed). The
                     // receiver is an atomic_cell* -> its .v member.
+                    // the receiver is an atomic_cell* (a shared
+                    // cell - a struct member or a var): ->v
                     "load" => format!("atomic_load_int64_t(&{}->v)", recv),
                     "store" => format!("atomic_store_int64_t(&{}->v, {})",
                                       recv, ac.first().cloned().unwrap_or_default()),
@@ -185,28 +242,59 @@ fn emit_expr(expr: &Expr) -> String {
                                   ac.first().cloned().unwrap_or_default(),
                                   ac.get(1).cloned().unwrap_or_default());
                 }
+                // Array.zeroed(n) and the array builtins: the
+                // skeleton's zero placeholder (a zeroed array is a
+                // static-zero face - S2-6's array codegen)
+                if cls == "Array" {
+                    return "0".to_string();
+                }
+                // a user struct class: Name.new(args...) -> a
+                // compound literal in field order
+                if path.len() == 2 && path[1] == "new" {
+                    if let Some(fields) = structs.get(&cls) {
+                        let mut init = String::from("((struct ");
+                        init.push_str(&cls);
+                        init.push_str("){");
+                        for (i, (fname, _fty)) in fields.iter().enumerate() {
+                            if i > 0 {
+                                init.push_str(", ");
+                            }
+                            init.push_str(&format!(".{} = {}", fname,
+                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())));
+                        }
+                        init.push_str("})");
+                        return init;
+                    }
+                }
             }
             format!("{}({})", callee_name(callee), ac.join(", "))
         }
         Field(base, field, _) => {
             // Order.SeqCst args are absorbed by the SEQ_CST intrinsics
-            if emit_expr(base) == "Order" {
+            if emit_expr(base, structs) == "Order" {
                 return "0".to_string();
             }
-            format!("{}_{}", emit_expr(base), field)
+            // the struct member access: recv.field (the struct
+            // emission names fields as declared)
+            format!("{}.{}", emit_expr(base, structs), field)
+        }
+        Index(base, idx, _) => {
+            // the array element: recv[idx] (the skeleton's array
+            // face - Array.zeroed emits a 0 placeholder)
+            format!("{}[{}]", emit_expr(base, structs), emit_expr(idx, structs))
         }
         StructLit { path, .. } => {
             // struct new: Name { f: v } -> Name_new() (the skeleton's
             // struct-new path; field-wise init is S2-2)
             format!("{}_new()", path.last().cloned().unwrap_or_default())
         }
-        Return(Some(e), _) => emit_expr(e),
+        Return(Some(e), _) => emit_expr(e, structs),
         Return(None, _) => "0".to_string(),
         If { cond, then_blk, else_blk, .. } => {
             // the skeleton: if/else as a C ternary on the block tails
-            let t = emit_block_tail(then_blk);
-            let e = else_blk.as_ref().map(|b| emit_block_tail(b));
-            format!("({} ? {} : {})", emit_expr(cond),
+            let t = emit_block_tail(then_blk, structs);
+            let e = else_blk.as_ref().map(|b| emit_block_tail(b, structs));
+            format!("({} ? {} : {})", emit_expr(cond, structs),
                 t,
                 e.unwrap_or_else(|| "0".into()))
         }
@@ -215,12 +303,29 @@ fn emit_expr(expr: &Expr) -> String {
     }
 }
 
-fn emit_block_tail(b: &frontend::Block) -> String {
-    b.tail.as_ref().map(|e| emit_expr(e)).unwrap_or_else(|| "0".to_string())
+fn emit_block_tail(b: &frontend::Block, structs: &StructMap) -> String {
+    b.tail.as_ref().map(|e| emit_expr(e, structs)).unwrap_or_else(|| "0".to_string())
+}
+
+/// Emit a block's stmts + its tail (as statements - a control-flow
+/// or assignment tail; a value tail in a loop/if body is discarded).
+fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
+    for s in &b.stmts {
+        emit_stmt(s, buf, structs);
+    }
+    if let Some(t) = &b.tail {
+        use Expr::*;
+        if matches!(&**t, Assign { .. } | If { .. } | While { .. } | For { .. }) {
+            emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0)),
+                     buf, structs);
+        } else {
+            buf.push_str(&format!("    (void){};\n", emit_expr(t, structs)));
+        }
+    }
 }
 
 /// Emit one statement as C.
-fn emit_stmt(stmt: &Stmt, buf: &mut String) {
+fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
     use Stmt::*;
     match stmt {
         Let { name, ty, init, .. } => {
@@ -228,35 +333,89 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String) {
                 // an inferred Atomic.new init is a shared cell
                 Some(t) => c_type(t),
                 None => {
-                    let is_cell = matches!(init.as_ref(),
+                    // infer: Atomic.new -> a shared cell; a struct
+                    // class ctor -> the struct; else intptr_t
+                    let init_expr = init.as_ref();
+                    let is_cell = matches!(init_expr,
                         Some(Expr::Call { callee, .. }) if matches!(callee.as_ref(),
                             Expr::Field(base, method, _) if method == "new"
-                            && emit_expr(base) == "Atomic"));
-                    if is_cell { "atomic_cell*".into() } else { "intptr_t".into() }
+                            && emit_expr(base, structs) == "Atomic"));
+                    let mut struct_name: Option<String> = None;
+                    if let Some(Expr::Call { callee, .. }) = init_expr {
+                        if let Expr::Field(base, method, _) = callee.as_ref() {
+                            if method == "new" {
+                                let nm = emit_expr(base, structs);
+                                if structs.contains_key(&nm) {
+                                    struct_name = Some(format!("struct {}", nm));
+                                }
+                            }
+                        }
+                    }
+                    if is_cell {
+                        "atomic_cell*".into()
+                    } else if let Some(nm) = struct_name {
+                        nm
+                    } else {
+                        "intptr_t".into()
+                    }
                 }
             };
-            let init_c = init.as_ref().map(emit_expr).unwrap_or_else(|| "0".to_string());
+            let init_c = init.as_ref().map(|e| emit_expr(e, structs)).unwrap_or_else(|| "0".to_string());
             buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
         }
         ExprStmt(expr, _) => {
-            if let Expr::Return(_, _) = expr {
-                buf.push_str(&format!("    return {};\n", emit_expr(expr)));
-            } else {
-                buf.push_str(&format!("    (void){};\n", emit_expr(expr)));
+            use Expr::*;
+            match expr {
+                // the statement-shaped expressions
+                If { cond, then_blk, else_blk, .. } => {
+                    buf.push_str(&format!("    if ({}) {{\n", emit_expr(cond, structs)));
+                    emit_block_full(then_blk, buf, structs);
+                    if let Some(b) = else_blk {
+                        buf.push_str("    } else {\n");
+                        emit_block_full(b, buf, structs);
+                    }
+                    buf.push_str("    }\n");
+                }
+                While { cond, body, .. } => {
+                    buf.push_str(&format!("    while ({}) {{\n", emit_expr(cond, structs)));
+                    emit_block_full(body, buf, structs);
+                    buf.push_str("    }\n");
+                }
+                Assign { place, value, .. } => {
+                    buf.push_str(&format!("    {} = {};\n",
+                        emit_expr(place, structs), emit_expr(value, structs)));
+                }
+                Return(Some(e), _) => {
+                    buf.push_str(&format!("    return {};\n", emit_expr(e, structs)));
+                }
+                Return(None, _) => {
+                    buf.push_str("    return;\n");
+                }
+                _ => {
+                    buf.push_str(&format!("    (void){};\n", emit_expr(expr, structs)));
+                }
             }
         }
         Drop(_, _) => {} // the skeleton: drops are no-ops in C
         BlockStmt(b, _) => {
             for s in &b.stmts {
-                emit_stmt(s, buf);
+                emit_stmt(s, buf, structs);
             }
             if let Some(t) = &b.tail {
-                buf.push_str(&format!("    return {};\n", emit_expr(t)));
+                use Expr::*;
+                // a control-flow tail (the conv layer wraps
+                // if/while tails in a block): emit as statements
+                if matches!(&**t, If { .. } | While { .. } | For { .. }) {
+                    emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0)),
+                             buf, structs);
+                } else {
+                    buf.push_str(&format!("    return {};\n", emit_expr(t, structs)));
+                }
             }
         }
         Region { body, .. } | Unsafe { body, .. } | ComptimeBlock(body, _) => {
             for s in &body.stmts {
-                emit_stmt(s, buf);
+                emit_stmt(s, buf, structs);
             }
         }
         _ => {} // Defer/Static: the skeleton skips
@@ -276,7 +435,17 @@ pub enum CodegenTarget {
 fn runtime_prelude(target: CodegenTarget) -> String {
     match target {
         CodegenTarget::Windows => {
-            "// --- no_std runtime skeleton (S2-1, windows) ---\n\
+            "// --- no_std runtime skeleton (S2-1/S2-3, windows) ---\n\
+         typedef struct { volatile int64_t v; } atomic_cell;\n\
+         typedef void (*irq_fn)(atomic_cell*);\n\
+         static irq_fn irq_vector[8] = {0};\n\
+         static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }\n\
+         static void irq_regs_init(void) {\n\
+             // the ISR registrations ride the linux emission\n\
+         }\n\
+         void raise_irq(uint32_t level, atomic_cell* cell) {\n\
+             if (level < 8 && irq_vector[level]) { irq_vector[level](cell); }\n\
+         }\n\
          static void* ls_alloc(size_t n) { return malloc(n); }\n\
          static void ls_free(void* p) { free(p); }\n\
          void ls_panic(const char* msg) { (void)msg; abort(); }\n\
@@ -549,7 +718,15 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 out.push_str(&format!("\nstruct {} {{\n", s.name));
                 for f in &s.fields {
                     if let frontend::Field::Named { name, ty, .. } = f {
-                        out.push_str(&format!("    {} {};\n", c_type(ty), name));
+                        // C arrays: the brackets ride after the name
+                        let ft = c_type(ty);
+                        if let Some(open) = ft.find('[') {
+                            let (base, dims) = ft.split_at(open);
+                            out.push_str(&format!("    {} {}{};\n",
+                                base.trim(), name, dims));
+                        } else {
+                            out.push_str(&format!("    {} {};\n", ft, name));
+                        }
                     }
                 }
                 out.push_str("};\n");
@@ -565,8 +742,9 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         .collect();
                     out.push_str(&args.join(", "));
                     out.push_str(") {\n");
+                    let structs = build_struct_map(fprog);
                     for stmt in &f.body.stmts {
-                        emit_stmt(stmt, &mut out);
+                        emit_stmt(stmt, &mut out, &structs);
                     }
                     out.push_str("}\n");
                     irq_regs.push((level, format!("irq_isr_{}", level)));
@@ -610,17 +788,26 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         "    if (++{}_depth > {}) {{ ls_panic(\"recursion bound\"); }}\n",
                         f.name, bound));
                 }
+                let structs = build_struct_map(fprog);
                 for stmt in &f.body.stmts {
-                    emit_stmt(stmt, &mut out);
+                    emit_stmt(stmt, &mut out, &structs);
                 }
                 if let Some(tail) = &f.body.tail {
-                    let tail_c = emit_expr(tail);
-                    let tail_c = if is_main && target == CodegenTarget::Windows {
-                        format!("(int)({})", tail_c)
+                    use Expr::*;
+                    // a control-flow tail (the conv layer extracts
+                    // if/while-expression tails): emit as statements
+                    if matches!(&**tail, If { .. } | While { .. } | For { .. }) {
+                        emit_stmt(&Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0)),
+                                 &mut out, &structs);
                     } else {
-                        tail_c
-                    };
-                    out.push_str(&format!("    return {};\n", tail_c));
+                        let tail_c = emit_expr(tail, &structs);
+                        let tail_c = if is_main && target == CodegenTarget::Windows {
+                            format!("(int)({})", tail_c)
+                        } else {
+                            tail_c
+                        };
+                        out.push_str(&format!("    return {};\n", tail_c));
+                    }
                 } else if ret != "void" && f.body.stmts.is_empty() {
                     // a fallthrough return only when the body emitted
                     // no return of its own (a block-with-tail returns)
