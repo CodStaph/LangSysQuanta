@@ -246,8 +246,17 @@ def impl_surface() -> set[str]:
         if not src.is_dir():
             continue
         for f in src.rglob("*.rs"):
-            codes |= set(CODE_RE.findall(f.read_text(encoding="utf-8",
-                                                     errors="replace")))
+            text = f.read_text(encoding="utf-8", errors="replace")
+            # S1-4: the FIXIT_HINTS table (surface.rs) mirrors every
+            # registered code as a string literal - those are hint texts,
+            # not emit sites. Exclude the table block so the impl face
+            # counts real emission points only.
+            if "static FIXIT_HINTS" in text:
+                head = text.split("static FIXIT_HINTS", 1)[0]
+                suffix = text.split("static FIXIT_HINTS", 1)[1]
+                tail = suffix.split("];", 1)[1] if "];" in suffix else ""
+                text = head + tail
+            codes |= set(CODE_RE.findall(text))
     # normalize: keep only codes the registries know (drops doc-comment noise)
     return codes
 
