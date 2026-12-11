@@ -137,7 +137,7 @@
 | REQ-304 | 04 §3 · Q4 `Unsafe` 安全包装终止 | 决策 | spec/effects.md §4 | — | — | 语言负责人（W4） | 已定（spike 已落地） |
 | REQ-305 | 04 §3 · Q5 provenance 模型 | 决策 | spec/ub.md §2（D41） | — | — | 安全审计（已关闭） | 已关闭（D41 RTT v1，2026-10-18） |
 | REQ-306 | 04 §3 · Q6 C ABI 类型映射 | 决策 | spec/baremetal.md | — | — | 工具链（W5） | 已定（C ABI v1） |
-| REQ-307 | 04 §3 · Q7 target 矩阵 | 决策 | spec/toolchain.md | — | — | 工具链（W7） | 已定（三目标矩阵） |
+| REQ-307 | 04 §3 · Q7 target 矩阵 | 决策 | spec/toolchain.md | — | — | 工具链（W7）；SD7（F3 P-C 目标占位＋gs1 Rust 参照臂补齐，08 §1） | 已定（四目标矩阵——SD7 增 x86_64-windows 占位） |
 | REQ-308 | 04 §14.5 · Q8 `val` 仿射 vs 可别名 | 决策 | ADR-31 | — | — | 语言负责人（W1） | 已定（ADR-31 方案 B） |
 | REQ-309 | 04 §14.5 · Q9 未初始化 `let` 规则 | 决策 | spec/modes.md 补丁 | — | — | 语言负责人（W1） | 已定（首次赋值＝初始化） |
 | REQ-310 | 04 §14.5 · Q10 尾表达式/分号策略 | 决策 | EBNF v2 | — | — | 语言负责人（W1） | 已定（EBNF v2.2 现行） |
