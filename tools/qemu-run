@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""qemu-run: S2-3 (10 plan) - the QEMU kernel-face runner.
+
+Builds the kernel test image (tests/codegen/kernel.ls -> the linux
+freestanding ELF with the ISR + raise_irq dispatch + the scheduler
+loop) and runs it under qemu-system-x86_64. The kernel's exit
+syscall (ls_exit) becomes QEMU's exit code: kernel.ls's two
+raise_irq injections mutate the shared cell 0 -> 2, so the expected
+exit code is 2.
+
+Usage: python tools/qemu-run
+       python tools/qemu-run --skip-build
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+SRC = ROOT / "tests" / "codegen" / "kernel.ls"
+CSRC = ROOT / "tests" / "codegen" / "kernel-linux.c"
+LD = ROOT / "tests" / "codegen" / "ls.ld"
+ELF = ROOT / "tests" / "codegen" / "kernel-linux.elf"
+QEMU = shutil.which("qemu-system-x86_64")
+
+
+def build() -> int:
+    r1 = subprocess.run([str(BIN), "codegen", str(SRC), "--target", "linux"],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    if r1.returncode != 0:
+        print(f"qemu-run: FAIL - codegen: {r1.stderr[:120]}")
+        return 1
+    CSRC.write_text(r1.stdout, encoding="utf-8")
+    r2 = subprocess.run(
+        ["clang", "-target", "x86_64-unknown-linux-gnu",
+         "-ffreestanding", "-nostdlib", "-T", str(LD), "-o", str(ELF), str(CSRC)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r2.returncode != 0:
+        print(f"qemu-run: FAIL - clang: {r2.stderr[:200]}")
+        return 1
+    return 0
+
+
+def main() -> int:
+    if not QEMU:
+        print("qemu-run: SKIP - qemu-system-x86_64 not installed "
+              "(the image builds; the run is environment-bound)")
+        return 0
+    if "--skip-build" not in sys.argv and build():
+        return 1
+    r = subprocess.run([QEMU, "-kernel", str(ELF), "-display", "none"],
+                       capture_output=True)
+    expected = 2  # two raise_irq injections: the cell 0 -> 2
+    if r.returncode != expected:
+        print(f"qemu-run: FAIL - qemu exit {r.returncode} != expected {expected}")
+        return 1
+    print(f"qemu-run: PASS (kernel image ran under QEMU; exit {expected} = "
+          "two ISR injections on the shared cell)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

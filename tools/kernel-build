@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""kernel-build: S2-3 (10 plan) - the kernel face build guard.
+
+The QEMU kernel face (scheduler + IRQ + allocator) at the build level:
+kernel.ls (an #[irq] ISR + raise_irq dispatch + the scheduler loop's
+shape) cross-compiles into the freestanding ELF. The QEMU run itself
+is environment-bound (tools/qemu-run skips when qemu is absent) - this
+guard pins the image + the ISR/dispatch emission shape.
+
+Usage: python tools/kernel-build
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+SRC = ROOT / "tests" / "codegen" / "kernel.ls"
+CSRC = ROOT / "tests" / "codegen" / "kernel-linux.c"
+LD = ROOT / "tests" / "codegen" / "ls.ld"
+ELF = ROOT / "tests" / "codegen" / "kernel-linux.elf"
+
+
+def main() -> int:
+    if not BIN.is_file() or not SRC.is_file() or not LD.is_file():
+        print("kernel-build: FAIL - binary/source/script missing")
+        return 1
+    failures = 0
+
+    r1 = subprocess.run([str(BIN), "codegen", str(SRC), "--target", "linux"],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    if r1.returncode != 0:
+        print(f"kernel-build: FAIL - codegen: {r1.stderr[:120]}")
+        return 1
+    CSRC.write_text(r1.stdout, encoding="utf-8")
+
+    # the emission shape: the ISR + the vector dispatch
+    c = CSRC.read_text(encoding="utf-8")
+    for needle, note in [
+        ("void irq_isr_1(", "the ISR emitted as irq_isr_1"),
+        ("irq_vector[level]) { irq_vector[level](cell); }",
+         "the raise_irq vector dispatch"),
+        ("irq_register(1, irq_isr_1);", "the ISR registered at level 1"),
+        ("void _start(void) { irq_regs_init();", "_start initializes the vector"),
+    ]:
+        if needle not in c:
+            print(f"kernel-build: FAIL - {note} missing")
+            failures += 1
+
+    r2 = subprocess.run(
+        ["clang", "-target", "x86_64-unknown-linux-gnu",
+         "-ffreestanding", "-nostdlib", "-T", str(LD), "-o", str(ELF), str(CSRC)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r2.returncode != 0:
+        print(f"kernel-build: FAIL - clang: {r2.stderr[:200]}")
+        return 1
+    if not ELF.is_file() or ELF.stat().st_size < 100:
+        print("kernel-build: FAIL - no ELF image")
+        failures += 1
+
+    if failures:
+        print(f"kernel-build: FAIL ({failures})")
+        return 1
+    print(f"kernel-build: PASS (kernel image {ELF.stat().st_size}B; "
+          "ISR + vector dispatch + registration emitted; QEMU run via "
+          "tools/qemu-run)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

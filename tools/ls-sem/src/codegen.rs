@@ -281,7 +281,6 @@ fn runtime_prelude(target: CodegenTarget) -> String {
          static void ls_free(void* p) { free(p); }\n\
          void ls_panic(const char* msg) { (void)msg; abort(); }\n\
          // atomic intrinsics (the unsafe primitive vocabulary)\n\
-         typedef struct { volatile int64_t v; } atomic_cell;\n\
          static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }\n\
          static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }\n\
          static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }\n\
@@ -301,11 +300,16 @@ fn runtime_prelude(target: CodegenTarget) -> String {
         CodegenTarget::Linux => {
             // the freestanding face: no libc - our own bump
             // allocator, the _start entry, the exit syscall
-            "// --- no_std runtime skeleton (S2-2, linux freestanding) ---\n\
+            "// --- no_std runtime skeleton (S2-2/S2-3, linux freestanding) ---\n\
          #include <stdint.h>\n\
+         typedef struct { volatile int64_t v; } atomic_cell;\n\
+         typedef void (*irq_fn)(atomic_cell*);\n\
+         static irq_fn irq_vector[8] = {0};\n\
          void ls_exit(int code);\n\
          void _start(void);\n\
          int64_t main(void);\n\
+         void raise_irq(uint32_t level, atomic_cell* cell);\n\
+         static void irq_regs_init(void);\n\
          static char ls_heap[65536];\n\
          static size_t ls_heap_off = 0;\n\
          static void* ls_alloc(size_t n) {\n\
@@ -323,7 +327,6 @@ fn runtime_prelude(target: CodegenTarget) -> String {
              __builtin_unreachable();\n\
          }\n\
          // atomic intrinsics (the unsafe primitive vocabulary)\n\
-         typedef struct { volatile int64_t v; } atomic_cell;\n\
          static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }\n\
          static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }\n\
          static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }\n\
@@ -333,7 +336,10 @@ fn runtime_prelude(target: CodegenTarget) -> String {
          static uint8_t* mmio_new(uintptr_t base, uintptr_t len) { (void)len; return (uint8_t*)(base); }\n\
          static uint8_t mmio_load_u8(uint8_t* p) { return *(volatile uint8_t*)p; }\n\
          static void mmio_store_u8(uint8_t* p, uint8_t v) { *(volatile uint8_t*)p = v; }\n\
-         void _start(void) { ls_exit((int)main()); }\n\
+         void raise_irq(uint32_t level, atomic_cell* cell) {\n\
+             if (level < 8 && irq_vector[level]) { irq_vector[level](cell); }\n\
+         }\n\
+         void _start(void) { irq_regs_init(); ls_exit((int)main()); }\n\
          \n"
                 .to_string()
         }
@@ -359,7 +365,8 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
     // the no_std runtime skeleton: allocator stubs + panic + intrinsics
     out.push_str(&runtime_prelude(target));
     // functions (Item::Fn) and structs (Item::Struct) in item order
-    for item in &fprog.items {
+    let mut irq_regs: Vec<(u32, String)> = Vec::new();
+    'item: for item in &fprog.items {
         match item {
             Item::Struct(s) => {
                 out.push_str(&format!("\nstruct {} {{\n", s.name));
@@ -371,6 +378,23 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 out.push_str("};\n");
             }
             Item::Fn(f) => {
+                // an #[irq(level = N)] fn is an ISR: emitted under
+                // irq_isr_<level> and registered in the vector table
+                // (the raise_irq dispatch's target)
+                if let Some(level) = irq_level(f) {
+                    out.push_str(&format!("\nvoid irq_isr_{}(\n", level));
+                    let args: Vec<String> = f.params.iter()
+                        .map(|p| format!("{} {}", c_type(&p.ty), p.name))
+                        .collect();
+                    out.push_str(&args.join(", "));
+                    out.push_str(") {\n");
+                    for stmt in &f.body.stmts {
+                        emit_stmt(stmt, &mut out);
+                    }
+                    out.push_str("}\n");
+                    irq_regs.push((level, format!("irq_isr_{}", level)));
+                    continue 'item;
+                }
                 // main carries its value in the exit code (the
                 // windows face's observable-output channel); the linux
                 // face routes main's value through _start -> ls_exit
@@ -410,5 +434,38 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
             _ => {} // modules/enums/consts: the skeleton skips
         }
     }
+    // the IRQ vector table (the raise_irq dispatch's target; the
+    // linux face's kernel face)
+    if target == CodegenTarget::Linux {
+        out.push_str("\n// --- the IRQ registrations (S2-3) ---\n");
+        out.push_str("static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }\n");
+        out.push_str("static void irq_regs_init(void) {\n");
+        for (level, name) in &irq_regs {
+            out.push_str(&format!(
+                "    irq_register({}, {});\n", level, name));
+        }
+        out.push_str("}\n");
+        out.push_str("\n");
+    }
     out
+}
+
+/// The #[irq(level = N)] level of an fn (None when it is not an ISR).
+fn irq_level(f: &frontend::FnDef) -> Option<u32> {
+    for a in &f.attrs {
+        if a.name == "irq" {
+            if let frontend::AttrKind::Paren(args) = &a.kind {
+                for arg in args {
+                    if arg.name.as_deref() == Some("level") {
+                        if let frontend::AttrArgValue::Expr(frontend::Expr::Lit(
+                                frontend::Literal::Int(v))) = &arg.value
+                        {
+                            return Some(*v as u32);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
 }
