@@ -25,7 +25,7 @@ return p;
 static void ls_free(void* p) { (void)p; }
 void ls_panic(const char* msg) { (void)msg; ls_exit(1); }
 void ls_exit(int code) {
-__asm__ volatile("mov %0, %%eax; mov $0x3f8, %%ax; mov %%ax, %%dx; outb %%al, %%dx\nmov $0x604, %%ax; mov $0x2000, %%eax; mov %%ax, %%dx; outw %%ax, %%dx"
+__asm__ volatile("mov $0x3f8, %%dx; mov %0, %%eax; outb %%al, %%dx; mov $0x604, %%dx; mov $0x2000, %%eax; outw %%ax, %%dx"
 : : "r"(code) : "eax", "dx");
 __builtin_unreachable();
 }

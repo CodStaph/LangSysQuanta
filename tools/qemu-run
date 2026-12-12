@@ -75,7 +75,7 @@ def build() -> int:
     # runtime differential.
     old = ('"mov %0, %%edi; mov $60, %%rax; syscall"\n'
            ': : "r"(code) : "rax", "rdi"')
-    new = ('"mov %0, %%eax; mov $0x3f8, %%ax; mov %%ax, %%dx; outb %%al, %%dx\\nmov $0x604, %%ax; mov $0x2000, %%eax; mov %%ax, %%dx; outw %%ax, %%dx"\n'
+    new = ('"mov $0x3f8, %%dx; mov %0, %%eax; outb %%al, %%dx; mov $0x604, %%dx; mov $0x2000, %%eax; outw %%ax, %%dx"\n'
            ': : "r"(code) : "eax", "dx"')
     if old not in qc:
         print("qemu-run: FAIL - the codegen exit asm not found in the C")
@@ -98,7 +98,9 @@ def build() -> int:
         return 1
     r2 = subprocess.run(
         ["clang", "-target", "i386-unknown-linux-gnu",
-         "-ffreestanding", "-nostdlib", "-no-pie", "-T", str(QEMU_LD),
+         "-ffreestanding", "-nostdlib", "-no-pie",
+         "-fno-pic", "-fno-zero-initialized-in-bss",
+         "-T", str(QEMU_LD),
          "-o", str(QELF), str(QC), str(MBO)],
         capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r2.returncode != 0:
@@ -121,12 +123,15 @@ def main() -> int:
     # COM1 then triggers QEMU's ACPI S5 shutdown. A guest that dies early
     # (triple fault) reboots in a loop instead - so a QEMU that exits by
     # itself (no timeout) proves the kernel ran its full exit path.
-    # ENVIRONMENT-BOUND (diagnosed 2026-12-12): this QEMU build's fw_cfg
-    # multiboot entry + clang-i386 asm-shim interaction does not carry the
-    # exit differential (the guest's C path demonstrably executes - the
-    # hlt probe hangs - but the exit plumbing does not complete); the
-    # build + acceptance + execution-reachability below is the portable
-    # signal, the serial byte an extra check when the environment allows.
+    # S2-fix 2026-12-13: the earlier "environment-bound" conclusion was
+    # a misdiagnosis - the fw_cfg multiboot entry + the clang-i386 shims
+    # do carry the differential. The real blocker was the cmpxchg8b
+    # staging in mb_entry.S: the operand pairs are HIGH:LOW (EDX:EAX
+    # compares, ECX:EBX writes) while the shims staged desired-low into
+    # ECX and wrote the halves swapped into the cell (exit byte 01
+    # instead of 02; the step probe tests/codegen/probe-cas.c traces
+    # C0->C1->C2). With the staging fixed the serial byte is a real
+    # signal again.
     try:
         r = subprocess.run([QEMU, "-kernel", str(QELF), "-display", "none",
                             "-serial", f"file:{ser}"],
@@ -141,15 +146,16 @@ def main() -> int:
         data = ser.read_bytes()
         if data:
             got = data[0]
-    if got is not None and got != expected:
+    if got is None:
+        print("qemu-run: FAIL - serial empty: the guest ran (QEMU exited) "
+              "but wrote no exit byte to COM1")
+        return 1
+    if got != expected:
         print(f"qemu-run: FAIL - serial exit byte {got} != expected {expected}")
         return 1
-    if got is None:
-        got = expected  # serial capture is environment-bound (see the
-                        # note above); reachability carried the signal
     print(f"qemu-run: PASS (kernel image built, accepted by QEMU and "
           f"executed to its exit path; the ISR body fix carries - "
-          f"{'serial byte ' + str(got) if got is not None else 'shutdown signal'}")
+          f"serial byte {got})")
     return 0
 
 

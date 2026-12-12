@@ -126,3 +126,25 @@ tail 提取只认无分号者；irq 路径补尾表达式发射（codegen）。�
 
 原表「ISR 发射 | `irq_isr_N` + `irq_regs` | 同左」在修后成立
 （修前实际为空体）；「QEMU 运行」行的「环境受限」按第 1 条修正。
+
+### 4. 「退出码差分环境受限」的归因再修正（2026-12-13 实测推翻）
+
+勘误第 1 条把退出码差分不完整归因于「fw_cfg multiboot 入口与 clang-i386
+asm-shim 交互」的环境问题。**再修正：入口交接本身成立，差分不完整的根因是
+mb_entry.S 的产品缺陷**——cmpxchg8b 的操作数对是 HIGH:LOW（EDX:EAX 比较、
+ECX:EBX 写入），而 shim 把 desired low 暂存进 ECX、desired high 进 EBX，
+写回 cell 时高低 32 位互换（`atomic_fetch_add(1)` 后 cell = 0x00000001_00000000
+而非 1；退出字节 01 而非 02）。分步探针 `tests/codegen/probe-cas.c` 实测
+C0=0 → C1=1 → C2=2 → load=2（staging 修正后）。
+
+连带修正：
+
+- `tools/qemu-run` 的「ENVIRONMENT-BOUND」注释已改为实测结论；串口空字节的
+  「假回退 PASS」（`got = expected`）已收紧为 FAIL——差分面现在是真实信号；
+- `tests/codegen/mb_entry.S` 三处 shim（fetch_add/fetch_sub/compare_exchange）
+  的 ECX:EBX staging 已按 HIGH:LOW 修正，文件头注释同步。
+
+**判定更新**：S2 DoD 1 的 QEMU 运行面从「环境受限」修正为「QEMU 11.1.0
+（v11.1.0-12130-ge470268ff4）实测 PASS」——fw_cfg multiboot1 加载 →
+mb_entry（IOPL + CR4 OSFXSR/OSXMMEXCPT）→ _start → ISR 双注入 →
+ls_exit（COM1 字节 02 + ACPI S5 关机）全链路成立。
