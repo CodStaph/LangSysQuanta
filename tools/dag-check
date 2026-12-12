@@ -26,7 +26,7 @@ plan tables; carrier: AGENTS.md core principle 10):
        Legacy stragglers are baselined in BASELINE_ORPHANS below; the
        baseline is shrink-only - a new unregistered report is an error.
 
-04/05/06 are local-only design drafts: when all are absent (CI checkout)
+04/05 are local-only design drafts: when all are absent (CI checkout)
 the check exits 0 with an INFO line - same degradation as
 tools/diag-extract --check. Local runs enforce the full check via the
 pre-push hook (Layer 2).
@@ -45,6 +45,7 @@ PLANS = [
     ROOT / "04-S-1-执行计划.md",
     ROOT / "05-Bootstrap-实施计划.md",
     ROOT / "06-S0prime-执行计划.md",
+    ROOT / "10-S2-执行计划.md",
 ]
 REGISTRY_FILES = [
     ROOT / "spec" / "REQ-registry.md",

@@ -8,6 +8,7 @@
 | 目录 | 内容 |
 |---|---|
 | `rust-ref/` | Rust 对照参照实现（`LS-07` 对照臂 y 轴数据点） |
+| `c-ref/` | C 参照实现（DoD 2 的 0.7× 判定面：L-Sys codegen 输出的 runtime 对照） |
 
 ## rust-ref/lockfree.rs
 
@@ -98,12 +99,31 @@ rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/21-scheduler.rs -o <tmp
 环形缓冲／中断／MMIO／调度器——GS1 判决集五枚之外的后续面试金石，
 unsafe-surface 种类均 0）。
 
+## c-ref/（C 参照实现，DoD 2 的 0.7× 判定面）
+
+六件 C 参照（镜像 rust-ref 语义，自含 main 等量工作，退出码与 L-Sys
+档案对齐）：
+
+| 文件 | 试金石 | L-Sys 退出码 | C 退出码 |
+|---|---|---|---|
+| `slab.c` | dossiers/slab（SD9 侵入式空闲链） | 库条目 | 0 |
+| `ring-buffer.c` | GS1 #19 SPSC 环 | — | 0 |
+| `interrupt.c` | dossiers/irq（SD5 可注入 IRQ） | 3 | 3 |
+| `scheduler.c` | dossiers/scheduler（SD9 round-robin） | 9 | 9 |
+| `lockfree.c` | dossiers/lockfree（SD4 SPSC 无锁环） | 0 | 0 |
+| `mmio-uart.c` | dossiers/mmio（SD6 typed MMIO） | 65 | 65 |
+
+测量：`python tools/gs5-full` 的 DoD-2 段（L-Sys codegen 输出 vs C 参照，
+同 clang -O2 flags，hot 档中位数）→ runtime 几何均值（00 §6.10 DoD 2 的
+0.7× 判定面）。mmio 在宿主 codegen 面环境受限（volatile 访问未映射设备
+地址）——诚实排除，与 codegen 面同款。
+
 ## 维护规则
 
 1. 参照实现只求**逻辑等价**（人审对照档案），不设机器等价断言——
    参照不是被测物；
-2. 每件参照必须 `cargo check`/`rustc --crate-type lib` 可编译，入库前
-   人工跑一次并把结果写进基线报告；
+2. 每件参照必须可编译（rust-ref：`rustc --crate-type lib`；c-ref：
+   `clang -O2`），入库前人工跑一次并把结果写进基线报告；
 3. unsafe 块必须逐个标注对应的 L-Sys 审计原语（注释锚点）。
 
 > AI生成

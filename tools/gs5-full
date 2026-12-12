@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import math
 import statistics
 import subprocess
 import sys
@@ -38,6 +39,17 @@ ROOT = Path(__file__).resolve().parent.parent
 LSSEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
 RUSTC = shutil.which("rustc")
 RUSTREF = ROOT / "tests" / "gs1" / "rust-ref"
+CREF = ROOT / "tests" / "gs1" / "c-ref"
+
+# (stone, the c-ref source or None) - the C reference arm mirrors
+# the rust-ref entries; slab/views/recursion are checker/library
+# faces without runnable mains on the L-Sys side.
+CREF_MAP = {
+    "scheduler": "scheduler.c",
+    "lockfree": "lockfree.c",
+    "irq": "interrupt.c",
+    "mmio": "mmio-uart.c",
+}
 
 # (stone, the .ls source, the expected exit value or None for a
 # library entry, the rust-ref counterpart or None)
@@ -97,6 +109,19 @@ def measure_codegen(stone: str, src: Path, reps: int, work: Path) -> list[float]
         if rc not in (0, 65, 3, 9, 2) and stone != "slab":
             return []
         times.append(time.perf_counter() - t0)
+    return times
+
+
+def measure_crun(stone: str, exe: Path, reps: int) -> list[float]:
+    # the C reference arm: run-only timing of a prebuilt binary
+    # (the compile is the reference's cost face - measured by the
+    # rustc arm discipline; the runtime ratio needs run-only times)
+    times = []
+    for _ in range(reps):
+        rc, dt = run_cmd([str(exe)])
+        if rc not in (0, 65, 3, 9, 2):
+            return []
+        times.append(dt)
     return times
 
 
@@ -202,6 +227,71 @@ def main() -> int:
                                 stone, "rustc", tier_name, "FAIL"))
                             failures += 1
 
+    with tempfile.TemporaryDirectory() as td2:
+        work = Path(td2)
+        # ---- DoD 2: the runtime ratio vs the C reference (0.7x face) ----
+        # Both arms compile with identical clang flags (-O2); only the
+        # RUN time is compared (the compile rides separately - the rustc
+        # arm discipline). mmio is env-bound on the hosted codegen face
+        # (the L-Sys volatile access over an unmapped device address) -
+        # it drops from the ratio honestly, same as the codegen face.
+        print()
+        print("DoD-2 runtime ratio (L-Sys codegen run / C reference run,")
+        print("identical clang -O2 flags; hot tier median):")
+        ratios = []
+        for stone, cref in CREF_MAP.items():
+            entry = next((e for e in STONES if e[0] == stone), None)
+            src = ROOT / entry[1] if entry else None
+            lsys_exe = work / f"{stone}-lsys.exe"
+            cref_exe = work / f"{stone}-cref.exe"
+            # the L-Sys arm: codegen -> clang -O2 (run-only timing)
+            ok_lsys = False
+            if src is not None and src.is_file():
+                r = subprocess.run([str(LSSEM), "codegen", str(src)],
+                                  capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+                if r.returncode == 0:
+                    csrc = work / f"{stone}-ratio.c"
+                    csrc.write_text(r.stdout, encoding="utf-8")
+                    r2 = subprocess.run(
+                        ["clang", "-O2", "-Wl,-subsystem:console",
+                         "-o", str(lsys_exe), str(csrc)],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+                    ok_lsys = r2.returncode == 0
+            # the C arm: clang -O2
+            ok_cref = False
+            cref_src = CREF / cref
+            if cref_src.is_file():
+                r3 = subprocess.run(
+                    ["clang", "-O2", "-Wl,-subsystem:console",
+                     "-o", str(cref_exe), str(cref_src)],
+                    capture_output=True, text=True,
+                    encoding="utf-8", errors="replace")
+                ok_cref = r3.returncode == 0
+            if stone == "mmio" or not (ok_lsys and ok_cref):
+                print(f"{stone:<14}{'SKIP':>10}  (env-bound or build fail)")
+                continue
+            ltimes = measure_crun(stone, lsys_exe, repeats)
+            ctimes = measure_crun(stone, cref_exe, repeats)
+            if not ltimes or not ctimes:
+                print(f"{stone:<14}{'FAIL':>10}  (run fail)")
+                failures += 1
+                continue
+            lmed = statistics.median(ltimes)
+            cmed = statistics.median(ctimes)
+            ratio = lmed / cmed if cmed > 0 else float("inf")
+            ratios.append(ratio)
+            print(f"{stone:<14}{ratio:>10.3f}x   (lsys {lmed:.4f}s / cref {cmed:.4f}s)")
+        
+        if ratios:
+            gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
+            print(f"{'geomean':<14}{gm:>10.3f}x   over {len(ratios)} stone(s)")
+            verdict = "PASS (>= 0.7x)" if gm >= 0.7 else "FAIL (< 0.7x - the 00 6.10 fallback face)"
+            print(f"DoD-2 judgment: {verdict}")
+        else:
+            print("DoD-2 judgment: no ratio measured")
+        
     print("-" * 62)
     if failures:
         print(f"gs5-full: FAIL ({failures} measurement failures)")
