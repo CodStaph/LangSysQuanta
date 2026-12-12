@@ -60,7 +60,7 @@ jobs:
       - name: All gates (step-annotated)
         run: |
           set +e
-          bash tools/ci/checker-spike-ci.sh > ci.log 2>&1
+          RUST_BACKTRACE=1 bash tools/ci/checker-spike-ci.sh > ci.log 2>&1
           rc=$?
           cat ci.log
           if [ $rc -ne 0 ]; then
