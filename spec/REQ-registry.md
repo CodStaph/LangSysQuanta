@@ -47,7 +47,7 @@
 | REQ-021 | diagnostics.md §1 | AC·诊断码 | `E-LS-ARITY` | bootstrap/bls/tests/funcs.ls、tests/conformance/accept/combined-region-borrow-contract.ls | bootstrap/bls/tests/reject/bls_arity.ls、bootstrap/bls/tests/reject/gen_struct_new_arity.ls、tests/conformance/reject/E-LS-ARITY-call.ls（ls-sem） | bootstrap B0；R2.6-B；ls-sem（2026-12-06） | 可执行（B-LS＋ls-sem） |
 | REQ-022 | diagnostics.md §1 | AC·诊断码 | `E-LS-DUP` | bootstrap/bls/tests/funcs.ls、tests/conformance/accept/combined-spawn-iso-atomic.ls | bootstrap/bls/tests/reject/bls_dup_fn.ls、bootstrap/bls/tests/reject/bls_dup_impl.ls、bootstrap/bls/tests/reject/bls_region_dup.ls、tests/conformance/reject/E-LS-DUP-fn.ls（ls-sem） | bootstrap B0/B2；ls-sem（2026-12-06） | 可执行（B-LS＋ls-sem） |
 | REQ-023 | diagnostics.md §1 | AC·诊断码 | `E-LS-BUFFER-CAP` | tools/ls-sem/tests/surface.rs（内嵌）、tests/conformance/accept/accept-alloc-within-budget.ls | tools/ls-sem/tests/surface.rs、tests/conformance/reject/E-LS-BUFFER-CAP-push.ls | ls-sem | 可执行 |
-| REQ-024 | diagnostics.md §1 | AC·诊断码 | `W-LS-MONO-SIZE` | — | 语料未建 | — | spec-only |
+| REQ-024 | diagnostics.md §1 | AC·诊断码 | `E-LS-MONO-SIZE` | — | 语料未建 | — | spec-only |
 | REQ-025 | diagnostics.md §1 | AC·诊断码 | `E-LS-STATIC` | — | tests/conformance/checker-spike/reject/E-LS-STATIC-top-mut.ls | checker-spike（`static mut` 顶层拒绝；2026-12-06 G4-07 补嵌轮） | 可执行（checker-spike） |
 | REQ-026 | diagnostics.md §1 | AC·诊断码 | `E-LS-ERROR-SIZE` | — | 语料未建 | — | spec-only |
 | REQ-027 | diagnostics.md §1 | AC·诊断码 | `E-LS-TRUST` | — | tests/conformance/reject/E-LS-TRUST-stale-lock.ls＋tests/conformance/accept/trusted-annotated-with-lock.ls＋trusted.lock 侧车 | — | 可执行（S1-2；trusted.lock 失败关闭，fnv1a64 内容哈希，trust.md §1 查找序） |

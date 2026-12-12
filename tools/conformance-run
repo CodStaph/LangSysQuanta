@@ -35,7 +35,7 @@ LS_DIR = ROOT / "tools" / "ls-sem"
 EXPECT_RE = re.compile(r"^//\s*EXPECT:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 # SD2: warning expectations. EXPECT_WARN must come BEFORE any EXPECT line
 # in the file (pure-form files never carry EXPECT at all).
-EXPECT_WARN_RE = re.compile(r"^//\s*EXPECT-WARN:\s*(W-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
+EXPECT_WARN_RE = re.compile(r"^//\s*EXPECT-WARN:\s*([EW]-LS-[A-Z0-9]+(?:-[A-Z0-9]+)*)")
 
 
 def binary() -> Path:

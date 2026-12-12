@@ -223,7 +223,7 @@ fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_
                     found = true;
                 }
             }
-            crate::frontend::Stmt::ExprStmt(e, _) => {
+            crate::frontend::Stmt::ExprStmt(e, _, _) => {
                 if walk_frontend_expr(e, self_name, guarded_depth, unconditional) {
                     found = true;
                 }
@@ -620,7 +620,7 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         for (name, n) in &call_counts {
             if *n > 12 {
                 report.warnings.push(Diagnostic {
-                    code: "W-LS-MONO-SIZE",
+                    code: "E-LS-MONO-SIZE",
                     span: Span::new(0, 0),
                     message: format!(
                         "generic function `{}` is called from {} sites - monomorphization volume budget exceeded",
@@ -1073,7 +1073,7 @@ static FIXIT_HINTS: &[(&str, &str)] = &[
     ("E-LS-ARITY", "修正实参/签名"),
     ("E-LS-DUP", "改名/合并"),
     ("E-LS-BUFFER-CAP", "扩容 / `push` 前检查 `len < cap`"),
-    ("W-LS-MONO-SIZE", "用 `dyn`/拆分泛型"),
+    ("E-LS-MONO-SIZE", "用 `dyn`/拆分泛型"),
     ("E-LS-STATIC", "改 `val`/`shared`/`cell`"),
     ("E-LS-ERROR-SIZE", "合并/`Other(u16)`"),
     ("E-LS-TRUST", "补审计元数据/重新审计"),
@@ -1701,7 +1701,7 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
             body: conv_block(body),
             span: conv_span(*span),
         }),
-        crate::frontend::Stmt::ExprStmt(expr, _) => Some(Stmt::Expr(conv_expr(expr))),
+        crate::frontend::Stmt::ExprStmt(expr, _, _) => Some(Stmt::Expr(conv_expr(expr))),
         crate::frontend::Stmt::BlockStmt(b, span) => {
             // G4-6: check if tail is a For expression
             if let Some(tail_expr) = &b.tail {
@@ -3016,7 +3016,7 @@ struct Checker {
     region_thread: Region,
     diagnostics: Vec<Diagnostic>,
     /// S1-1: warning-severity diagnostics produced by the checker
-    /// (W-LS-OVERFLOW / W-LS-STACK / W-LS-MONO-SIZE); merged by
+    /// (W-LS-OVERFLOW / W-LS-STACK / E-LS-MONO-SIZE); merged by
     /// finish() into report.warnings (never flip rc).
     warnings: Vec<Diagnostic>,
     arena: Arena,
