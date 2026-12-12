@@ -64,11 +64,18 @@ jobs:
           rc=$?
           cat ci.log
           if [ $rc -ne 0 ]; then
-            tail -n 12 ci.log | while IFS= read -r line; do
+            tail -n 40 ci.log | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit $rc
           fi
+      - name: Upload CI log (debug)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checker-spike-ci-log
+          path: ci.log
+          if-no-files-found: error
 
   # L3: Lean 4.6.0 machine-checks Term/State/Adequacy/Progress/Block/T4a
   # (no sorry; no sorryAx; only propext/Quot.sound).
