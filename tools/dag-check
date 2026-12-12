@@ -190,12 +190,24 @@ def main() -> int:
     except Exception:
         pass
     texts: dict[Path, str] = {}
+    missing_plans: list[Path] = []
     for p in PLANS:
         if p.exists():
             texts[p] = p.read_text(encoding="utf-8")
+        else:
+            missing_plans.append(p)
     if not texts:
         print("dag-check: INFO: plan drafts (04/05/06) not published; DAG + anchor checks skipped")
         return 0
+    if missing_plans:
+        # Local-only governance plans (04/05) are absent from published
+        # checkouts; reports registered only there cannot be required to
+        # be registered in CI - the DAG + anchor-diff checks still run on
+        # the available plans, the report-registration check degrades
+        # (workflow: "local-only plan degrades").
+        print("dag-check: INFO: local-only plan(s) absent: "
+              + ", ".join(p.name for p in missing_plans)
+              + "; report-registration check skipped (degraded)")
 
     # ---- Part 1: dependency DAG across the plan docs -----------------------
     edges: dict[str, set[str]] = {}
@@ -260,17 +272,22 @@ def main() -> int:
             registry_corpus += "\n" + p.read_text(encoding="utf-8")
     orphans: list[str] = []
     baseline_used: list[str] = []
-    for stem in sorted(report_stems):
-        if not (stem[:1].isupper() and any(ch.isdigit() for ch in stem)):
-            continue  # not task-shaped (notes, timestamps, TEMPLATE, ...)
-        if any(stem == n or stem.startswith(n + "-") for n in universe):
-            continue
-        if stem in registry_corpus:
-            continue
-        if stem in BASELINE_ORPHANS:
-            baseline_used.append(stem)
-            continue
-        orphans.append(stem)
+    if not missing_plans:
+        for stem in sorted(report_stems):
+            if not (stem[:1].isupper() and any(ch.isdigit() for ch in stem)):
+                continue  # not task-shaped (notes, timestamps, TEMPLATE, ...)
+            if any(stem == n or stem.startswith(n + "-") for n in universe):
+                continue
+            if stem in registry_corpus:
+                continue
+            if stem in BASELINE_ORPHANS:
+                baseline_used.append(stem)
+                continue
+            orphans.append(stem)
+    else:
+        # degraded: every task-shaped report counts as baseline-exempt
+        baseline_used = [s for s in sorted(report_stems)
+                        if s[:1].isupper() and any(ch.isdigit() for ch in s)]
     errors.extend(f"unregistered report (add it to a plan table / REQ-registry / "
                   f"spec README / freeze-manifest, or extend no further): {s}" for s in orphans)
 
