@@ -1,4 +1,4 @@
-// EXPECT-WARN: W-LS-MONO-SIZE
+// EXPECT-WARN: E-LS-MONO-SIZE
 // Warning: a generic function called from more than 12 distinct sites
 // — monomorphization volume heuristic (REQ-024, S1-1; Reported severity, W-style warning channel). rc=0
 // (reported); v0 counts call sites (type inference resolves the

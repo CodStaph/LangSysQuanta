@@ -751,7 +751,7 @@ pub enum Stmt {
     },
     Defer(Expr, Span),
     Drop(String, Span),
-    ExprStmt(Expr, Span),
+    ExprStmt(Expr, Span, bool),
     BlockStmt(Box<Block>, Span),
     Region {
         name: String,
@@ -772,7 +772,7 @@ impl Stmt {
     /// Extract the expression from an ExprStmt, if this is one.
     pub fn expr_stmt_expr(self) -> Expr {
         match self {
-            Stmt::ExprStmt(expr, _) => expr,
+            Stmt::ExprStmt(expr, _, _) => expr,
             _ => unreachable!(),
         }
     }
@@ -2093,11 +2093,13 @@ impl<'a> Parser<'a> {
         while !self.at_punct("}") && !matches!(self.peek().kind, TokKind::Eof) {
             block.stmts.push(self.parse_stmt()?);
         }
-        // Tail expression: if the last stmt is an ExprStmt without ;, extract it
-        if let Some(Stmt::ExprStmt(expr, _)) = block.stmts.last() {
-            // Check if this was a tail expression (no ; was consumed)
-            // We detect this by checking if the stmt's span end is at or near the }
-            // Actually, simpler: if we're at "}" and the last stmt is ExprStmt, it's the tail
+        // Tail expression: only a semicolon-LESS ExprStmt is a tail
+        // candidate (S2-fix: a semicolon'd trailing expression statement
+        // stays a statement - extracting it as tail dropped it from
+        // stmts, and the ISR emission path (which iterates stmts only)
+        // silently lost the body).
+        if let Some(Stmt::ExprStmt(expr, _, false)) = block.stmts.last() {
+            // We detect this by the semicolon flag carried on the stmt
             let expr = block.stmts.pop().unwrap().expr_stmt_expr();
             block.tail = Some(Box::new(expr));
         }
@@ -2114,7 +2116,7 @@ impl<'a> Parser<'a> {
             while self.at_punct(".") || self.at_punct("..") {
                 self.bump();
             }
-            return Ok(Stmt::ExprStmt(Expr::Lit(Literal::Unit), Span::new(0, 0)));
+            return Ok(Stmt::ExprStmt(Expr::Lit(Literal::Unit), Span::new(0, 0), false));
         }
         // let stmt
         if self.at_ident("let") {
@@ -2184,11 +2186,11 @@ impl<'a> Parser<'a> {
         let expr = self.parse_expr()?;
         if self.at_punct(";") {
             self.bump();
-            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start)))
+            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start), true))
         } else {
             // No semicolon: this is a tail expression candidate
             // Return as ExprStmt without ;, parse_block will extract it as tail
-            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start)))
+            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start), false))
         }
     }
 

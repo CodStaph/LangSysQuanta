@@ -38,6 +38,15 @@ def main() -> int:
         return 1
     CSRC.write_text(r1.stdout, encoding="utf-8")
 
+    # S2-fix regression guard: the ISR body must ride INSIDE irq_isr_1
+    # (the frontend tail-extraction bug dropped a semicolon'd trailing
+    # expression statement from stmts, and the irq path iterates stmts
+    # only - the body vanished and the cell stayed 0)
+    if "atomic_fetch_add_int64_t(&c->v, 1)" not in CSRC.read_text(encoding="utf-8"):
+        print("kernel-build: FAIL - the ISR body (atomic_fetch_add on "
+              "the cell) missing from the generated C")
+        return 1
+
     # the emission shape: the ISR + the vector dispatch
     c = CSRC.read_text(encoding="utf-8")
     for needle, note in [

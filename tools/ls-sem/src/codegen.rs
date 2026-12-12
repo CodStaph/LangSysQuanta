@@ -316,7 +316,7 @@ fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
     if let Some(t) = &b.tail {
         use Expr::*;
         if matches!(&**t, Assign { .. } | If { .. } | While { .. } | For { .. }) {
-            emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0)),
+            emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
                      buf, structs);
         } else {
             buf.push_str(&format!("    (void){};\n", emit_expr(t, structs)));
@@ -363,7 +363,7 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
             let init_c = init.as_ref().map(|e| emit_expr(e, structs)).unwrap_or_else(|| "0".to_string());
             buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
         }
-        ExprStmt(expr, _) => {
+        ExprStmt(expr, _, _) => {
             use Expr::*;
             match expr {
                 // the statement-shaped expressions
@@ -406,7 +406,7 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                 // a control-flow tail (the conv layer wraps
                 // if/while tails in a block): emit as statements
                 if matches!(&**t, If { .. } | While { .. } | For { .. }) {
-                    emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0)),
+                    emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
                              buf, structs);
                 } else {
                     buf.push_str(&format!("    return {};\n", emit_expr(t, structs)));
@@ -695,7 +695,7 @@ fn collect_calls_stmt(stmt: &Stmt, caller: &str, calls: &mut Vec<(String, String
                 collect_calls(e, caller, calls);
             }
         }
-        ExprStmt(expr, _) => collect_calls(expr, caller, calls),
+        ExprStmt(expr, _, _) => collect_calls(expr, caller, calls),
         BlockStmt(b, _) => {
             for s in &b.stmts {
                 collect_calls_stmt(s, caller, calls);
@@ -807,6 +807,21 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     for stmt in &f.body.stmts {
                         emit_stmt(stmt, &mut out, &structs);
                     }
+                    // S2-fix: a genuine (semicolon-less) tail in an ISR
+                    // body - the ISR returns void, so emit it
+                    // statement-shaped (control-flow tails) or as a
+                    // (void)expr; value tail.
+                    if let Some(t) = &f.body.tail {
+                        if matches!(&**t,
+                            frontend::Expr::If { .. } | frontend::Expr::While { .. }
+                            | frontend::Expr::For { .. }) {
+                            emit_stmt(&Stmt::ExprStmt((**t).clone(),
+                                frontend::Span::new(0, 0), true), &mut out, &structs);
+                        } else {
+                            out.push_str(&format!("    (void){};\n",
+                                emit_expr(t, &structs)));
+                        }
+                    }
                     out.push_str("}\n");
                     irq_regs.push((level, format!("irq_isr_{}", level)));
                     continue 'item;
@@ -891,7 +906,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         // a control-flow tail (the conv layer extracts
                         // if/while-expression tails): emit as statements
                         if matches!(&**tail, While { .. } | For { .. }) {
-                            emit_stmt(&Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0)),
+                            emit_stmt(&Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0), true),
                                      &mut out, &structs);
                         } else if matches!(&**tail, If { .. }) {
                             // an if-tail in a value-returning fn: each

@@ -560,7 +560,7 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 self.state.env.insert(name.clone(), value);
                 InterpResult::Value(Value::Unit)
             }
-            FStmt::ExprStmt(expr, _) => self.eval_expr(expr),
+            FStmt::ExprStmt(expr, _, _) => self.eval_expr(expr),
             FStmt::BlockStmt(block, _) => {
                 // Block statements from the block-expr path (if/while/
                 // for/loop/match as statements) carry their expression
