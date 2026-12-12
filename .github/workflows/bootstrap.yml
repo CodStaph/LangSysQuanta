@@ -63,17 +63,17 @@ jobs:
           cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/conformance/checker-spike/accept
           cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/conformance/checker-spike/reject
       - name: EBNF syntax gate (00 §5 + B-LS + bootstrap src)
-        run: python tests/syntax/run.py
+        run: python3 tests/syntax/run.py
       - name: EBNF -> GBNF differential
-        run: python tests/syntax/gbnf_diff.py
+        run: python3 tests/syntax/gbnf_diff.py
       - name: Design docs consistency (diagnostics registry, links, refs)
-        run: python tools/doc-lint --strict
+        run: python3 tools/doc-lint --strict
       - name: Diagnostic registry vs corpus consistency (no local drafts needed)
-        run: python tools/diag-extract --selfcheck
+        run: python3 tools/diag-extract --selfcheck
       - name: L1 freeze manifest fingerprint
-        run: python tools/freeze-hash --check
+        run: python3 tools/freeze-hash --check
       - name: L-Redex grammar coverage (B3)
-        run: python tools/grammar-coverage
+        run: python3 tools/grammar-coverage
       - name: ls-sem skeleton
         run: |
           set -e
@@ -87,19 +87,19 @@ jobs:
       - name: Dossier C (slab) must pass 7/7
         run: cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- dossiers/slab
       - name: Conformance corpus (ls-sem R1-R8 gate)
-        run: python tools/conformance-run
+        run: python3 tools/conformance-run
       - name: REQ registry vs spec sources (G1-03)
-        run: python tools/req-registry --check
+        run: python3 tools/req-registry --check
       - name: Milestone DAG check (G3-04; local-only plan degrades)
-        run: python tools/dag-check
+        run: python3 tools/dag-check
       - name: Supply-chain zero-dep + secret scan (G5-06)
-        run: python tools/sec-audit
+        run: python3 tools/sec-audit
       - name: Clarification residue + fuzzy wording scan (G0-02/G0-04)
-        run: python tools/g0-scan
+        run: python3 tools/g0-scan
       - name: RED timing composition gate (G4-07)
-        run: python tools/red-timing
+        run: python3 tools/red-timing
       - name: Dual-example corpus coverage gate (TM-0 / D-TM-1)
-        run: python tools/corpus-coverage
+        run: python3 tools/corpus-coverage
       - name: L2 hooks bundle check (install-hooks.sh --check)
         run: bash tools/install-hooks.sh --check
 
