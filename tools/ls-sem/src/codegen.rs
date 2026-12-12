@@ -15,7 +15,7 @@
 //! Library-level builtins (Queue/Slab/Views/Ring/IRQ/Scheduler) emit as
 //! extern declarations - their C libraries are the S2-3 QEMU face.
 
-use crate::frontend::{self, Program, Item, Expr, Stmt, Ty};
+use crate::frontend::{self, Expr, Item, Program, Stmt, Ty};
 use crate::surface;
 
 /// The C type for an L-Sys type (the skeleton's vocabulary). Scalars are
@@ -42,10 +42,18 @@ fn c_type(ty: &Ty) -> String {
             let mut segs = segments.clone();
             while segs.len() > 1 {
                 let first = segs[0].as_str();
-                if matches!(first,
-                            "shared" | "val" | "iso" | "box" | "uniq"
-                                | "frozen" | "rawptr" | "atom" | "ref")
-                {
+                if matches!(
+                    first,
+                    "shared"
+                        | "val"
+                        | "iso"
+                        | "box"
+                        | "uniq"
+                        | "frozen"
+                        | "rawptr"
+                        | "atom"
+                        | "ref"
+                ) {
                     segs.remove(0);
                 } else {
                     break;
@@ -54,17 +62,17 @@ fn c_type(ty: &Ty) -> String {
             let first = segs.first().map(|s| s.as_str()).unwrap_or("");
             match first {
                 "Array" => {
-                // Array[T, N] -> T[N] (the skeleton's array face)
-                if let Some(frontend::TyArg::Ty(inner)) = args.first() {
-                    let base = c_type(inner);
-                    if let Some(frontend::TyArg::Int(n)) = args.get(1) {
-                        return format!("{}[{}]", base, n);
+                    // Array[T, N] -> T[N] (the skeleton's array face)
+                    if let Some(frontend::TyArg::Ty(inner)) = args.first() {
+                        let base = c_type(inner);
+                        if let Some(frontend::TyArg::Int(n)) = args.get(1) {
+                            return format!("{}[{}]", base, n);
+                        }
+                        return format!("{}[]", base);
                     }
-                    return format!("{}[]", base);
+                    "char*".into()
                 }
-                "char*".into()
-            }
-            "Int" => "int64_t".into(),
+                "Int" => "int64_t".into(),
                 "U8" => "uint8_t".into(),
                 "Bool" => "int32_t".into(),
                 "Unit" => "void".into(),
@@ -133,7 +141,9 @@ fn build_struct_map(fprog: &Program) -> StructMap {
     let mut m = StructMap::new();
     for item in &fprog.items {
         if let Item::Struct(s) = item {
-            let fields: Vec<(String, Ty)> = s.fields.iter()
+            let fields: Vec<(String, Ty)> = s
+                .fields
+                .iter()
                 .filter_map(|f| match f {
                     frontend::Field::Named { name, ty, .. } => Some((name.clone(), ty.clone())),
                     _ => None,
@@ -155,7 +165,9 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
             _ => "0".to_string(),
         },
         Var(path) => path.last().cloned().unwrap_or_default(),
-        Binary { op, left, right, .. } => {
+        Binary {
+            op, left, right, ..
+        } => {
             let cop = match op {
                 frontend::BinOp::Add => "+",
                 frontend::BinOp::Sub => "-",
@@ -166,7 +178,12 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                 frontend::BinOp::Gt => ">",
                 _ => "?",
             };
-            format!("({} {} {})", emit_expr(left, structs), cop, emit_expr(right, structs))
+            format!(
+                "({} {} {})",
+                emit_expr(left, structs),
+                cop,
+                emit_expr(right, structs)
+            )
         }
         Call { callee, args, .. } => {
             let ac: Vec<String> = args.iter().map(|a| emit_expr(a, structs)).collect();
@@ -179,12 +196,23 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                 if recv == "Atomic" && method == "new" {
                     // shared cells pass as pointers: a C compound
                     // literal (the skeleton's cell-creation form)
-                    return format!("(&(atomic_cell){{.v = {}}})",
-                                  args.first().map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()));
+                    return format!(
+                        "(&(atomic_cell){{.v = {}}})",
+                        args.first()
+                            .map(|a| emit_expr(a, structs))
+                            .unwrap_or_else(|| "0".into())
+                    );
                 }
                 if recv == "Mmio" && method == "new" {
-                    return format!("mmio_new({}, {})", args.first().map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()),
-                                  args.get(1).map(|a| emit_expr(a, structs)).unwrap_or_else(|| "0".into()));
+                    return format!(
+                        "mmio_new({}, {})",
+                        args.first()
+                            .map(|a| emit_expr(a, structs))
+                            .unwrap_or_else(|| "0".into()),
+                        args.get(1)
+                            .map(|a| emit_expr(a, structs))
+                            .unwrap_or_else(|| "0".into())
+                    );
                 }
                 // Array.zeroed(n) and the array builtins: the
                 // skeleton's zero placeholder
@@ -202,8 +230,11 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                             if i > 0 {
                                 init.push_str(", ");
                             }
-                            init.push_str(&format!(".{} = {}", fname,
-                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())));
+                            init.push_str(&format!(
+                                ".{} = {}",
+                                fname,
+                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())
+                            ));
                         }
                         init.push_str("})");
                         return init;
@@ -217,15 +248,27 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                     // the receiver is an atomic_cell* (a shared
                     // cell - a struct member or a var): ->v
                     "load" => format!("atomic_load_int64_t(&{}->v)", recv),
-                    "store" => format!("atomic_store_int64_t(&{}->v, {})",
-                                      recv, ac.first().cloned().unwrap_or_default()),
-                    "fetch_add" => format!("atomic_fetch_add_int64_t(&{}->v, {})",
-                                          recv, ac.first().cloned().unwrap_or_default()),
-                    "fetch_sub" => format!("atomic_fetch_sub_int64_t(&{}->v, {})",
-                                         recv, ac.first().cloned().unwrap_or_default()),
+                    "store" => format!(
+                        "atomic_store_int64_t(&{}->v, {})",
+                        recv,
+                        ac.first().cloned().unwrap_or_default()
+                    ),
+                    "fetch_add" => format!(
+                        "atomic_fetch_add_int64_t(&{}->v, {})",
+                        recv,
+                        ac.first().cloned().unwrap_or_default()
+                    ),
+                    "fetch_sub" => format!(
+                        "atomic_fetch_sub_int64_t(&{}->v, {})",
+                        recv,
+                        ac.first().cloned().unwrap_or_default()
+                    ),
                     "load_u8" => format!("mmio_load_u8({})", recv),
-                    "store_u8" => format!("mmio_store_u8({}, {})",
-                                         recv, ac.get(1).cloned().unwrap_or_default()),
+                    "store_u8" => format!(
+                        "mmio_store_u8({}, {})",
+                        recv,
+                        ac.get(1).cloned().unwrap_or_default()
+                    ),
                     // user methods: receiver_method(args)
                     _ => format!("{}_{}({})", recv, method, ac.join(", ")),
                 };
@@ -234,13 +277,17 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
             if let Expr::Var(path) = callee.as_ref() {
                 let cls = path.first().cloned().unwrap_or_default();
                 if cls == "Atomic" {
-                    return format!("atomic_cell_new({})",
-                                  ac.first().cloned().unwrap_or_default());
+                    return format!(
+                        "atomic_cell_new({})",
+                        ac.first().cloned().unwrap_or_default()
+                    );
                 }
                 if cls == "Mmio" {
-                    return format!("mmio_new({}, {})",
-                                  ac.first().cloned().unwrap_or_default(),
-                                  ac.get(1).cloned().unwrap_or_default());
+                    return format!(
+                        "mmio_new({}, {})",
+                        ac.first().cloned().unwrap_or_default(),
+                        ac.get(1).cloned().unwrap_or_default()
+                    );
                 }
                 // Array.zeroed(n) and the array builtins: the
                 // skeleton's zero placeholder (a zeroed array is a
@@ -259,8 +306,11 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                             if i > 0 {
                                 init.push_str(", ");
                             }
-                            init.push_str(&format!(".{} = {}", fname,
-                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())));
+                            init.push_str(&format!(
+                                ".{} = {}",
+                                fname,
+                                ac.get(i).cloned().unwrap_or_else(|| "0".to_string())
+                            ));
                         }
                         init.push_str("})");
                         return init;
@@ -290,13 +340,21 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
         }
         Return(Some(e), _) => emit_expr(e, structs),
         Return(None, _) => "0".to_string(),
-        If { cond, then_blk, else_blk, .. } => {
+        If {
+            cond,
+            then_blk,
+            else_blk,
+            ..
+        } => {
             // the skeleton: if/else as a C ternary on the block tails
             let t = emit_block_tail(then_blk, structs);
             let e = else_blk.as_ref().map(|b| emit_block_tail(b, structs));
-            format!("({} ? {} : {})", emit_expr(cond, structs),
+            format!(
+                "({} ? {} : {})",
+                emit_expr(cond, structs),
                 t,
-                e.unwrap_or_else(|| "0".into()))
+                e.unwrap_or_else(|| "0".into())
+            )
         }
         _ => "0".to_string(), // the skeleton: unsupported forms emit a
                               // placeholder (registered for S2-2)
@@ -304,7 +362,10 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
 }
 
 fn emit_block_tail(b: &frontend::Block, structs: &StructMap) -> String {
-    b.tail.as_ref().map(|e| emit_expr(e, structs)).unwrap_or_else(|| "0".to_string())
+    b.tail
+        .as_ref()
+        .map(|e| emit_expr(e, structs))
+        .unwrap_or_else(|| "0".to_string())
 }
 
 /// Emit a block's stmts + its tail (as statements - a control-flow
@@ -316,8 +377,11 @@ fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
     if let Some(t) = &b.tail {
         use Expr::*;
         if matches!(&**t, Assign { .. } | If { .. } | While { .. } | For { .. }) {
-            emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
-                     buf, structs);
+            emit_stmt(
+                &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
+                buf,
+                structs,
+            );
         } else {
             buf.push_str(&format!("    (void){};\n", emit_expr(t, structs)));
         }
@@ -360,14 +424,22 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                     }
                 }
             };
-            let init_c = init.as_ref().map(|e| emit_expr(e, structs)).unwrap_or_else(|| "0".to_string());
+            let init_c = init
+                .as_ref()
+                .map(|e| emit_expr(e, structs))
+                .unwrap_or_else(|| "0".to_string());
             buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
         }
         ExprStmt(expr, _, _) => {
             use Expr::*;
             match expr {
                 // the statement-shaped expressions
-                If { cond, then_blk, else_blk, .. } => {
+                If {
+                    cond,
+                    then_blk,
+                    else_blk,
+                    ..
+                } => {
                     buf.push_str(&format!("    if ({}) {{\n", emit_expr(cond, structs)));
                     emit_block_full(then_blk, buf, structs);
                     if let Some(b) = else_blk {
@@ -382,8 +454,11 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                     buf.push_str("    }\n");
                 }
                 Assign { place, value, .. } => {
-                    buf.push_str(&format!("    {} = {};\n",
-                        emit_expr(place, structs), emit_expr(value, structs)));
+                    buf.push_str(&format!(
+                        "    {} = {};\n",
+                        emit_expr(place, structs),
+                        emit_expr(value, structs)
+                    ));
                 }
                 Return(Some(e), _) => {
                     buf.push_str(&format!("    return {};\n", emit_expr(e, structs)));
@@ -406,8 +481,11 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                 // a control-flow tail (the conv layer wraps
                 // if/while tails in a block): emit as statements
                 if matches!(&**t, If { .. } | While { .. } | For { .. }) {
-                    emit_stmt(&Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
-                             buf, structs);
+                    emit_stmt(
+                        &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
+                        buf,
+                        structs,
+                    );
                 } else {
                     buf.push_str(&format!("    return {};\n", emit_expr(t, structs)));
                 }
@@ -652,7 +730,12 @@ fn collect_calls(expr: &Expr, caller: &str, calls: &mut Vec<(String, String)>) {
             collect_calls(right, caller, calls);
         }
         Field(base, _, _) => collect_calls(base, caller, calls),
-        If { cond, then_blk, else_blk, .. } => {
+        If {
+            cond,
+            then_blk,
+            else_blk,
+            ..
+        } => {
             collect_calls(cond, caller, calls);
             collect_calls_block(then_blk, caller, calls);
             if let Some(b) = else_blk {
@@ -721,7 +804,8 @@ fn recursion_bound(f: &frontend::FnDef) -> Option<u32> {
                 for arg in args {
                     if arg.name.as_deref() == Some("bound") {
                         if let frontend::AttrArgValue::Expr(frontend::Expr::Lit(
-                                frontend::Literal::Int(v))) = &arg.value
+                            frontend::Literal::Int(v),
+                        )) = &arg.value
                         {
                             return Some(*v as u32);
                         }
@@ -745,10 +829,14 @@ pub fn data_model_check(c: &str) -> Vec<String> {
             continue;
         }
         for bad in ["long ", "long\t", " int ", " int\t"] {
-            if code.contains(bad) && !code.contains("int64_t")
-                && !code.contains("uint8_t") && !code.contains("size_t")
-                && !code.contains("(int)") && !code.contains("(intptr_t)")
-                && !code.contains("int main") {
+            if code.contains(bad)
+                && !code.contains("int64_t")
+                && !code.contains("uint8_t")
+                && !code.contains("size_t")
+                && !code.contains("(int)")
+                && !code.contains("(intptr_t)")
+                && !code.contains("int main")
+            {
                 leaks.push(format!("line {}: bare type leak: {}", i + 1, code.trim()));
                 break;
             }
@@ -783,8 +871,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         let ft = c_type(ty);
                         if let Some(open) = ft.find('[') {
                             let (base, dims) = ft.split_at(open);
-                            out.push_str(&format!("    {} {}{};\n",
-                                base.trim(), name, dims));
+                            out.push_str(&format!("    {} {}{};\n", base.trim(), name, dims));
                         } else {
                             out.push_str(&format!("    {} {};\n", ft, name));
                         }
@@ -798,7 +885,9 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 // (the raise_irq dispatch's target)
                 if let Some(level) = irq_level(f) {
                     out.push_str(&format!("\nvoid irq_isr_{}(\n", level));
-                    let args: Vec<String> = f.params.iter()
+                    let args: Vec<String> = f
+                        .params
+                        .iter()
                         .map(|p| format!("{} {}", c_type(&p.ty), p.name))
                         .collect();
                     out.push_str(&args.join(", "));
@@ -812,14 +901,19 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     // statement-shaped (control-flow tails) or as a
                     // (void)expr; value tail.
                     if let Some(t) = &f.body.tail {
-                        if matches!(&**t,
-                            frontend::Expr::If { .. } | frontend::Expr::While { .. }
-                            | frontend::Expr::For { .. }) {
-                            emit_stmt(&Stmt::ExprStmt((**t).clone(),
-                                frontend::Span::new(0, 0), true), &mut out, &structs);
+                        if matches!(
+                            &**t,
+                            frontend::Expr::If { .. }
+                                | frontend::Expr::While { .. }
+                                | frontend::Expr::For { .. }
+                        ) {
+                            emit_stmt(
+                                &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
+                                &mut out,
+                                &structs,
+                            );
                         } else {
-                            out.push_str(&format!("    (void){};\n",
-                                emit_expr(t, &structs)));
+                            out.push_str(&format!("    (void){};\n", emit_expr(t, &structs)));
                         }
                     }
                     out.push_str("}\n");
@@ -837,11 +931,11 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         eprintln!(
                             "ls-sem codegen: E-LS-RECURSION (backend face): \
                              fn {} is directly recursive without #[recursion(bound)]",
-                            f.name);
+                            f.name
+                        );
                         return String::new();
                     }
-                    out.push_str(&format!(
-                        "static int {}_depth = 0;\n", f.name));
+                    out.push_str(&format!("static int {}_depth = 0;\n", f.name));
                 }
                 // main carries its value in the exit code (the
                 // windows face's observable-output channel); the linux
@@ -853,7 +947,9 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     f.ret.as_ref().map(c_type).unwrap_or_else(|| "void".into())
                 };
                 out.push_str(&format!("\n{} {}(\n", ret, f.name));
-                let args: Vec<String> = f.params.iter()
+                let args: Vec<String> = f
+                    .params
+                    .iter()
                     .map(|p| format!("{} {}", c_type(&p.ty), p.name))
                     .collect();
                 out.push_str(&args.join(", "));
@@ -862,7 +958,8 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     let bound = recursion_bound(f).unwrap_or(1024);
                     out.push_str(&format!(
                         "    if (++{}_depth > {}) {{ ls_panic(\"recursion bound\"); }}\n",
-                        f.name, bound));
+                        f.name, bound
+                    ));
                 }
                 let structs = build_struct_map(fprog);
                 let mut return_emitted = false;
@@ -871,21 +968,33 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 if f.body.stmts.len() == 1 {
                     if let Stmt::BlockStmt(b, _) = &f.body.stmts[0] {
                         if let Some(Expr::If { .. }) = b.tail.as_deref() {
-                            if let Expr::If { cond, then_blk, else_blk, .. } = &**b.tail.as_ref().unwrap() {
-                                out.push_str(&format!("    if ({}) {{\n",
-                                    emit_expr(cond, &structs)));
+                            if let Expr::If {
+                                cond,
+                                then_blk,
+                                else_blk,
+                                ..
+                            } = &**b.tail.as_ref().unwrap()
+                            {
+                                out.push_str(&format!(
+                                    "    if ({}) {{\n",
+                                    emit_expr(cond, &structs)
+                                ));
                                 for s in &then_blk.stmts {
                                     emit_stmt(s, &mut out, &structs);
                                 }
-                                out.push_str(&format!("    return {};\n",
-                                    emit_block_tail(then_blk, &structs)));
+                                out.push_str(&format!(
+                                    "    return {};\n",
+                                    emit_block_tail(then_blk, &structs)
+                                ));
                                 if let Some(eb) = else_blk {
                                     out.push_str("    } else {\n");
                                     for s in &eb.stmts {
                                         emit_stmt(s, &mut out, &structs);
                                     }
-                                    out.push_str(&format!("    return {};\n",
-                                        emit_block_tail(eb, &structs)));
+                                    out.push_str(&format!(
+                                        "    return {};\n",
+                                        emit_block_tail(eb, &structs)
+                                    ));
                                 } else {
                                     out.push_str("    } else {\n    return 0;\n");
                                 }
@@ -906,26 +1015,41 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                         // a control-flow tail (the conv layer extracts
                         // if/while-expression tails): emit as statements
                         if matches!(&**tail, While { .. } | For { .. }) {
-                            emit_stmt(&Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0), true),
-                                     &mut out, &structs);
+                            emit_stmt(
+                                &Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0), true),
+                                &mut out,
+                                &structs,
+                            );
                         } else if matches!(&**tail, If { .. }) {
                             // an if-tail in a value-returning fn: each
                             // branch returns its value
-                            if let If { cond, then_blk, else_blk, .. } = &**tail {
-                                out.push_str(&format!("    if ({}) {{\n",
-                                    emit_expr(cond, &structs)));
+                            if let If {
+                                cond,
+                                then_blk,
+                                else_blk,
+                                ..
+                            } = &**tail
+                            {
+                                out.push_str(&format!(
+                                    "    if ({}) {{\n",
+                                    emit_expr(cond, &structs)
+                                ));
                                 for s in &then_blk.stmts {
                                     emit_stmt(s, &mut out, &structs);
                                 }
-                                out.push_str(&format!("    return {};\n",
-                                    emit_block_tail(then_blk, &structs)));
+                                out.push_str(&format!(
+                                    "    return {};\n",
+                                    emit_block_tail(then_blk, &structs)
+                                ));
                                 if let Some(b) = else_blk {
                                     out.push_str("    } else {\n");
                                     for s in &b.stmts {
                                         emit_stmt(s, &mut out, &structs);
                                     }
-                                    out.push_str(&format!("    return {};\n",
-                                        emit_block_tail(b, &structs)));
+                                    out.push_str(&format!(
+                                        "    return {};\n",
+                                        emit_block_tail(b, &structs)
+                                    ));
                                 } else {
                                     out.push_str("    } else {\n    return 0;\n");
                                 }
@@ -968,11 +1092,12 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
         }
         out.push_str("\n");
         out.push_str("\n// --- the IRQ registrations (S2-3) ---\n");
-        out.push_str("static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }\n");
+        out.push_str(
+            "static void irq_register(uint32_t level, irq_fn fn) { irq_vector[level] = fn; }\n",
+        );
         out.push_str("static void irq_regs_init(void) {\n");
         for (level, name) in &irq_regs {
-            out.push_str(&format!(
-                "    irq_register({}, {});\n", level, name));
+            out.push_str(&format!("    irq_register({}, {});\n", level, name));
         }
         out.push_str("}\n");
         out.push_str("\n");
@@ -988,7 +1113,8 @@ fn irq_level(f: &frontend::FnDef) -> Option<u32> {
                 for arg in args {
                     if arg.name.as_deref() == Some("level") {
                         if let frontend::AttrArgValue::Expr(frontend::Expr::Lit(
-                                frontend::Literal::Int(v))) = &arg.value
+                            frontend::Literal::Int(v),
+                        )) = &arg.value
                         {
                             return Some(*v as u32);
                         }

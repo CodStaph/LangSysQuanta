@@ -12,18 +12,20 @@ pub mod frontend;
 pub mod interpreter;
 pub mod runtime;
 pub mod state;
-pub mod trust;
 pub mod surface;
 pub mod target;
+pub mod trust;
 
 pub use abi::{check_signature, layout, map_scalar, CType, LSysType};
 pub use arena::{AllocError, Allocation, Arena, ArenaReport};
 pub use cap_context::{CapDiagnostic, Capability, Knobs, Module, ModuleTree};
 pub use diagnostics::{render_sarif, DiagnosticBudget, FixIt, StructuredDiagnostic};
-pub use frontend::{parse as fe_parse, parse_source as fe_parse_source, Program as FProgram, Item as FItem};
+pub use frontend::{
+    parse as fe_parse, parse_source as fe_parse_source, Item as FItem, Program as FProgram,
+};
 pub use interpreter::{
-    DiffOutcome, InterpResult, Interpreter, Value, Vacuous, check_agreement,
-    differential_report, differential_test,
+    check_agreement, differential_report, differential_test, DiffOutcome, InterpResult,
+    Interpreter, Vacuous, Value,
 };
 pub use runtime::{RuntimeArena, RuntimeBuffer, RuntimeError, RuntimeSlice};
 pub use state::{
@@ -31,7 +33,6 @@ pub use state::{
     Mode, PathSeg, Place, RecoverError, Region, RegionError, RegionTree, Sigma,
 };
 pub use surface::{
-    RegionStats, check_source, line_col, parse_source, CheckOptions, CheckReport, Diagnostic,
-    Span,
+    check_source, line_col, parse_source, CheckOptions, CheckReport, Diagnostic, RegionStats, Span,
 };
 pub use target::{by_triple, Atomics, DataModel, Endian, FloatAbi, Target};

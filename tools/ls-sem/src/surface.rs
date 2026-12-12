@@ -142,7 +142,12 @@ fn walk_stmt<F: FnMut(Option<&str>)>(stmt: &Stmt, f: &mut F) {
             }
         }
         Stmt::Expr(e) => walk_expr(e, f),
-        Stmt::If { cond, then_block, else_block, .. } => {
+        Stmt::If {
+            cond,
+            then_block,
+            else_block,
+            ..
+        } => {
             walk_expr(cond, f);
             walk_calls(then_block, f);
             if let Some(eb) = else_block {
@@ -214,7 +219,12 @@ fn walk_expr<F: FnMut(Option<&str>)>(expr: &Expr, f: &mut F) {
 /// Expr::If / While / For guard - those calls may terminate).
 /// Returns whether the block contains ANY direct self-call (guarded or
 /// not); sets `unconditional` when the call sits at guarded_depth == 0.
-fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_depth: usize, unconditional: &mut bool) -> bool {
+fn walk_frontend_calls(
+    block: &crate::frontend::Block,
+    self_name: &str,
+    guarded_depth: usize,
+    unconditional: &mut bool,
+) -> bool {
     let mut found = false;
     for stmt in &block.stmts {
         match stmt {
@@ -265,7 +275,12 @@ fn walk_frontend_calls(block: &crate::frontend::Block, self_name: &str, guarded_
     found
 }
 
-fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth: usize, unconditional: &mut bool) -> bool {
+fn walk_frontend_expr(
+    e: &crate::frontend::Expr,
+    self_name: &str,
+    guarded_depth: usize,
+    unconditional: &mut bool,
+) -> bool {
     match e {
         crate::frontend::Expr::Call { callee, args, .. } => {
             if let crate::frontend::Expr::Var(path) = &**callee {
@@ -289,7 +304,9 @@ fn walk_frontend_expr(e: &crate::frontend::Expr, self_name: &str, guarded_depth:
             }
             found
         }
-        crate::frontend::Expr::If { then_blk, else_blk, .. } => {
+        crate::frontend::Expr::If {
+            then_blk, else_blk, ..
+        } => {
             let mut found = false;
             if walk_frontend_calls(then_blk, self_name, guarded_depth + 1, unconditional) {
                 found = true;
@@ -354,7 +371,11 @@ fn count_unsafe(block: &Block, n: &mut usize) {
                 *n += 1;
                 count_unsafe(body, n);
             }
-            Stmt::If { then_block, else_block, .. } => {
+            Stmt::If {
+                then_block,
+                else_block,
+                ..
+            } => {
                 count_unsafe(then_block, n);
                 if let Some(eb) = else_block {
                     count_unsafe(eb, n);
@@ -419,11 +440,34 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     // The closed attribute set — exactly the 28 names of EBNF v2.3
     // builtin_attr (L172-177); anything else is E-LS-ATTR.
     const CLOSED_ATTRS: [&str; 28] = [
-        "repr", "align", "bitfield", "register", "nondet", "irq",
-        "test", "prop", "trusted", "forbid", "boundary", "fault", "cap", "stack",
-        "recursion", "no_mangle", "link_section", "used", "naked", "link",
-        "bounds", "overflow", "fp", "must_release", "error_domain",
-        "open", "sealed", "orphan",
+        "repr",
+        "align",
+        "bitfield",
+        "register",
+        "nondet",
+        "irq",
+        "test",
+        "prop",
+        "trusted",
+        "forbid",
+        "boundary",
+        "fault",
+        "cap",
+        "stack",
+        "recursion",
+        "no_mangle",
+        "link_section",
+        "used",
+        "naked",
+        "link",
+        "bounds",
+        "overflow",
+        "fp",
+        "must_release",
+        "error_domain",
+        "open",
+        "sealed",
+        "orphan",
     ];
     let mut attr_diags: Vec<Diagnostic> = Vec::new();
     // S1-1 (09 plan): per-function `#[stack(n)]` annotation presence
@@ -444,14 +488,9 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
     if let Ok(fprog) = crate::frontend::parse(src) {
         for item in &fprog.items {
             if let crate::frontend::Item::Fn(f) = item {
-                stack_annotated.insert(
-                    f.name.clone(),
-                    f.attrs.iter().any(|a| a.name == "stack"),
-                );
-                trusted_annotated.insert(
-                    f.name.clone(),
-                    f.attrs.iter().any(|a| a.name == "trusted"),
-                );
+                stack_annotated.insert(f.name.clone(), f.attrs.iter().any(|a| a.name == "stack"));
+                trusted_annotated
+                    .insert(f.name.clone(), f.attrs.iter().any(|a| a.name == "trusted"));
                 if f.attrs.iter().any(|a| a.name == "nondet") {
                     nondet_annotated.insert(f.name.clone());
                 }
@@ -469,7 +508,10 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         for (idx, attrs) in fprog.top_attrs.iter().enumerate() {
             // Module attrs stay in the C-1 domain (knob semantics); the
             // closed-set face would double-report them here.
-            if matches!(fprog.items.get(idx), Some(crate::frontend::Item::Module { .. })) {
+            if matches!(
+                fprog.items.get(idx),
+                Some(crate::frontend::Item::Module { .. })
+            ) {
                 continue;
             }
             for attr in attrs {
@@ -482,7 +524,8 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                             attr.name
                         ),
                         fixit: Some(
-                            "remove the attribute or use a closed-set name (builtin_attr)".to_string(),
+                            "remove the attribute or use a closed-set name (builtin_attr)"
+                                .to_string(),
                         ),
                     });
                 }
@@ -493,18 +536,19 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                     if let crate::frontend::AttrKind::Paren(args) = &attr.kind {
                         for arg in args {
                             let known = match &arg.value {
-                                crate::frontend::AttrArgValue::Ty(
-                                    crate::frontend::Ty::Path { segments, .. },
-                                ) => {
-                                    segments.last().map(|s| {
-                                        s == "C" || s == "packed" || s == "align"
-                                    }).unwrap_or(false)
-                                }
+                                crate::frontend::AttrArgValue::Ty(crate::frontend::Ty::Path {
+                                    segments,
+                                    ..
+                                }) => segments
+                                    .last()
+                                    .map(|s| s == "C" || s == "packed" || s == "align")
+                                    .unwrap_or(false),
                                 crate::frontend::AttrArgValue::Expr(
                                     crate::frontend::Expr::Var(path),
-                                ) => {
-                                    path.last().map(|s| s == "C" || s == "packed" || s == "align").unwrap_or(false)
-                                }
+                                ) => path
+                                    .last()
+                                    .map(|s| s == "C" || s == "packed" || s == "align")
+                                    .unwrap_or(false),
                                 _ => false,
                             };
                             if !known {
@@ -548,9 +592,9 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                     "remove the conflicting declaration (forbid(unsafe) vs cap(Unsafe))"
                         .to_string(),
                 ),
-                "E-LS-DIAL" => Some(
-                    "remove the loosening knob; a child module may only tighten".to_string(),
-                ),
+                "E-LS-DIAL" => {
+                    Some("remove the loosening knob; a child module may only tighten".to_string())
+                }
                 _ => None,
             };
             cap_diags.push(Diagnostic {
@@ -589,11 +633,10 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                     span: e.span,
                     message: format!(
                         "enum `{}` has {} variants (budget 64) - merge or use Other(u16)",
-                        e.name, e.variants.len()
+                        e.name,
+                        e.variants.len()
                     ),
-                    fixit: Some(
-                        "merge variants or fall back to Other(u16)".to_string(),
-                    ),
+                    fixit: Some("merge variants or fall back to Other(u16)".to_string()),
                 });
             }
         }
@@ -642,15 +685,12 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
             .find(|f| trusted_annotated.get(&f.name).copied().unwrap_or(false))
         {
             let lock_src = match &options.trusted_lock_path {
-                Some(p) => crate::trust::parse_lock(&std::fs::read_to_string(p).unwrap_or_default()),
+                Some(p) => {
+                    crate::trust::parse_lock(&std::fs::read_to_string(p).unwrap_or_default())
+                }
                 None => Vec::new(),
             };
-            if let Some(problem) = crate::trust::verify(
-                &lock_src,
-                "main",
-                &trusted_fn.name,
-                src,
-            ) {
+            if let Some(problem) = crate::trust::verify(&lock_src, "main", &trusted_fn.name, src) {
                 report.diagnostics.push(Diagnostic {
                     code: "E-LS-TRUST",
                     span: trusted_fn.span,
@@ -666,7 +706,10 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         // nondeterministic (00 ﾧ1211: time/random/hardware must be
         // marked + effects explicit).
         for f in &program.functions {
-            let hw = f.effects.iter().any(|e| e == "Hw" || e == "Dma" || e == "Irq");
+            let hw = f
+                .effects
+                .iter()
+                .any(|e| e == "Hw" || e == "Dma" || e == "Irq");
             if hw && !nondet_annotated.contains(&f.name) {
                 report.warnings.push(Diagnostic {
                     code: "W-LS-NONDET",
@@ -704,7 +747,10 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         // function containing a loop - the worst-case bound is not
         // statically computable; the co-occurrence warns.
         for f in &program.functions {
-            let hw = f.effects.iter().any(|e| e == "Hw" || e == "Dma" || e == "Irq");
+            let hw = f
+                .effects
+                .iter()
+                .any(|e| e == "Hw" || e == "Dma" || e == "Irq");
             if hw && loop_fns.contains(&f.name) {
                 report.warnings.push(Diagnostic {
                     code: "W-LS-WCET",
@@ -736,9 +782,7 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
                             "function `{}` is recursive but has no `#[stack(n)]` bound",
                             f.name
                         ),
-                        fixit: Some(
-                            "declare `#[stack(n)]` or convert to iteration".to_string(),
-                        ),
+                        fixit: Some("declare `#[stack(n)]` or convert to iteration".to_string()),
                     });
                 } else if recursive && annotated {
                     // Unconditional self-call: computed on the frontend
@@ -1092,7 +1136,10 @@ static FIXIT_HINTS: &[(&str, &str)] = &[
     ("W-LS-WCET", "缩短临界区/拆分函数"),
     ("E-LS-UNSUPPORTED", "改用 B-LS 子集 / 等待实现"),
     ("E-LS-MAIN", "修正 `main` 签名"),
-    ("E-LS-NO-IMPL", "为该类型写 `impl Eq/Ord/Add for T`（R3.6 两行机读：位置 + fix-it）"),
+    (
+        "E-LS-NO-IMPL",
+        "为该类型写 `impl Eq/Ord/Add for T`（R3.6 两行机读：位置 + fix-it）",
+    ),
 ];
 
 fn err(code: &'static str, start: usize, end: usize, msg: impl Into<String>) -> Diagnostic {
@@ -1495,8 +1542,11 @@ fn conv_ty(t: &crate::frontend::Ty) -> Ty {
             Ty::Mode(tag, Box::new(conv_ty(inner)))
         }
         crate::frontend::Ty::Tuple(tys) => {
-            if tys.is_empty() { Ty::Unit }
-            else { Ty::Named("Tuple".to_string(), tys.iter().map(conv_ty).collect()) }
+            if tys.is_empty() {
+                Ty::Unit
+            } else {
+                Ty::Named("Tuple".to_string(), tys.iter().map(conv_ty).collect())
+            }
         }
         crate::frontend::Ty::Fn { params, ret, .. } => {
             let mut args: Vec<Ty> = params.iter().map(conv_ty).collect();
@@ -1532,7 +1582,9 @@ fn conv_ty(t: &crate::frontend::Ty) -> Ty {
                 }
                 "Slice" if tys.len() == 1 => Ty::Slice(Box::new(tys[0].clone())),
                 "Option" if tys.len() == 1 => Ty::Option(Box::new(tys[0].clone())),
-                "Result" if tys.len() == 2 => Ty::Result(Box::new(tys[0].clone()), Box::new(tys[1].clone())),
+                "Result" if tys.len() == 2 => {
+                    Ty::Result(Box::new(tys[0].clone()), Box::new(tys[1].clone()))
+                }
                 "Buffer" if tys.len() == 1 => Ty::Buffer(Box::new(tys[0].clone())),
                 "Atomic" if tys.len() == 1 => Ty::Atomic(Box::new(tys[0].clone())),
                 "Lock" if tys.len() == 1 && int_args.len() == 1 => {
@@ -1561,8 +1613,12 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             crate::frontend::Literal::Char(c) => ExprKind::Str(c.to_string()),
             crate::frontend::Literal::Bool(b) => ExprKind::Int(if *b { 1 } else { 0 }),
         },
-        crate::frontend::Expr::Var(path) => ExprKind::Var(path.last().map(|s| s.clone()).unwrap_or_default()),
-        crate::frontend::Expr::Field(base, name, _) => ExprKind::Field(Box::new(conv_expr(base)), name.clone()),
+        crate::frontend::Expr::Var(path) => {
+            ExprKind::Var(path.last().map(|s| s.clone()).unwrap_or_default())
+        }
+        crate::frontend::Expr::Field(base, name, _) => {
+            ExprKind::Field(Box::new(conv_expr(base)), name.clone())
+        }
         crate::frontend::Expr::Call { callee, args, .. } => ExprKind::Call {
             callee: Box::new(conv_expr(callee)),
             type_args: Vec::new(),
@@ -1577,18 +1633,30 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             },
             value: Box::new(conv_expr(value)),
         },
-        crate::frontend::Expr::Binary { op, left, right, .. } => ExprKind::Binary {
+        crate::frontend::Expr::Binary {
+            op, left, right, ..
+        } => ExprKind::Binary {
             op: match op {
-                crate::frontend::BinOp::Or => "||", crate::frontend::BinOp::And => "&&",
-                crate::frontend::BinOp::BitOr => "|", crate::frontend::BinOp::BitXor => "^",
-                crate::frontend::BinOp::BitAnd => "&", crate::frontend::BinOp::Eq => "==",
-                crate::frontend::BinOp::Ne => "!=", crate::frontend::BinOp::Lt => "<",
-                crate::frontend::BinOp::Le => "<=", crate::frontend::BinOp::Gt => ">",
-                crate::frontend::BinOp::Ge => ">=", crate::frontend::BinOp::Shl => "<<",
-                crate::frontend::BinOp::Shr => ">>", crate::frontend::BinOp::Add => "+",
-                crate::frontend::BinOp::Sub => "-", crate::frontend::BinOp::Mul => "*",
-                crate::frontend::BinOp::Div => "/", crate::frontend::BinOp::Rem => "%",
-            }.to_string(),
+                crate::frontend::BinOp::Or => "||",
+                crate::frontend::BinOp::And => "&&",
+                crate::frontend::BinOp::BitOr => "|",
+                crate::frontend::BinOp::BitXor => "^",
+                crate::frontend::BinOp::BitAnd => "&",
+                crate::frontend::BinOp::Eq => "==",
+                crate::frontend::BinOp::Ne => "!=",
+                crate::frontend::BinOp::Lt => "<",
+                crate::frontend::BinOp::Le => "<=",
+                crate::frontend::BinOp::Gt => ">",
+                crate::frontend::BinOp::Ge => ">=",
+                crate::frontend::BinOp::Shl => "<<",
+                crate::frontend::BinOp::Shr => ">>",
+                crate::frontend::BinOp::Add => "+",
+                crate::frontend::BinOp::Sub => "-",
+                crate::frontend::BinOp::Mul => "*",
+                crate::frontend::BinOp::Div => "/",
+                crate::frontend::BinOp::Rem => "%",
+            }
+            .to_string(),
             left: Box::new(conv_expr(left)),
             right: Box::new(conv_expr(right)),
         },
@@ -1597,7 +1665,9 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             base: Box::new(conv_expr(base)),
             index: Box::new(conv_expr(idx)),
         },
-        crate::frontend::Expr::StructLit { mode, path, fields, .. } => {
+        crate::frontend::Expr::StructLit {
+            mode, path, fields, ..
+        } => {
             let mode_tag = mode.map(|m| match m {
                 crate::frontend::ModeKind::Val => ModeTag::Val,
                 crate::frontend::ModeKind::Ref => ModeTag::Ref,
@@ -1608,12 +1678,16 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             ExprKind::StructLit {
                 mode: mode_tag,
                 name: path.last().map(|s| s.clone()).unwrap_or_default(),
-                fields: fields.iter().map(|f| {
-                    let v = f.value.as_ref().map(conv_expr).unwrap_or(Expr {
-                        kind: ExprKind::Var(f.name.clone()), span: Span::new(0, 0),
-                    });
-                    (f.name.clone(), v)
-                }).collect(),
+                fields: fields
+                    .iter()
+                    .map(|f| {
+                        let v = f.value.as_ref().map(conv_expr).unwrap_or(Expr {
+                            kind: ExprKind::Var(f.name.clone()),
+                            span: Span::new(0, 0),
+                        });
+                        (f.name.clone(), v)
+                    })
+                    .collect(),
             }
         }
         crate::frontend::Expr::Freeze(e, _) => ExprKind::Freeze(Box::new(conv_expr(e))),
@@ -1622,7 +1696,9 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
         // SD2 (REQ-020): match surfaces with arm-body fidelity (previously
         // the whole match collapsed to `Int(0)` — the exhaustiveness face
         // had nothing to run on). Value-type unification of arms is S1.
-        crate::frontend::Expr::Match { scrutinee, arms, .. } => ExprKind::Match {
+        crate::frontend::Expr::Match {
+            scrutinee, arms, ..
+        } => ExprKind::Match {
             scrutinee: Box::new(conv_expr(scrutinee)),
             arms: arms
                 .iter()
@@ -1635,9 +1711,15 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
                             // whatever appeared, the checker reports the
                             // shape mismatch.
                             if path.len() >= 2 {
-                                SurfacePattern::Variant { ty: path[0].clone(), name: path[1].clone() }
+                                SurfacePattern::Variant {
+                                    ty: path[0].clone(),
+                                    name: path[1].clone(),
+                                }
                             } else if path.len() == 1 {
-                                SurfacePattern::Variant { ty: String::new(), name: path[0].clone() }
+                                SurfacePattern::Variant {
+                                    ty: String::new(),
+                                    name: path[0].clone(),
+                                }
                             } else {
                                 SurfacePattern::Opaque
                             }
@@ -1659,10 +1741,13 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
         },
         crate::frontend::Expr::If { then_blk, .. } => {
             let then = conv_block(then_blk);
-            then.stmts.last().and_then(|s| match s {
-                Stmt::Expr(e) => Some(e.kind.clone()),
-                _ => None,
-            }).unwrap_or(ExprKind::Int(0))
+            then.stmts
+                .last()
+                .and_then(|s| match s {
+                    Stmt::Expr(e) => Some(e.kind.clone()),
+                    _ => None,
+                })
+                .unwrap_or(ExprKind::Int(0))
         }
         crate::frontend::Expr::Return(v, _) => match v {
             Some(e) => conv_expr_kind(e),
@@ -1690,13 +1775,21 @@ fn conv_block(b: &crate::frontend::Block) -> Block {
 
 fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
     match s {
-        crate::frontend::Stmt::Let { name, ty, init, span, .. } => Some(Stmt::Let {
+        crate::frontend::Stmt::Let {
+            name,
+            ty,
+            init,
+            span,
+            ..
+        } => Some(Stmt::Let {
             name: name.clone(),
             ann: ty.as_ref().map(conv_ty),
             init: init.as_ref().map(conv_expr),
             span: conv_span(*span),
         }),
-        crate::frontend::Stmt::Region { name, body, span, .. } => Some(Stmt::Region {
+        crate::frontend::Stmt::Region {
+            name, body, span, ..
+        } => Some(Stmt::Region {
             name: name.clone(),
             body: conv_block(body),
             span: conv_span(*span),
@@ -1705,7 +1798,13 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
         crate::frontend::Stmt::BlockStmt(b, span) => {
             // G4-6: check if tail is a For expression
             if let Some(tail_expr) = &b.tail {
-                if let crate::frontend::Expr::For { pattern, iter, body, span: fspan } = tail_expr.as_ref() {
+                if let crate::frontend::Expr::For {
+                    pattern,
+                    iter,
+                    body,
+                    span: fspan,
+                } = tail_expr.as_ref()
+                {
                     return Some(Stmt::For {
                         pattern: match pattern {
                             crate::frontend::Pattern::Wildcard => "_".to_string(),
@@ -1720,10 +1819,17 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
                 }
             }
             let block = conv_block(b);
-            let tail = block.stmts.last().and_then(|s| match s {
-                Stmt::Expr(e) => Some(e.clone()),
-                _ => None,
-            }).unwrap_or(Expr { kind: ExprKind::Int(0), span: conv_span(*span) });
+            let tail = block
+                .stmts
+                .last()
+                .and_then(|s| match s {
+                    Stmt::Expr(e) => Some(e.clone()),
+                    _ => None,
+                })
+                .unwrap_or(Expr {
+                    kind: ExprKind::Int(0),
+                    span: conv_span(*span),
+                });
             Some(Stmt::Expr(tail))
         }
         crate::frontend::Stmt::Drop(name, span) => Some(Stmt::Drop {
@@ -1732,7 +1838,10 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
             // mark the dropped binding as consumed.  Restore the name so
             // `drop b;` really moves `b` (kernel implicit-drop positive
             // relies on the moved flag).
-            value: Expr { kind: ExprKind::Var(name.clone()), span: conv_span(*span) },
+            value: Expr {
+                kind: ExprKind::Var(name.clone()),
+                span: conv_span(*span),
+            },
             span: conv_span(*span),
         }),
         crate::frontend::Stmt::Defer(expr, span) => Some(Stmt::Expr(conv_expr(expr))),
@@ -1753,11 +1862,9 @@ fn conv_isr_level(attrs: &[crate::frontend::Attr]) -> Option<u64> {
         if let crate::frontend::AttrKind::Paren(args) = &attr.kind {
             for arg in args {
                 if arg.name.as_deref() == Some("level") {
-                    if let crate::frontend::AttrArgValue::Expr(
-                        crate::frontend::Expr::Lit(
-                            crate::frontend::Literal::Int(n),
-                        ),
-                    ) = &arg.value
+                    if let crate::frontend::AttrArgValue::Expr(crate::frontend::Expr::Lit(
+                        crate::frontend::Literal::Int(n),
+                    )) = &arg.value
                     {
                         if *n >= 0 {
                             return Some(*n as u64);
@@ -1771,96 +1878,154 @@ fn conv_isr_level(attrs: &[crate::frontend::Attr]) -> Option<u64> {
 }
 
 fn conv_program(fprog: crate::frontend::Program) -> Program {
-        let mut program = Program {
-            structs: Vec::new(),
-            enums: Vec::new(),
-            functions: Vec::new(),
-            statics: Vec::new(),
-            consts: Vec::new(),
-            externs: Vec::new(),
-            profile_kernel: false,
-            profile_agent: false,
-        };
+    let mut program = Program {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        functions: Vec::new(),
+        statics: Vec::new(),
+        consts: Vec::new(),
+        externs: Vec::new(),
+        profile_kernel: false,
+        profile_agent: false,
+    };
     for item in fprog.items {
         match item {
             crate::frontend::Item::Struct(s) => program.structs.push(StructDef {
                 name: s.name,
-                generics: s.generics.iter().map(|g| GenericParam {
-                    name: g.name.clone(),
-                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
-                    span: conv_span(g.span),
-                }).collect(),
-                fields: s.fields.iter().filter_map(|f| match f {
-                    crate::frontend::Field::Named { name, ty, span } => Some((name.clone(), conv_ty(ty), conv_span(*span))),
-                    _ => None,
-                }).collect(),
+                generics: s
+                    .generics
+                    .iter()
+                    .map(|g| GenericParam {
+                        name: g.name.clone(),
+                        bounds: g
+                            .constraint
+                            .as_ref()
+                            .map(|t| vec![format!("{}", conv_ty(t))])
+                            .unwrap_or_default(),
+                        span: conv_span(g.span),
+                    })
+                    .collect(),
+                fields: s
+                    .fields
+                    .iter()
+                    .filter_map(|f| match f {
+                        crate::frontend::Field::Named { name, ty, span } => {
+                            Some((name.clone(), conv_ty(ty), conv_span(*span)))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
                 span: conv_span(s.span),
             }),
             crate::frontend::Item::Enum(e) => program.enums.push(EnumDef {
                 name: e.name,
-                generics: e.generics.iter().map(|g| GenericParam {
-                    name: g.name.clone(),
-                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
-                    span: conv_span(g.span),
-                }).collect(),
-                variants: e.variants.iter().map(|v| VariantDef {
-                    name: v.name.clone(),
-                    payload: v.payload.iter().map(conv_ty).collect(),
-                    span: conv_span(v.span),
-                }).collect(),
+                generics: e
+                    .generics
+                    .iter()
+                    .map(|g| GenericParam {
+                        name: g.name.clone(),
+                        bounds: g
+                            .constraint
+                            .as_ref()
+                            .map(|t| vec![format!("{}", conv_ty(t))])
+                            .unwrap_or_default(),
+                        span: conv_span(g.span),
+                    })
+                    .collect(),
+                variants: e
+                    .variants
+                    .iter()
+                    .map(|v| VariantDef {
+                        name: v.name.clone(),
+                        payload: v.payload.iter().map(conv_ty).collect(),
+                        span: conv_span(v.span),
+                    })
+                    .collect(),
                 span: conv_span(e.span),
             }),
             crate::frontend::Item::Fn(f) => program.functions.push(FnDef {
                 name: f.name,
                 isr_level: conv_isr_level(&f.attrs),
-                generics: f.generics.iter().map(|g| GenericParam {
-                    name: g.name.clone(),
-                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
-                    span: conv_span(g.span),
-                }).collect(),
-                params: f.params.iter().map(|p| ParamDef {
-                    mode: match p.modifier {
-                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
-                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
-                        crate::frontend::ParamModifier::Val => ParamMode::Val,
-                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
-                    },
-                    name: p.name.clone(),
-                    ty: conv_ty(&p.ty),
-                    span: conv_span(p.span),
-                }).collect(),
+                generics: f
+                    .generics
+                    .iter()
+                    .map(|g| GenericParam {
+                        name: g.name.clone(),
+                        bounds: g
+                            .constraint
+                            .as_ref()
+                            .map(|t| vec![format!("{}", conv_ty(t))])
+                            .unwrap_or_default(),
+                        span: conv_span(g.span),
+                    })
+                    .collect(),
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| ParamDef {
+                        mode: match p.modifier {
+                            crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                            crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                            crate::frontend::ParamModifier::Val => ParamMode::Val,
+                            crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                        },
+                        name: p.name.clone(),
+                        ty: conv_ty(&p.ty),
+                        span: conv_span(p.span),
+                    })
+                    .collect(),
                 ret: f.ret.as_ref().map(conv_ty).unwrap_or(Ty::Unit),
                 effects: f.effects.clone(),
-                requires: f.contracts.iter().filter_map(|c| match c.kind {
-                    crate::frontend::ContractKind::Requires => Some(conv_expr(&c.expr)),
-                    _ => None,
-                }).collect(),
-                ensures: f.contracts.iter().filter_map(|c| match c.kind {
-                    crate::frontend::ContractKind::Ensures => Some(conv_expr(&c.expr)),
-                    _ => None,
-                }).collect(),
+                requires: f
+                    .contracts
+                    .iter()
+                    .filter_map(|c| match c.kind {
+                        crate::frontend::ContractKind::Requires => Some(conv_expr(&c.expr)),
+                        _ => None,
+                    })
+                    .collect(),
+                ensures: f
+                    .contracts
+                    .iter()
+                    .filter_map(|c| match c.kind {
+                        crate::frontend::ContractKind::Ensures => Some(conv_expr(&c.expr)),
+                        _ => None,
+                    })
+                    .collect(),
                 body: conv_block(&f.body),
                 span: conv_span(f.span),
             }),
             crate::frontend::Item::ComptimeFn(f) => program.functions.push(FnDef {
                 name: f.name,
                 isr_level: None,
-                generics: f.generics.iter().map(|g| GenericParam {
-                    name: g.name.clone(),
-                    bounds: g.constraint.as_ref().map(|t| vec![format!("{}", conv_ty(t))]).unwrap_or_default(),
-                    span: conv_span(g.span),
-                }).collect(),
-                params: f.params.iter().map(|p| ParamDef {
-                    mode: match p.modifier {
-                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
-                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
-                        crate::frontend::ParamModifier::Val => ParamMode::Val,
-                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
-                    },
-                    name: p.name.clone(),
-                    ty: conv_ty(&p.ty),
-                    span: conv_span(p.span),
-                }).collect(),
+                generics: f
+                    .generics
+                    .iter()
+                    .map(|g| GenericParam {
+                        name: g.name.clone(),
+                        bounds: g
+                            .constraint
+                            .as_ref()
+                            .map(|t| vec![format!("{}", conv_ty(t))])
+                            .unwrap_or_default(),
+                        span: conv_span(g.span),
+                    })
+                    .collect(),
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| ParamDef {
+                        mode: match p.modifier {
+                            crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                            crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                            crate::frontend::ParamModifier::Val => ParamMode::Val,
+                            crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                        },
+                        name: p.name.clone(),
+                        ty: conv_ty(&p.ty),
+                        span: conv_span(p.span),
+                    })
+                    .collect(),
                 ret: f.ret.as_ref().map(conv_ty).unwrap_or(Ty::Unit),
                 effects: f.effects.clone(),
                 requires: Vec::new(),
@@ -1883,27 +2048,29 @@ fn conv_program(fprog: crate::frontend::Program) -> Program {
             crate::frontend::Item::Extern(e) => program.externs.push(ExternDef {
                 name: e.name.clone(),
                 abi: e.abi.clone(),
-                params: e.params.iter().map(|p| ParamDef {
-                    mode: match p.modifier {
-                        crate::frontend::ParamModifier::Mut => ParamMode::Owned,
-                        crate::frontend::ParamModifier::Ref => ParamMode::Ref,
-                        crate::frontend::ParamModifier::Val => ParamMode::Val,
-                        crate::frontend::ParamModifier::Owned => ParamMode::Owned,
-                    },
-                    name: p.name.clone(),
-                    ty: conv_ty(&p.ty),
-                    span: conv_span(p.span),
-                }).collect(),
+                params: e
+                    .params
+                    .iter()
+                    .map(|p| ParamDef {
+                        mode: match p.modifier {
+                            crate::frontend::ParamModifier::Mut => ParamMode::Owned,
+                            crate::frontend::ParamModifier::Ref => ParamMode::Ref,
+                            crate::frontend::ParamModifier::Val => ParamMode::Val,
+                            crate::frontend::ParamModifier::Owned => ParamMode::Owned,
+                        },
+                        name: p.name.clone(),
+                        ty: conv_ty(&p.ty),
+                        span: conv_span(p.span),
+                    })
+                    .collect(),
                 ret: e.ret.as_ref().map(conv_ty),
                 span: conv_span(e.span),
             }),
             // A-11: profile wiring — `profile kernel;` marks the whole
             // file (previously dropped by conv, invisible to the Checker).
             crate::frontend::Item::Profile { kind, .. } => {
-                program.profile_kernel =
-                    matches!(kind, crate::frontend::ProfileKind::Kernel);
-                program.profile_agent =
-                    matches!(kind, crate::frontend::ProfileKind::Agent);
+                program.profile_kernel = matches!(kind, crate::frontend::ProfileKind::Kernel);
+                program.profile_agent = matches!(kind, crate::frontend::ProfileKind::Agent);
             }
             _ => {}
         }
@@ -3106,7 +3273,13 @@ impl Checker {
     /// Like `error`, with a machine-applicable fix-it text (LS-P12/LS-P17:
     /// common errors carry at least one fix-it; the text must be parseable
     /// by diagnostics::parse_fixit_text into a structured FixIt).
-    fn error_fix(&mut self, code: &'static str, span: Span, msg: impl Into<String>, fixit: impl Into<String>) {
+    fn error_fix(
+        &mut self,
+        code: &'static str,
+        span: Span,
+        msg: impl Into<String>,
+        fixit: impl Into<String>,
+    ) {
         self.diagnostics
             .push(err_fix(code, span.start, span.end, msg, fixit));
     }
@@ -3116,17 +3289,20 @@ impl Checker {
         self.profile_agent = program.profile_agent;
         // Register const names first
         for def in &program.consts {
-            self.statics.insert(def.name.clone(), VarInfo {
-                ty: def.ty.clone(),
-                mode: ParamMode::Val,
-                region: self.region_static.clone(),
-                footprint: BTreeSet::new(),
-                moved: false,
-                borrowed: false,
-                buffer: None,
-                allocations: Vec::new(),
-                init: true,
-            });
+            self.statics.insert(
+                def.name.clone(),
+                VarInfo {
+                    ty: def.ty.clone(),
+                    mode: ParamMode::Val,
+                    region: self.region_static.clone(),
+                    footprint: BTreeSet::new(),
+                    moved: false,
+                    borrowed: false,
+                    buffer: None,
+                    allocations: Vec::new(),
+                    init: true,
+                },
+            );
         }
         for def in &program.structs {
             self.register_struct(def);
@@ -3288,7 +3464,10 @@ impl Checker {
                     self.error(
                         "E-LS-IRQ",
                         def.span,
-                        format!("ISR `{}` irq level {} out of range (0..=7)", def.name, level),
+                        format!(
+                            "ISR `{}` irq level {} out of range (0..=7)",
+                            def.name, level
+                        ),
                     );
                 }
             }
@@ -3329,10 +3508,7 @@ impl Checker {
             self.error(
                 "E-LS-ABI",
                 def.span,
-                format!(
-                    "extern `{}` clashes with a local definition",
-                    def.name
-                ),
+                format!("extern `{}` clashes with a local definition", def.name),
             );
             return;
         }
@@ -3427,10 +3603,12 @@ impl Checker {
                 .iter()
                 .filter(|d| {
                     d.code == "E-LS-UNBOUND"
-                        && (d.message.contains("unknown name") || d.message.contains("unknown function"))
+                        && (d.message.contains("unknown name")
+                            || d.message.contains("unknown function"))
                 })
                 .count();
-            self.diagnostics.truncate(self.diagnostics.len() - suppressed);
+            self.diagnostics
+                .truncate(self.diagnostics.len() - suppressed);
             // Enforce bool on requires, but skip if type is Error (from unknown audit primitives)
             if !matches!(self.resolve(&ty.ty), Ty::Bool | Ty::Error) {
                 self.expect_bool(&ty.ty, req.span, "requires");
@@ -3476,10 +3654,12 @@ impl Checker {
                 .iter()
                 .filter(|d| {
                     d.code == "E-LS-UNBOUND"
-                        && (d.message.contains("unknown name") || d.message.contains("unknown function"))
+                        && (d.message.contains("unknown name")
+                            || d.message.contains("unknown function"))
                 })
                 .count();
-            self.diagnostics.truncate(self.diagnostics.len() - suppressed);
+            self.diagnostics
+                .truncate(self.diagnostics.len() - suppressed);
             // ensures clauses can be Bool, Result, or Option patterns
             match self.resolve(&ty.ty) {
                 Ty::Bool => {}
@@ -3777,7 +3957,13 @@ impl Checker {
                         }
                         resolved
                     };
-                    (ty, inferred.region, inferred.footprint, inferred.buffer, inferred.allocations)
+                    (
+                        ty,
+                        inferred.region,
+                        inferred.footprint,
+                        inferred.buffer,
+                        inferred.allocations,
+                    )
                 } else {
                     // M-5: uninit declaration `let x: T;`
                     let ty = if let Some(ann) = ann {
@@ -3788,11 +3974,20 @@ impl Checker {
                         self.error(
                             "E-LS-INFER",
                             *span,
-                            format!("cannot infer type of `{}`: add a type annotation or initializer", name),
+                            format!(
+                                "cannot infer type of `{}`: add a type annotation or initializer",
+                                name
+                            ),
                         );
                         Ty::Error
                     };
-                    (ty, Some(ctx.current_region.clone()), BTreeSet::new(), None, Vec::new())
+                    (
+                        ty,
+                        Some(ctx.current_region.clone()),
+                        BTreeSet::new(),
+                        None,
+                        Vec::new(),
+                    )
                 };
                 let region = region.unwrap_or_else(|| ctx.current_region.clone());
                 ctx.insert(
@@ -3921,7 +4116,12 @@ impl Checker {
                 self.merge_effects(ctx, &effects);
                 self.check_block(body, ctx);
             }
-            Stmt::For { pattern, iterable, body, span } => {
+            Stmt::For {
+                pattern,
+                iterable,
+                body,
+                span,
+            } => {
                 // G4-6: for/Iterator protocol — iterable must be Range/Slice/Iterator
                 let mut effects = BTreeSet::new();
                 let inferred = self.infer(iterable, ctx, &mut effects);
@@ -3932,7 +4132,10 @@ impl Checker {
                     self.error(
                         "E-LS-FOR",
                         *span,
-                        format!("for loop requires Range/Slice/Iterator, found `{}`", iter_ty),
+                        format!(
+                            "for loop requires Range/Slice/Iterator, found `{}`",
+                            iter_ty
+                        ),
                     );
                 }
                 self.merge_effects(ctx, &effects);
@@ -4121,9 +4324,8 @@ impl Checker {
                         // escape (E-LS-ESCAPE, 00 s4.9); every other
                         // footprint-bearing value escapes by region
                         // (E-LS-REGION-ESCAPE).
-                        let (code, msg, fixit) =
-                            if self.ty_has_ref(&self.resolve(&v.ty), 4) {
-                                (
+                        let (code, msg, fixit) = if self.ty_has_ref(&self.resolve(&v.ty), 4) {
+                            (
                                     "E-LS-ESCAPE",
                                     format!(
                                         "ref with lifetime `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
@@ -4131,8 +4333,8 @@ impl Checker {
                                     ),
                                     "promote the value to a longer-lived region (e.g. `heap`), or copy it".to_string(),
                                 )
-                            } else {
-                                (
+                        } else {
+                            (
                                     "E-LS-REGION-ESCAPE",
                                     format!(
                                         "value with region `{}` cannot be stored in a place of region `{}`; core (1 minimal): [store: `{}` ⊑ `{}`]",
@@ -4140,7 +4342,7 @@ impl Checker {
                                     ),
                                     "store the value in a region that outlives it (e.g. `heap`), or copy it".to_string(),
                                 )
-                            };
+                        };
                         self.diagnostics.push(err_fix(
                             code,
                             value.span.start,
@@ -4483,7 +4685,10 @@ impl Checker {
                 let enum_variants: Option<(String, Vec<String>)> =
                     if let Ty::Named(name, _) = &scrut.ty {
                         self.enums.get(name).map(|info| {
-                            (name.clone(), info.variants.iter().map(|v| v.name.clone()).collect())
+                            (
+                                name.clone(),
+                                info.variants.iter().map(|v| v.name.clone()).collect(),
+                            )
                         })
                     } else {
                         None
@@ -4517,10 +4722,7 @@ impl Checker {
                                     self.error(
                                         "E-LS-MATCH",
                                         expr.span,
-                                        format!(
-                                            "`{}` has no variant `{}`",
-                                            enum_name, name
-                                        ),
+                                        format!("`{}` has no variant `{}`", enum_name, name),
                                     );
                                 } else if !covered.contains(name) {
                                     covered.push(name.clone());
@@ -4679,7 +4881,10 @@ impl Checker {
                             "E-LS-UNKNOWN-FIELD",
                             expr.span,
                             format!("type `{}` has no field `{}`", name, field),
-                            format!("fix the field name `{}` or add the field to `{}`", field, name),
+                            format!(
+                                "fix the field name `{}` or add the field to `{}`",
+                                field, name
+                            ),
                         );
                         return Inferred::plain(Ty::Error);
                     }
@@ -4904,7 +5109,7 @@ impl Checker {
                         }
                     }
                 }
-Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
+                Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
             }
             ExprKind::StructLit { mode, name, fields } => {
                 let Some(info) = self.structs.get(name).cloned() else {
@@ -5264,7 +5469,10 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
                         let err_ty = Ty::Named("Error".to_string(), Vec::new());
                         let u8_ty = Ty::Named("U8".to_string(), Vec::new());
                         return Inferred::plain(Ty::Result(
-                            Box::new(Ty::Mode(ModeTag::Boxed, Box::new(Ty::Slice(Box::new(u8_ty))))),
+                            Box::new(Ty::Mode(
+                                ModeTag::Boxed,
+                                Box::new(Ty::Slice(Box::new(u8_ty))),
+                            )),
                             Box::new(err_ty),
                         ));
                     }
@@ -5309,12 +5517,14 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
                     Ty::Mode(_, t) => self.resolve(&t),
                     Ty::Named(n, args) if n == "shared" && args.len() == 1 => args[0].clone(),
                     Ty::Var(_) => {
-                    // Fresh type variable — accept atomic method
-                    for a in args { let _ = self.infer(a, ctx, effects); }
-                    let ret = if method == "store" { Ty::Unit } else { Ty::Int };
-                    return Inferred::plain(ret);
-                }
-                other => other,
+                        // Fresh type variable — accept atomic method
+                        for a in args {
+                            let _ = self.infer(a, ctx, effects);
+                        }
+                        let ret = if method == "store" { Ty::Unit } else { Ty::Int };
+                        return Inferred::plain(ret);
+                    }
+                    other => other,
                 };
                 let inner = base_ty;
                 let elem = match self.resolve(&inner) {
@@ -5335,8 +5545,11 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
                 return Inferred::plain(ret);
             }
             // I2cDev methods: read_reg, write_reg, read_burst, rx_buffer
-            if !is_type_path(callee) && (method == "read_reg" || method == "write_reg"
-                || method == "read_burst" || method == "rx_buffer")
+            if !is_type_path(callee)
+                && (method == "read_reg"
+                    || method == "write_reg"
+                    || method == "read_burst"
+                    || method == "rx_buffer")
             {
                 let base = self.infer(recv, ctx, effects);
                 // Strip mode wrapper (ref[T], val[T], etc.) to get inner type
@@ -5348,15 +5561,26 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
                 if let Ty::Named(name, _) = base_ty {
                     if name == "I2cDev" {
                         let ret = if method == "read_reg" {
-                            Ty::Result(Box::new(Ty::U8), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                            Ty::Result(
+                                Box::new(Ty::U8),
+                                Box::new(Ty::Named("Error".to_string(), Vec::new())),
+                            )
                         } else if method == "write_reg" {
-                            Ty::Result(Box::new(Ty::Unit), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                            Ty::Result(
+                                Box::new(Ty::Unit),
+                                Box::new(Ty::Named("Error".to_string(), Vec::new())),
+                            )
                         } else if method == "read_burst" {
-                            Ty::Result(Box::new(Ty::Slice(Box::new(Ty::U8))), Box::new(Ty::Named("Error".to_string(), Vec::new())))
+                            Ty::Result(
+                                Box::new(Ty::Slice(Box::new(Ty::U8))),
+                                Box::new(Ty::Named("Error".to_string(), Vec::new())),
+                            )
                         } else {
                             Ty::Buffer(Box::new(Ty::U8))
                         };
-                        for a in args { let _ = self.infer(a, ctx, effects); }
+                        for a in args {
+                            let _ = self.infer(a, ctx, effects);
+                        }
                         return Inferred::plain(ret);
                     }
                 }
@@ -5381,11 +5605,17 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
             }
             // fetch_or / fetch_add: atomic operations on shared[Atomic[T]]
             // Accept on any type (fresh var from builtin field access)
-            if !is_type_path(callee) && (method == "fetch_or" || method == "fetch_add"
-                || method == "fetch_sub" || method == "load" || method == "store")
+            if !is_type_path(callee)
+                && (method == "fetch_or"
+                    || method == "fetch_add"
+                    || method == "fetch_sub"
+                    || method == "load"
+                    || method == "store")
             {
                 let base = self.infer(recv, ctx, effects);
-                for a in args { let _ = self.infer(a, ctx, effects); }
+                for a in args {
+                    let _ = self.infer(a, ctx, effects);
+                }
                 let ret = if method == "store" { Ty::Unit } else { Ty::Int };
                 return Inferred::plain(ret);
             }
@@ -5563,10 +5793,7 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
                 "E-LS-UNBOUND",
                 callee.span,
                 format!("unknown function `{}`", path.join(".")),
-                format!(
-                    "declare `{}` or fix the name",
-                    path.join(".")
-                ),
+                format!("declare `{}` or fix the name", path.join(".")),
             );
             return Inferred::plain(Ty::Error);
         }
@@ -6238,15 +6465,9 @@ Inferred::new(cur, b.region).extend_footprint(b.footprint.clone())
             {
                 true
             }
-            (Ty::Named(n, _), Ty::Str) | (Ty::Str, Ty::Named(n, _)) if n == "Str" => {
-                true
-            }
-            (Ty::Named(n, _), Ty::Bool) | (Ty::Bool, Ty::Named(n, _)) if n == "Bool" => {
-                true
-            }
-            (Ty::Named(n, _), Ty::Unit) | (Ty::Unit, Ty::Named(n, _)) if n == "Unit" => {
-                true
-            }
+            (Ty::Named(n, _), Ty::Str) | (Ty::Str, Ty::Named(n, _)) if n == "Str" => true,
+            (Ty::Named(n, _), Ty::Bool) | (Ty::Bool, Ty::Named(n, _)) if n == "Bool" => true,
+            (Ty::Named(n, _), Ty::Unit) | (Ty::Unit, Ty::Named(n, _)) if n == "Unit" => true,
             (Ty::Named(n, _), Ty::U8) | (Ty::U8, Ty::Named(n, _))
                 if is_unsigned_int(n.as_str()) =>
             {
@@ -6670,16 +6891,15 @@ fn capability_of_attr_ty(ty: &crate::frontend::Ty) -> Option<crate::cap_context:
         "Mmio" => {
             // `Mmio[lo..hi]` — single range arg of integer literals
             match args.first() {
-                Some(crate::frontend::TyArg::Range(lo, hi)) => match (
-                    int_of_attr_expr(lo),
-                    int_of_attr_expr(hi),
-                ) {
-                    (Some(lo), Some(hi)) => Some(Capability::Mmio {
-                        lo: lo as u64,
-                        hi: hi as u64,
-                    }),
-                    _ => None,
-                },
+                Some(crate::frontend::TyArg::Range(lo, hi)) => {
+                    match (int_of_attr_expr(lo), int_of_attr_expr(hi)) {
+                        (Some(lo), Some(hi)) => Some(Capability::Mmio {
+                            lo: lo as u64,
+                            hi: hi as u64,
+                        }),
+                        _ => None,
+                    }
+                }
                 _ => None,
             }
         }
@@ -6691,7 +6911,10 @@ fn capability_of_attr_ty(ty: &crate::frontend::Ty) -> Option<crate::cap_context:
 /// `#[overflow(wrapping)]` / `#[fp(fast)]` module attributes into the
 /// ModuleTree entry. Attribute list: `spec/langSysQuanta.ebnf` builtin_attr;
 /// semantics: `spec/cap-context.md` (lexical, non-widening, knobs only tighten).
-pub(crate) fn load_module_attrs(attrs: &[crate::frontend::Attr], module: &mut crate::cap_context::Module) {
+pub(crate) fn load_module_attrs(
+    attrs: &[crate::frontend::Attr],
+    module: &mut crate::cap_context::Module,
+) {
     use crate::cap_context::Knobs;
     use crate::frontend::AttrKind;
 

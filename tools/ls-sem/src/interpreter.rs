@@ -35,11 +35,18 @@ pub enum Value {
     /// aliases - the single-threaded model of shared visibility.
     Array(std::rc::Rc<std::cell::RefCell<Vec<Value>>>),
     /// Slice value: reference to array portion (start, end)
-    Slice { data: Vec<Value>, start: usize, end: usize },
+    Slice {
+        data: Vec<Value>,
+        start: usize,
+        end: usize,
+    },
     /// Tuple value
     Tuple(Vec<Value>),
     /// Enum variant: name + payload values
-    Variant { name: String, payload: Vec<Value> },
+    Variant {
+        name: String,
+        payload: Vec<Value>,
+    },
     /// SD4 (08 milestone): atomic cell - the runtime twin of
     /// `shared[Atomic[T]]`. A shared mutable cell (Rc<RefCell>): all
     /// aliases of one declaration see one location - the single-
@@ -55,9 +62,15 @@ pub enum Value {
     /// SD6 (08 milestone): typed MMIO window value - base + size
     /// (the fake MMIO address space's window; UB-11 face: typed
     /// MMIO access cannot alias-UB - the window is type-fixed).
-    Mmio { base: i64, size: usize },
+    Mmio {
+        base: i64,
+        size: usize,
+    },
     /// Function closure (name + captured env)
-    Func { name: String, env: Env },
+    Func {
+        name: String,
+        env: Env,
+    },
 }
 
 impl Value {
@@ -98,11 +111,7 @@ impl fmt::Display for Value {
                 write!(f, "{{ {} }}", parts.join(", "))
             }
             Value::Array(items) => {
-                let parts: Vec<String> = items
-                    .borrow()
-                    .iter()
-                    .map(|v| v.to_string())
-                    .collect();
+                let parts: Vec<String> = items.borrow().iter().map(|v| v.to_string()).collect();
                 write!(f, "[{}]", parts.join(", "))
             }
             Value::Slice { data, start, end } => {
@@ -228,10 +237,16 @@ impl Interpreter {
         for item in &program.items {
             match item {
                 Item::Struct(s) => {
-                    let fields: Vec<(String, String)> = s.fields.iter().filter_map(|f| match f {
-                        frontend::Field::Named { name, ty, .. } => Some((name.clone(), ty_name(ty))),
-                        _ => None,
-                    }).collect();
+                    let fields: Vec<(String, String)> = s
+                        .fields
+                        .iter()
+                        .filter_map(|f| match f {
+                            frontend::Field::Named { name, ty, .. } => {
+                                Some((name.clone(), ty_name(ty)))
+                            }
+                            _ => None,
+                        })
+                        .collect();
                     self.state.structs.insert(s.name.clone(), fields);
                 }
                 Item::Enum(e) => {
@@ -245,11 +260,9 @@ impl Interpreter {
                             if let frontend::AttrKind::Paren(args) = &attr.kind {
                                 for arg in args {
                                     if arg.name.as_deref() == Some("level") {
-                                        if let frontend::AttrArgValue::Expr(
-                                            frontend::Expr::Lit(
-                                                frontend::Literal::Int(n),
-                                            ),
-                                        ) = &arg.value
+                                        if let frontend::AttrArgValue::Expr(frontend::Expr::Lit(
+                                            frontend::Literal::Int(n),
+                                        )) = &arg.value
                                         {
                                             if *n >= 0 {
                                                 self.state.isrs.insert(*n as u64, f.name.clone());
@@ -260,32 +273,42 @@ impl Interpreter {
                             }
                         }
                     }
-                    let params: Vec<(String, String)> = f.params.iter()
+                    let params: Vec<(String, String)> = f
+                        .params
+                        .iter()
                         .map(|p| (p.name.clone(), ty_name(&p.ty)))
                         .collect();
                     if self.state.functions.contains_key(&f.name) {
                         self.state.duplicate_fns.push(f.name.clone());
                     }
-                    self.state.functions.insert(f.name.clone(), FunctionDef {
-                        name: f.name.clone(),
-                        params,
-                        body: f.body.stmts.clone(),
-                        tail: f.body.tail.as_ref().map(|e| (**e).clone()),
-                    });
+                    self.state.functions.insert(
+                        f.name.clone(),
+                        FunctionDef {
+                            name: f.name.clone(),
+                            params,
+                            body: f.body.stmts.clone(),
+                            tail: f.body.tail.as_ref().map(|e| (**e).clone()),
+                        },
+                    );
                 }
                 Item::ComptimeFn(f) => {
-                    let params: Vec<(String, String)> = f.params.iter()
+                    let params: Vec<(String, String)> = f
+                        .params
+                        .iter()
                         .map(|p| (p.name.clone(), ty_name(&p.ty)))
                         .collect();
                     if self.state.functions.contains_key(&f.name) {
                         self.state.duplicate_fns.push(f.name.clone());
                     }
-                    self.state.functions.insert(f.name.clone(), FunctionDef {
-                        name: f.name.clone(),
-                        params,
-                        body: f.body.stmts.clone(),
-                        tail: f.body.tail.as_ref().map(|e| (**e).clone()),
-                    });
+                    self.state.functions.insert(
+                        f.name.clone(),
+                        FunctionDef {
+                            name: f.name.clone(),
+                            params,
+                            body: f.body.stmts.clone(),
+                            tail: f.body.tail.as_ref().map(|e| (**e).clone()),
+                        },
+                    );
                 }
                 // SD3: extern declarations bind names into the host table.
                 Item::Extern(e) => {
@@ -371,7 +394,12 @@ impl Interpreter {
         result
     }
 
-fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value>) -> InterpResult {
+    fn call_atomic(
+        &mut self,
+        method: &str,
+        cell: &Rc<RefCell<i64>>,
+        args: Vec<Value>,
+    ) -> InterpResult {
         // Honest single-threaded atomicity: an overlapping borrow
         // (a re-entrant RMW on the same cell) is the undefined case -
         // trap rather than panic.
@@ -569,20 +597,14 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 // exec_block). Evaluate the block tail when the stmts
                 // produced no value (the block_expr shape).
                 let r = self.exec_block(&block.stmts);
-                if let (Some(tail), InterpResult::Value(Value::Unit)) =
-                    (&block.tail, &r)
-                {
+                if let (Some(tail), InterpResult::Value(Value::Unit)) = (&block.tail, &r) {
                     self.eval_expr(tail)
                 } else {
                     r
                 }
             }
-            FStmt::Region { body, .. } => {
-                self.exec_block(&body.stmts)
-            }
-            FStmt::ComptimeBlock(body, _) => {
-                self.exec_block(&body.stmts)
-            }
+            FStmt::Region { body, .. } => self.exec_block(&body.stmts),
+            FStmt::ComptimeBlock(body, _) => self.exec_block(&body.stmts),
             FStmt::Drop(_, _) => InterpResult::Value(Value::Unit),
             FStmt::Defer(_, _) => InterpResult::Value(Value::Unit),
             _ => InterpResult::Value(Value::Unit),
@@ -622,7 +644,12 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                     }
                 }
             }
-            Expr::Binary { op: bin_op, left, right, .. } => {
+            Expr::Binary {
+                op: bin_op,
+                left,
+                right,
+                ..
+            } => {
                 let lv = match self.eval_expr(left) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -632,19 +659,32 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                     other => return other,
                 };
                 let op_str = match bin_op {
-                    crate::frontend::BinOp::Or => "||", crate::frontend::BinOp::And => "&&",
-                    crate::frontend::BinOp::BitOr => "|", crate::frontend::BinOp::BitXor => "^",
-                    crate::frontend::BinOp::BitAnd => "&", crate::frontend::BinOp::Eq => "==",
-                    crate::frontend::BinOp::Ne => "!=", crate::frontend::BinOp::Lt => "<",
-                    crate::frontend::BinOp::Le => "<=", crate::frontend::BinOp::Gt => ">",
-                    crate::frontend::BinOp::Ge => ">=", crate::frontend::BinOp::Shl => "<<",
-                    crate::frontend::BinOp::Shr => ">>", crate::frontend::BinOp::Add => "+",
-                    crate::frontend::BinOp::Sub => "-", crate::frontend::BinOp::Mul => "*",
-                    crate::frontend::BinOp::Div => "/", crate::frontend::BinOp::Rem => "%",
+                    crate::frontend::BinOp::Or => "||",
+                    crate::frontend::BinOp::And => "&&",
+                    crate::frontend::BinOp::BitOr => "|",
+                    crate::frontend::BinOp::BitXor => "^",
+                    crate::frontend::BinOp::BitAnd => "&",
+                    crate::frontend::BinOp::Eq => "==",
+                    crate::frontend::BinOp::Ne => "!=",
+                    crate::frontend::BinOp::Lt => "<",
+                    crate::frontend::BinOp::Le => "<=",
+                    crate::frontend::BinOp::Gt => ">",
+                    crate::frontend::BinOp::Ge => ">=",
+                    crate::frontend::BinOp::Shl => "<<",
+                    crate::frontend::BinOp::Shr => ">>",
+                    crate::frontend::BinOp::Add => "+",
+                    crate::frontend::BinOp::Sub => "-",
+                    crate::frontend::BinOp::Mul => "*",
+                    crate::frontend::BinOp::Div => "/",
+                    crate::frontend::BinOp::Rem => "%",
                 };
                 self.eval_binary(op_str, lv, rv)
             }
-            Expr::Unary { op: unary_op, value, .. } => {
+            Expr::Unary {
+                op: unary_op,
+                value,
+                ..
+            } => {
                 let v = match self.eval_expr(value) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -856,7 +896,8 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                             if path.len() == 1 && path[0] == "Array" {
                                 if args.len() > 1 {
                                     return InterpResult::Trap(
-                                        "unsupported: Array.zeroed expects at most one argument".to_string(),
+                                        "unsupported: Array.zeroed expects at most one argument"
+                                            .to_string(),
                                     );
                                 }
                                 let n = match args.first() {
@@ -870,16 +911,18 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                                         }
                                         other => return other,
                                     },
-                            // Zero-arg form: the length lives in the type
-                            // annotation (outside the interpreter's value
-                            // surface) - unsupported surface family.
-                            None => {
-                                return InterpResult::Trap(
+                                    // Zero-arg form: the length lives in the type
+                                    // annotation (outside the interpreter's value
+                                    // surface) - unsupported surface family.
+                                    None => {
+                                        return InterpResult::Trap(
                                     "unsupported: Array.zeroed() without a length argument (type-annotated form)".to_string(),
                                 );
-                            }
-                        };
-                                return InterpResult::Value(Value::Array(Rc::new(RefCell::new(vec![Value::Int(0); n]))));
+                                    }
+                                };
+                                return InterpResult::Value(Value::Array(Rc::new(RefCell::new(
+                                    vec![Value::Int(0); n],
+                                ))));
                             }
                         }
                     }
@@ -913,7 +956,9 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                             if off >= size {
                                 return InterpResult::Trap(format!(
                                     "MMIO offset {} out of window [{}..{})",
-                                    off, base, base + size as i64
+                                    off,
+                                    base,
+                                    base + size as i64
                                 ));
                             }
                             let addr = base + off as i64;
@@ -955,8 +1000,10 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 // callee is a field access on an atomic cell
                 // (elaboration E21: p.op(a) lowers to atomic(ord, op, p, a)).
                 if let Expr::Field(recv_expr, method, _) = callee.as_ref() {
-                    if matches!(method.as_str(), "load" | "store" | "fetch_add" | "fetch_or" | "fetch_sub")
-                    {
+                    if matches!(
+                        method.as_str(),
+                        "load" | "store" | "fetch_add" | "fetch_or" | "fetch_sub"
+                    ) {
                         let recv = match self.eval_expr(recv_expr) {
                             InterpResult::Value(v) => v,
                             other => return other,
@@ -977,7 +1024,11 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 }
                 // If callee is a simple variable name, look up in functions table
                 let func_name = if let Expr::Var(path) = callee.as_ref() {
-                    if path.len() == 1 { Some(path[0].clone()) } else { None }
+                    if path.len() == 1 {
+                        Some(path[0].clone())
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
@@ -1064,7 +1115,11 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                         if idx_int < borrowed.len() {
                             InterpResult::Value(borrowed[idx_int].clone())
                         } else {
-                            InterpResult::Trap(format!("array index {} out of bounds (len {})", idx_int, borrowed.len()))
+                            InterpResult::Trap(format!(
+                                "array index {} out of bounds (len {})",
+                                idx_int,
+                                borrowed.len()
+                            ))
                         }
                     }
                     Value::Slice { data, start, end } => {
@@ -1247,7 +1302,12 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                             // Shorthand: field name is also a variable
                             match self.state.env.get(&fi.name) {
                                 Some(v) => v.clone(),
-                                None => return InterpResult::Trap(format!("unknown field/variable `{}`", fi.name)),
+                                None => {
+                                    return InterpResult::Trap(format!(
+                                        "unknown field/variable `{}`",
+                                        fi.name
+                                    ))
+                                }
                             }
                         }
                     };
@@ -1275,7 +1335,12 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                 }
                 InterpResult::Value(Value::Array(Rc::new(RefCell::new(vals))))
             }
-            Expr::If { cond, then_blk, else_blk, .. } => {
+            Expr::If {
+                cond,
+                then_blk,
+                else_blk,
+                ..
+            } => {
                 let cond_val = match self.eval_expr(cond) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -1294,9 +1359,7 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                     // stmts then evaluate the block tail (the nested
                     // if), mirroring the BlockStmt handling.
                     let r = self.exec_block(&else_blk.stmts);
-                    if let (Some(tail), InterpResult::Value(Value::Unit)) =
-                        (&else_blk.tail, &r)
-                    {
+                    if let (Some(tail), InterpResult::Value(Value::Unit)) = (&else_blk.tail, &r) {
                         self.eval_expr(tail)
                     } else {
                         r
@@ -1320,11 +1383,7 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                     let cond_bool = match cond_val {
                         Value::Bool(b) => b,
                         Value::Int(n) => n != 0,
-                        _ => {
-                            return InterpResult::Trap(
-                                "while condition is not bool".to_string(),
-                            )
-                        }
+                        _ => return InterpResult::Trap("while condition is not bool".to_string()),
                     };
                     if !cond_bool {
                         break;
@@ -1388,8 +1447,20 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
                     "+" => a.checked_add(*b),
                     "-" => a.checked_sub(*b),
                     "*" => a.checked_mul(*b),
-                    "/" => if *b == 0 { None } else { a.checked_div(*b) },
-                    "%" => if *b == 0 { None } else { a.checked_rem(*b) },
+                    "/" => {
+                        if *b == 0 {
+                            None
+                        } else {
+                            a.checked_div(*b)
+                        }
+                    }
+                    "%" => {
+                        if *b == 0 {
+                            None
+                        } else {
+                            a.checked_rem(*b)
+                        }
+                    }
                     "<<" => a.checked_shl(*b as u32),
                     ">>" => a.checked_shr(*b as u32),
                     "&" => Some(a & b),
@@ -1423,7 +1494,9 @@ fn call_atomic(&mut self, method: &str, cell: &Rc<RefCell<i64>>, args: Vec<Value
             }
             _ => InterpResult::Trap(format!(
                 "type mismatch in binary op `{}`: {} vs {}",
-                op, lv.ty(), rv.ty()
+                op,
+                lv.ty(),
+                rv.ty()
             )),
         }
     }
@@ -1472,7 +1545,10 @@ fn convert_lit(lit: &frontend::Literal) -> Value {
 fn ty_name(t: &FTy) -> String {
     match t {
         FTy::Mode(_, inner) => ty_name(inner),
-        FTy::Tuple(tys) => format!("({})", tys.iter().map(ty_name).collect::<Vec<_>>().join(", ")),
+        FTy::Tuple(tys) => format!(
+            "({})",
+            tys.iter().map(ty_name).collect::<Vec<_>>().join(", ")
+        ),
         FTy::Fn { .. } => "Fn".to_string(),
         FTy::Path { segments, .. } => segments.join("."),
     }
@@ -1486,10 +1562,7 @@ fn ty_name(t: &FTy) -> String {
 /// Returns (checker_accepts, interp_result) for comparison.
 pub fn differential_test(src: &str) -> (bool, InterpResult) {
     // Check with checker
-    let report = crate::surface::check_source(
-        src,
-        crate::surface::CheckOptions::default(),
-    );
+    let report = crate::surface::check_source(src, crate::surface::CheckOptions::default());
     let checker_accepts = report.ok();
 
     // Run with interpreter
@@ -1539,11 +1612,44 @@ pub fn check_agreement(src: &str) -> Result<(), String> {
 /// resolution failures on the F0 dynamic surface.
 fn is_type_namespace_value(name: &str, state: &InterpState) -> bool {
     const BUILTIN_TYPES: &[&str] = &[
-        "Unit", "Int", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
-        "USize", "Isize", "F32", "F64", "Bool", "Char", "Str", "Slice",
-        "Buffer", "Option", "Result", "Box", "Array", "Error", "AllocError",
-        "Alloc", "Region", "Heap", "Cap", "Sys", "I2cDev", "Mmio", "DmaToken",
-        "SensorState", "Sample", "IntRegs", "Atomic", "Order",
+        "Unit",
+        "Int",
+        "I8",
+        "I16",
+        "I32",
+        "I64",
+        "U8",
+        "U16",
+        "U32",
+        "U64",
+        "USize",
+        "Isize",
+        "F32",
+        "F64",
+        "Bool",
+        "Char",
+        "Str",
+        "Slice",
+        "Buffer",
+        "Option",
+        "Result",
+        "Box",
+        "Array",
+        "Error",
+        "AllocError",
+        "Alloc",
+        "Region",
+        "Heap",
+        "Cap",
+        "Sys",
+        "I2cDev",
+        "Mmio",
+        "DmaToken",
+        "SensorState",
+        "Sample",
+        "IntRegs",
+        "Atomic",
+        "Order",
     ];
     if state.structs.contains_key(name) || state.enums.contains_key(name) {
         return true;
@@ -1642,7 +1748,10 @@ pub fn differential_report(src: &str) -> DiffOutcome {
 /// before checking; the diff face must do the same or the trust
 /// family misclassifies - e.g. the accept twin with a matching lock
 /// would show checker=reject without it).
-pub fn differential_report_with_lock(src: &str, lock_path: Option<&std::path::Path>) -> DiffOutcome {
+pub fn differential_report_with_lock(
+    src: &str,
+    lock_path: Option<&std::path::Path>,
+) -> DiffOutcome {
     let mut options = crate::surface::CheckOptions::default();
     options.trusted_lock_path = lock_path.map(|p| p.to_path_buf());
     let report = crate::surface::check_source(src, options);
@@ -1661,20 +1770,14 @@ pub fn differential_report_with_lock(src: &str, lock_path: Option<&std::path::Pa
         Err(_) => {
             // The checker also reports E-LS-PARSE for this source (it uses
             // the same frontend first), so both engines reject: agree.
-            (
-                false,
-                "trap:parse error".to_string(),
-                None,
-            )
+            (false, "trap:parse error".to_string(), None)
         }
         Ok(program) => {
             let mut interp = Interpreter::new();
             match entry_name(&program) {
                 None => (false, String::new(), Some(Vacuous::NoEntry)),
                 Some(entry) => match interp.run(&program) {
-                    InterpResult::Value(v) => {
-                        (true, format!("ok:{}", v.ty()), None)
-                    }
+                    InterpResult::Value(v) => (true, format!("ok:{}", v.ty()), None),
                     InterpResult::Diverge => (true, "diverge".to_string(), None),
                     InterpResult::Trap(msg) => {
                         if msg.starts_with("unsupported") {
@@ -1745,7 +1848,8 @@ pub fn selftest() -> Result<(), String> {
     }
 
     // Test 3: struct literal + field access
-    let src = "struct Point { x: Int, y: Int } fn main() { let p = Point { x: 1, y: 2 }; let a = p.x; }";
+    let src =
+        "struct Point { x: Int, y: Int } fn main() { let p = Point { x: 1, y: 2 }; let a = p.x; }";
     let program = crate::frontend::parse(src).map_err(|e| e.message)?;
     let mut interp = Interpreter::new();
     let result = interp.run(&program);

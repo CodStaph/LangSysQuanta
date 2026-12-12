@@ -79,7 +79,9 @@ impl FixIt {
             FixIt::AddAnnotation { ty, .. } => format!("add type annotation `{}`", ty),
             FixIt::AddMut { .. } => "add `mut` to allow reassignment".to_string(),
             FixIt::CopyValue { .. } => "copy the value instead of moving".to_string(),
-            FixIt::PromoteToHeap { .. } => "allocate in `heap` instead of the local region".to_string(),
+            FixIt::PromoteToHeap { .. } => {
+                "allocate in `heap` instead of the local region".to_string()
+            }
             FixIt::NarrowRegion { .. } => "narrow the region scope or copy the value".to_string(),
             FixIt::AddRequires { clause, .. } => format!("add `requires {}`", clause),
             FixIt::AddDefer { .. } => "add `defer` for cleanup".to_string(),
@@ -115,7 +117,10 @@ impl StructuredDiagnostic {
     pub fn from_diagnostic(d: &Diagnostic) -> Self {
         // Try to parse the fix-it text into a structured FixIt.
         // If parsing fails, keep None (no structured patch).
-        let fixit = d.fixit.as_deref().and_then(|text| parse_fixit_text(text, d.span));
+        let fixit = d
+            .fixit
+            .as_deref()
+            .and_then(|text| parse_fixit_text(text, d.span));
         Self {
             code: d.code,
             span: d.span,
@@ -149,7 +154,10 @@ fn parse_fixit_text(text: &str, span: Span) -> Option<FixIt> {
     } else if t.contains("narrow") || t.contains("scope") {
         Some(FixIt::NarrowRegion { span })
     } else if t.contains("requires") {
-        Some(FixIt::AddRequires { clause: text.to_string(), span })
+        Some(FixIt::AddRequires {
+            clause: text.to_string(),
+            span,
+        })
     } else if t.contains("defer") {
         Some(FixIt::AddDefer { span })
     } else if t.contains("recover") {
@@ -242,11 +250,7 @@ impl DiagnosticBudget {
 /// Minimal SARIF 2.1.0 output for `ls check --format=sarif`.
 /// Produces a JSON document that third-party tools can parse.
 /// Implemented manually (no serde_json dependency).
-pub fn render_sarif(
-    diagnostics: &[Diagnostic],
-    src: &str,
-    file_path: &str,
-) -> String {
+pub fn render_sarif(diagnostics: &[Diagnostic], src: &str, file_path: &str) -> String {
     render_sarif_with_warnings(diagnostics, &[], src, file_path)
 }
 
@@ -303,20 +307,48 @@ fn escape_json(s: &str) -> String {
 pub fn selftest() -> Result<(), String> {
     // Fix-It validation: none should suggest unsafe/cap/ffi
     let fixes = vec![
-        FixIt::AddAnnotation { ty: "Int".to_string(), span: Span::new(0, 0) },
-        FixIt::AddMut { span: Span::new(0, 0) },
-        FixIt::CopyValue { span: Span::new(0, 0) },
-        FixIt::PromoteToHeap { span: Span::new(0, 0) },
-        FixIt::NarrowRegion { span: Span::new(0, 0) },
-        FixIt::AddRequires { clause: "x > 0".to_string(), span: Span::new(0, 0) },
-        FixIt::AddDefer { span: Span::new(0, 0) },
-        FixIt::UseRecover { span: Span::new(0, 0) },
-        FixIt::FixName { old: "haed".to_string(), span: Span::new(0, 0) },
-        FixIt::AddDecl { name: "p".to_string(), span: Span::new(0, 0) },
-        FixIt::RemoveOp { what: "`?`".to_string(), span: Span::new(0, 0) },
+        FixIt::AddAnnotation {
+            ty: "Int".to_string(),
+            span: Span::new(0, 0),
+        },
+        FixIt::AddMut {
+            span: Span::new(0, 0),
+        },
+        FixIt::CopyValue {
+            span: Span::new(0, 0),
+        },
+        FixIt::PromoteToHeap {
+            span: Span::new(0, 0),
+        },
+        FixIt::NarrowRegion {
+            span: Span::new(0, 0),
+        },
+        FixIt::AddRequires {
+            clause: "x > 0".to_string(),
+            span: Span::new(0, 0),
+        },
+        FixIt::AddDefer {
+            span: Span::new(0, 0),
+        },
+        FixIt::UseRecover {
+            span: Span::new(0, 0),
+        },
+        FixIt::FixName {
+            old: "haed".to_string(),
+            span: Span::new(0, 0),
+        },
+        FixIt::AddDecl {
+            name: "p".to_string(),
+            span: Span::new(0, 0),
+        },
+        FixIt::RemoveOp {
+            what: "`?`".to_string(),
+            span: Span::new(0, 0),
+        },
     ];
     for f in &fixes {
-        f.validate().map_err(|e| format!("fix-it {} should be valid: {}", f, e))?;
+        f.validate()
+            .map_err(|e| format!("fix-it {} should be valid: {}", f, e))?;
     }
 
     // DoD4 round: the new patterns must parse into structured patches
@@ -337,7 +369,9 @@ pub fn selftest() -> Result<(), String> {
     // MUST reject it, and that refusal is what the checker reports as
     // W-LS-FIXIT-UNSAFE (never machine-applicable). It must still parse
     // into a structured FixIt so the refusal is observable.
-    let refused = FixIt::WrapUnsafe { span: Span::new(0, 0) };
+    let refused = FixIt::WrapUnsafe {
+        span: Span::new(0, 0),
+    };
     if refused.validate().is_ok() {
         return Err("WrapUnsafe must be rejected by validate() (LS-P17)".into());
     }

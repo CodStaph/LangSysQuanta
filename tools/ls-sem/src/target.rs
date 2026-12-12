@@ -176,13 +176,27 @@ pub fn selftest() -> Result<(), String> {
     if win.model.char_signed != true {
         return Err("x86_64-windows char must be signed".into());
     }
-    if validate_config(win, Some(FloatAbi::Hard), Some(Atomics::U64), Some(Endian::Little)).is_err() {
+    if validate_config(
+        win,
+        Some(FloatAbi::Hard),
+        Some(Atomics::U64),
+        Some(Endian::Little),
+    )
+    .is_err()
+    {
         return Err("x86_64-windows rejected a legal config".into());
     }
     // Soft float on a hard-float target is a legal LOWERING (the rule:
     // may lower, never raise) - assert the reverse direction instead:
     // big-endian on a little-endian target is rejected.
-    if validate_config(win, Some(FloatAbi::Hard), Some(Atomics::U64), Some(Endian::Big)).is_ok() {
+    if validate_config(
+        win,
+        Some(FloatAbi::Hard),
+        Some(Atomics::U64),
+        Some(Endian::Big),
+    )
+    .is_ok()
+    {
         return Err("x86_64-windows accepted big endian (capability raise)".into());
     }
     validate_config(

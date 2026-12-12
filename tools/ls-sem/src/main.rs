@@ -5,9 +5,9 @@ use std::process::ExitCode;
 
 use ls_sem::abi::{layout, map_scalar, CType};
 use ls_sem::cap_context::{Capability, Knobs, Module, ModuleTree};
-use ls_sem::surface::{check_source, line_col, CheckOptions};
-use ls_sem::frontend;
 use ls_sem::codegen;
+use ls_sem::frontend;
+use ls_sem::surface::{check_source, line_col, CheckOptions};
 use ls_sem::target::{all, by_triple};
 use ls_sem::{demo_bad, selftest};
 
@@ -53,7 +53,10 @@ fn main() -> ExitCode {
         };
         let lock = ls_sem::trust::read_lock(&path).unwrap_or_default();
         let report = ls_sem::trust::audit(&src, &lock);
-        println!("ls audit: {} entries, source hash {}", report.entries, report.source);
+        println!(
+            "ls audit: {} entries, source hash {}",
+            report.entries, report.source
+        );
         if report.mismatches.is_empty() {
             println!("ls audit: PASS (all content hashes match)");
         } else {
@@ -472,7 +475,11 @@ fn main() -> ExitCode {
             };
             println!(
                 "diff: checker={} interp={} vacuous={} agree={} codes={} detail=\"{}\"",
-                if o.checker_accepts { "accept" } else { "reject" },
+                if o.checker_accepts {
+                    "accept"
+                } else {
+                    "reject"
+                },
                 if o.interp_accepts { "ok" } else { "trap" },
                 vac,
                 agree,

@@ -148,21 +148,15 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                 if next == 'x' || next == 'X' {
                     i += 2;
                     let hex_start = i;
-                    while i < bytes.len()
-                        && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_')
-                    {
+                    while i < bytes.len() && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_') {
                         i += 1;
                     }
                     if i == hex_start {
-                        return Err(parse_err(
-                            Span::new(start, i),
-                            "hex literal has no digits",
-                        ));
+                        return Err(parse_err(Span::new(start, i), "hex literal has no digits"));
                     }
                     let text = &src[hex_start..i].replace('_', "");
-                    let val = i64::from_str_radix(&text, 16).map_err(|_| {
-                        parse_err(Span::new(start, i), "hex literal out of range")
-                    })?;
+                    let val = i64::from_str_radix(&text, 16)
+                        .map_err(|_| parse_err(Span::new(start, i), "hex literal out of range"))?;
                     out.push(Token {
                         kind: TokKind::Int(val),
                         span: Span::new(start, i),
@@ -172,7 +166,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                 if next == 'b' || next == 'B' {
                     i += 2;
                     let bin_start = i;
-                    while i < bytes.len() && (bytes[i] == b'0' || bytes[i] == b'1' || bytes[i] == b'_')
+                    while i < bytes.len()
+                        && (bytes[i] == b'0' || bytes[i] == b'1' || bytes[i] == b'_')
                     {
                         i += 1;
                     }
@@ -200,7 +195,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                 i += 1;
             }
             // Check for float: digits . digits [exponent]
-            if i < bytes.len() && bytes[i] == b'.' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit()
+            if i < bytes.len()
+                && bytes[i] == b'.'
+                && i + 1 < bytes.len()
+                && bytes[i + 1].is_ascii_digit()
             {
                 i += 1; // skip '.'
                 while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
@@ -217,9 +215,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                     }
                 }
                 let text = src[dec_start..i].replace('_', "");
-                let val: f64 = text.parse().map_err(|_| {
-                    parse_err(Span::new(start, i), "float literal out of range")
-                })?;
+                let val: f64 = text
+                    .parse()
+                    .map_err(|_| parse_err(Span::new(start, i), "float literal out of range"))?;
                 out.push(Token {
                     kind: TokKind::Float(val),
                     span: Span::new(start, i),
@@ -228,9 +226,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
             }
             // Integer
             let text = &src[dec_start..i].replace('_', "");
-            let val = text.parse::<i64>().map_err(|_| {
-                parse_err(Span::new(start, i), "integer literal out of range")
-            })?;
+            let val = text
+                .parse::<i64>()
+                .map_err(|_| parse_err(Span::new(start, i), "integer literal out of range"))?;
             out.push(Token {
                 kind: TokKind::Int(val),
                 span: Span::new(start, i),
@@ -275,10 +273,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                     continue;
                 }
                 if c == '\n' {
-                    return Err(parse_err(
-                        Span::new(start, i),
-                        "newline in string literal",
-                    ));
+                    return Err(parse_err(Span::new(start, i), "newline in string literal"));
                 }
                 value.push(c);
                 i += c.len_utf8();
@@ -300,19 +295,13 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
         if ch == '\'' {
             i += 1;
             if i >= bytes.len() {
-                return Err(parse_err(
-                    Span::new(start, i),
-                    "unterminated char literal",
-                ));
+                return Err(parse_err(Span::new(start, i), "unterminated char literal"));
             }
             let c = src[i..].chars().next().unwrap();
             if c == '\\' {
                 i += 1;
                 if i >= bytes.len() {
-                    return Err(parse_err(
-                        Span::new(start, i),
-                        "unterminated char escape",
-                    ));
+                    return Err(parse_err(Span::new(start, i), "unterminated char escape"));
                 }
                 let esc = src[i..].chars().next().unwrap();
                 i += esc.len_utf8();
@@ -332,10 +321,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                     }
                 };
                 if i >= bytes.len() || src[i..].chars().next().unwrap() != '\'' {
-                    return Err(parse_err(
-                        Span::new(start, i),
-                        "unterminated char literal",
-                    ));
+                    return Err(parse_err(Span::new(start, i), "unterminated char literal"));
                 }
                 i += 1;
                 out.push(Token {
@@ -346,23 +332,14 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
             }
             // Non-escaped char
             if c == '\'' {
-                return Err(parse_err(
-                    Span::new(start, i + 1),
-                    "empty char literal",
-                ));
+                return Err(parse_err(Span::new(start, i + 1), "empty char literal"));
             }
             if c == '\n' {
-                return Err(parse_err(
-                    Span::new(start, i),
-                    "newline in char literal",
-                ));
+                return Err(parse_err(Span::new(start, i), "newline in char literal"));
             }
             i += c.len_utf8();
             if i >= bytes.len() || src[i..].chars().next().unwrap() != '\'' {
-                return Err(parse_err(
-                    Span::new(start, i),
-                    "unterminated char literal",
-                ));
+                return Err(parse_err(Span::new(start, i), "unterminated char literal"));
             }
             i += 1;
             out.push(Token {
@@ -402,8 +379,24 @@ pub fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
         if let Some(p) = two {
             if matches!(
                 p,
-                "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "+=" | "-=" | "*=" | "/="
-                    | "%=" | "&=" | "|=" | "^=" | "<<" | ">>" | ".." | "=>"
+                "->" | "=="
+                    | "!="
+                    | "<="
+                    | ">="
+                    | "&&"
+                    | "||"
+                    | "+="
+                    | "-="
+                    | "*="
+                    | "/="
+                    | "%="
+                    | "&="
+                    | "|="
+                    | "^="
+                    | "<<"
+                    | ">>"
+                    | ".."
+                    | "=>"
             ) {
                 i += 2;
                 out.push(Token {
@@ -461,7 +454,10 @@ pub enum Item {
         attrs: Vec<Attr>,
         span: Span,
     },
-    Profile { kind: ProfileKind, span: Span },
+    Profile {
+        kind: ProfileKind,
+        span: Span,
+    },
     Struct(StructDef),
     Enum(EnumDef),
     Union(UnionDef),
@@ -1160,10 +1156,7 @@ impl<'a> Parser<'a> {
         let t = self.peek();
         Err(parse_err(
             t.span,
-            format!(
-                "expected top-level item, found {}",
-                self.describe(&t.kind)
-            ),
+            format!("expected top-level item, found {}", self.describe(&t.kind)),
         ))
     }
 
@@ -1180,10 +1173,7 @@ impl<'a> Parser<'a> {
                 TokKind::Ident(s) => s,
                 _ => {
                     let t = self.peek();
-                    return Err(parse_err(
-                        t.span,
-                        "expected attribute name after `#[`",
-                    ));
+                    return Err(parse_err(t.span, "expected attribute name after `#[`"));
                 }
             };
             let attr_start = hash_span.start;
@@ -1224,7 +1214,12 @@ impl<'a> Parser<'a> {
     fn parse_attr_arg(&mut self) -> Result<AttrArg, ParseError> {
         let span_start = self.peek().span.start;
         let name = if (self.at_ident("requires") || matches!(self.peek().kind, TokKind::Ident(_)))
-            && self.toks.get(self.pos + 1).map(|t| t.kind.clone()).map(|k| matches!(k, TokKind::Punct(s) if s == "=")).unwrap_or(false)
+            && self
+                .toks
+                .get(self.pos + 1)
+                .map(|t| t.kind.clone())
+                .map(|k| matches!(k, TokKind::Punct(s) if s == "="))
+                .unwrap_or(false)
         {
             let name_tok = self.bump();
             self.bump(); // =
@@ -1232,7 +1227,9 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let value = if matches!(self.peek().kind, TokKind::Ident(_)) || self.at_punct("(") || self.at_punct("[")
+        let value = if matches!(self.peek().kind, TokKind::Ident(_))
+            || self.at_punct("(")
+            || self.at_punct("[")
         {
             AttrArgValue::Ty(self.parse_ty()?)
         } else {
@@ -1319,7 +1316,10 @@ impl<'a> Parser<'a> {
             if !self.at_punct(")") {
                 loop {
                     let ty = self.parse_ty()?;
-                    fields.push(Field::Tuple { ty, span: Span::new(self.peek().span.start, self.peek().span.start) });
+                    fields.push(Field::Tuple {
+                        ty,
+                        span: Span::new(self.peek().span.start, self.peek().span.start),
+                    });
                     if self.eat_punct(",") {
                         if self.at_punct(")") {
                             break;
@@ -1560,7 +1560,11 @@ impl<'a> Parser<'a> {
         let body = if self.at_punct("{") {
             self.parse_block()?
         } else {
-            Block { stmts: vec![], tail: None, span: Span::new(0, 0) }
+            Block {
+                stmts: vec![],
+                tail: None,
+                span: Span::new(0, 0),
+            }
         };
         Ok(Item::Fn(FnDef {
             is_unsafe,
@@ -1905,9 +1909,15 @@ impl<'a> Parser<'a> {
 
     fn parse_ty(&mut self) -> Result<Ty, ParseError> {
         // mode ty: val[T], ref[T], box[T], iso[T], shared[T], rawptr[T], atom[T], uniq[T], frozen[T]
-        let mode = if self.at_ident("val") || self.at_ident("ref") || self.at_ident("box")
-            || self.at_ident("iso") || self.at_ident("shared") || self.at_ident("rawptr")
-            || self.at_ident("atom") || self.at_ident("uniq") || self.at_ident("frozen")
+        let mode = if self.at_ident("val")
+            || self.at_ident("ref")
+            || self.at_ident("box")
+            || self.at_ident("iso")
+            || self.at_ident("shared")
+            || self.at_ident("rawptr")
+            || self.at_ident("atom")
+            || self.at_ident("uniq")
+            || self.at_ident("frozen")
         {
             let kind = match self.bump().kind {
                 TokKind::Ident(s) if s == "val" => ModeKind::Val,
@@ -2116,7 +2126,11 @@ impl<'a> Parser<'a> {
             while self.at_punct(".") || self.at_punct("..") {
                 self.bump();
             }
-            return Ok(Stmt::ExprStmt(Expr::Lit(Literal::Unit), Span::new(0, 0), false));
+            return Ok(Stmt::ExprStmt(
+                Expr::Lit(Literal::Unit),
+                Span::new(0, 0),
+                false,
+            ));
         }
         // let stmt
         if self.at_ident("let") {
@@ -2151,7 +2165,10 @@ impl<'a> Parser<'a> {
             let start = self.peek().span.start;
             self.bump(); // comptime
             let body = self.parse_block()?;
-            return Ok(Stmt::ComptimeBlock(Box::new(body), Span::new(start, self.peek().span.start)));
+            return Ok(Stmt::ComptimeBlock(
+                Box::new(body),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         // static item as statement
         if self.at_ident("static") {
@@ -2162,8 +2179,11 @@ impl<'a> Parser<'a> {
 
         // expr stmt or block stmt
         // Check if this is a block_expr (if/while/for/loop/match) without ;
-        if self.at_ident("if") || self.at_ident("while") || self.at_ident("for")
-            || self.at_ident("loop") || self.at_ident("match")
+        if self.at_ident("if")
+            || self.at_ident("while")
+            || self.at_ident("for")
+            || self.at_ident("loop")
+            || self.at_ident("match")
         {
             let start = self.peek().span.start;
             let block_expr = self.parse_block_expr()?;
@@ -2186,11 +2206,19 @@ impl<'a> Parser<'a> {
         let expr = self.parse_expr()?;
         if self.at_punct(";") {
             self.bump();
-            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start), true))
+            Ok(Stmt::ExprStmt(
+                expr,
+                Span::new(self.peek().span.start, self.peek().span.start),
+                true,
+            ))
         } else {
             // No semicolon: this is a tail expression candidate
             // Return as ExprStmt without ;, parse_block will extract it as tail
-            Ok(Stmt::ExprStmt(expr, Span::new(self.peek().span.start, self.peek().span.start), false))
+            Ok(Stmt::ExprStmt(
+                expr,
+                Span::new(self.peek().span.start, self.peek().span.start),
+                false,
+            ))
         }
     }
 
@@ -2297,7 +2325,10 @@ impl<'a> Parser<'a> {
             let t = self.peek();
             Err(parse_err(
                 t.span,
-                format!("expected block expression, found {}", self.describe(&t.kind)),
+                format!(
+                    "expected block expression, found {}",
+                    self.describe(&t.kind)
+                ),
             ))
         }
     }
@@ -2436,7 +2467,10 @@ impl<'a> Parser<'a> {
             self.bump(); // (
             let p = self.parse_pattern()?;
             self.expect_punct(")")?;
-            return Ok(Pattern::Paren(Box::new(p), Span::new(self.peek().span.start, self.peek().span.start)));
+            return Ok(Pattern::Paren(
+                Box::new(p),
+                Span::new(self.peek().span.start, self.peek().span.start),
+            ));
         }
         // literal or variant pattern
         if matches!(self.peek().kind, TokKind::Int(_))
@@ -2766,7 +2800,11 @@ impl<'a> Parser<'a> {
                 mutable,
                 place: Box::new(value),
                 alias: String::new(),
-                body: Box::new(Block { stmts: vec![], tail: None, span: Span::new(start, start) }),
+                body: Box::new(Block {
+                    stmts: vec![],
+                    tail: None,
+                    span: Span::new(start, start),
+                }),
                 span: Span::new(start, self.peek().span.start),
             });
         }
@@ -2820,17 +2858,10 @@ impl<'a> Parser<'a> {
                 } else if let TokKind::Ident(s) = &self.peek().kind {
                     let s = s.clone();
                     self.bump();
-                    expr = Expr::Field(
-                        Box::new(expr),
-                        s,
-                        Span::new(start, self.peek().span.start),
-                    );
+                    expr = Expr::Field(Box::new(expr), s, Span::new(start, self.peek().span.start));
                 } else {
                     let t = self.peek();
-                    return Err(parse_err(
-                        t.span,
-                        "expected field name or index after `.`",
-                    ));
+                    return Err(parse_err(t.span, "expected field name or index after `.`"));
                 }
             } else if self.at_punct("[") {
                 // Index
@@ -2847,10 +2878,7 @@ impl<'a> Parser<'a> {
                 // Try
                 let start = self.peek().span.start;
                 self.bump();
-                expr = Expr::Try(
-                    Box::new(expr),
-                    Span::new(start, self.peek().span.start),
-                );
+                expr = Expr::Try(Box::new(expr), Span::new(start, self.peek().span.start));
             } else {
                 break;
             }
@@ -2929,7 +2957,10 @@ impl<'a> Parser<'a> {
             let start = self.peek().span.start;
             self.bump(); // recover
             let body = self.parse_block()?;
-            return Ok(Expr::Recover(Box::new(body), Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Recover(
+                Box::new(body),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_ident("borrow") {
             let start = self.peek().span.start;
@@ -2951,13 +2982,19 @@ impl<'a> Parser<'a> {
             let start = self.peek().span.start;
             self.bump(); // freeze
             let place = self.parse_postfix()?;
-            return Ok(Expr::Freeze(Box::new(place), Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Freeze(
+                Box::new(place),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_ident("comptime") {
             let start = self.peek().span.start;
             self.bump(); // comptime
             let expr = self.parse_postfix()?;
-            return Ok(Expr::Comptime(Box::new(expr), Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Comptime(
+                Box::new(expr),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_punct("|") {
             // Closure
@@ -2985,24 +3022,36 @@ impl<'a> Parser<'a> {
         if self.at_ident("return") {
             let start = self.peek().span.start;
             self.bump(); // return
-            let value = if self.at_punct(";") || self.at_punct("}") || matches!(self.peek().kind, TokKind::Eof) {
+            let value = if self.at_punct(";")
+                || self.at_punct("}")
+                || matches!(self.peek().kind, TokKind::Eof)
+            {
                 None
             } else {
                 Some(Box::new(self.parse_expr()?))
             };
-            return Ok(Expr::Return(value, Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Return(
+                value,
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_ident("move") {
             let start = self.peek().span.start;
             self.bump(); // move
             let expr = self.parse_expr()?;
-            return Ok(Expr::Move(Box::new(expr), Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Move(
+                Box::new(expr),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_ident("spawn") {
             let start = self.peek().span.start;
             self.bump(); // spawn
             let expr = self.parse_expr()?;
-            return Ok(Expr::Spawn(Box::new(expr), Span::new(start, self.peek().span.start)));
+            return Ok(Expr::Spawn(
+                Box::new(expr),
+                Span::new(start, self.peek().span.start),
+            ));
         }
         if self.at_ident("asm") {
             return self.parse_asm();
@@ -3024,9 +3073,15 @@ impl<'a> Parser<'a> {
         if self.block_allowed && matches!(self.peek().kind, TokKind::Ident(_)) {
             // Check for struct literal: look ahead for { after path
             let save_pos = self.pos;
-            let mode = if self.at_ident("val") || self.at_ident("ref") || self.at_ident("box")
-                || self.at_ident("iso") || self.at_ident("shared") || self.at_ident("rawptr")
-                || self.at_ident("atom") || self.at_ident("uniq") || self.at_ident("frozen")
+            let mode = if self.at_ident("val")
+                || self.at_ident("ref")
+                || self.at_ident("box")
+                || self.at_ident("iso")
+                || self.at_ident("shared")
+                || self.at_ident("rawptr")
+                || self.at_ident("atom")
+                || self.at_ident("uniq")
+                || self.at_ident("frozen")
             {
                 let kind = match self.bump().kind {
                     TokKind::Ident(s) if s == "val" => ModeKind::Val,
@@ -3092,7 +3147,9 @@ impl<'a> Parser<'a> {
             if self.at_punct(",") {
                 let mut items = vec![first];
                 while self.eat_punct(",") {
-                    if self.at_punct(")") { break; }
+                    if self.at_punct(")") {
+                        break;
+                    }
                     items.push(self.parse_expr()?);
                 }
                 self.expect_punct(")")?;
@@ -3256,7 +3313,9 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Expr::Lit(lit) => match lit {
-                Literal::Unit | Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => Span::new(0, 0),
+                Literal::Unit | Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => {
+                    Span::new(0, 0)
+                }
                 Literal::Str(_) => Span::new(0, 0),
                 Literal::Char(_) => Span::new(0, 0),
             },

@@ -125,7 +125,10 @@ pub fn verify(
             continue;
         }
         if e.content_hash.is_empty() {
-            return Some("trusted.lock entry for this function has an empty content_hash (failure-closed)".to_string());
+            return Some(
+                "trusted.lock entry for this function has an empty content_hash (failure-closed)"
+                    .to_string(),
+            );
         }
         if e.content_hash != want {
             return Some(format!(

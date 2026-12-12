@@ -1026,11 +1026,18 @@ fn store_site_dispatches_ref_lifetime_escape() {
     assert!(d.message.contains("store:"), "{}", d.message);
     // the region-escape code must not double-fire for the same site
     assert!(
-        !report.diagnostics.iter().any(|d| d.code == "E-LS-REGION-ESCAPE"),
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "E-LS-REGION-ESCAPE"),
         "E-LS-REGION-ESCAPE must not double-fire: {:?}",
         report.diagnostics
     );
-    assert!(d.fixit.as_deref().unwrap_or_default().contains("longer-lived"));
+    assert!(d
+        .fixit
+        .as_deref()
+        .unwrap_or_default()
+        .contains("longer-lived"));
 }
 
 #[test]
