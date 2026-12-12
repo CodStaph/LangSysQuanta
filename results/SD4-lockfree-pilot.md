@@ -1,6 +1,7 @@
 # SD4 · 无锁队列试点（原子序/共享可见性模拟）——批次报告
 
 > **任务**：SD4（[`08-S0dprime-执行计划.md`](../08-S0dprime-执行计划.md) §1 第四里程碑；试点一：无锁队列，`00 §9` 冻结面，R6/R8）；
+> commit：`ba3fffa`（G5-07 证据绑定）。
 > REQ 锚 **REQ-004**（`E-LS-RACE` R6/R8 面，任务号 **SD4** 经 REQ-registry 承接任务列在册）。
 > **实现提交**：`ba3fffa`（feat，10 文件——含 red-timing G4-07 同批补登的机器面负例 `E-LS-RACE-lockfree-plain-access.ls`）。
 > **交付日**：2026-12-11（solo）。

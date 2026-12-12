@@ -3,6 +3,7 @@
 > **任务**：SD6（[`08-S0dprime-执行计划.md`](../08-S0dprime-执行计划.md) §1 第六里程碑；试点三：MMIO 驱动，`00 §9` 冻结面，GS1 D-GS1-2 已登记 rust-ref）；
 > REQ 锚 **REQ-007**（`E-LS-TYPE` UB-11 面，任务号 **SD6** 经 REQ-registry 承接任务列在册）。
 > **实现提交**：`24a4d1a`（feat，9 文件——含 red-timing G4-07 同批补登的机器面负例 `E-LS-TYPE-mmio-non-window.ls`）。
+> commit：`24a4d1a`（G5-07 证据绑定）。
 > **交付日**：2026-12-11（solo）。
 > **上位契约**：`spec/ub.md §3` UB-11（MMIO 别名：typed `Mmio[T]` 访问不可别名 UB）／`00 §9`（`Mmio[T]` 类型＋load/store 内建）／07 §3.3（试点三：MMIO 驱动，R4）／GS1 #18。
 

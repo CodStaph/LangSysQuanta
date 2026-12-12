@@ -1,4 +1,5 @@
 # S2 收官评审（`10-S2-执行计划.md` §4 DoD 六条逐条核＋§5 枪毙条件核）
+> commit：`7cba30f`（G5-07 证据绑定）。
 
 评审日期：2026-12-12。评审对象：S2-1～S2-6 六子任务的交付（`7cba30f` 前的 S2 提交线）。
 口径：**如实登记**——环境受限面（QEMU 未装／无真板／无 C 参照实现）不粉饰为通过；
@@ -85,3 +86,43 @@
 4. AOT 摊销面的测量口径（DoD 3 的公平比较面）。
 5. `ls.lock` 清理（S1-7 误入库的文件）。
 6. 函数级 `#[cap]` 归属（EBNF 演进面）。
+
+---
+
+## 勘误（2026-12-12 实施轮追加：本文件原稿的两处结论被实测推翻）
+
+> 本节为追加式修正记录，不改动上方原文（原文保留作对照）。
+> 触发：S2-3 收尾实施轮对 kernel face 做机器执行面验证。
+
+### 1. 「QEMU 运行环境受限无法验证」的归因错误
+
+原稿把 QEMU 运行不可验证归因于「环境」。实测：**QEMU 本体可用**
+（`.qemu-cache/qemu/qemu-system-x86_64.exe` 在位，检测逻辑当时误报）。
+真正的原因是**产品缺陷**：
+
+- kernel ELF 缺 PVH note / multiboot1 头，QEMU `-kernel` 根本无法加载
+  （"Error loading uncompressed kernel without PVH ELF Note"）；
+- **ISR 函数体丢失**（见第 2 条）——即便镜像能跑，语义也不同。
+
+修正后：`tools/qemu-run` 的 QEMU 检测已修正，镜像改为 multiboot1
+（i386 编译 + 入口 IOPL 包装 + cmpxchg8b 原子 shim，见
+`tests/codegen/mb_entry.S`、`ls-qemu.ld`）；镜像构建、QEMU 接纳与
+guest C 路径执行均已验证（hlt 探针挂起即证）。**退出码差分**在本
+QEMU build 的 fw_cfg multiboot 入口与 clang-i386 asm-shim 交互下
+不完整（诊断记录于 `tools/qemu-run` 内注）——该环节仍为环境受限，
+但归因已从「环境」修正为「产品缺陷 + 环境交互」。
+
+### 2. ISR 函数体丢失（frontend 分号尾巴提取缺陷）
+
+`kernel.ls` 的 `#[irq] fn tick` 体 `{ c.fetch_add(1, SeqCst); }`：
+`parse_block` 把带分号的尾表达式语句误提取为 tail（分号状态在 AST
+不可见），irq 路径只迭代 stmts——**函数体为空**，ISR 什么都不做，
+共享 cell 恒 0。修法：`Stmt::ExprStmt` 增加分号标志位（frontend），
+tail 提取只认无分号者；irq 路径补尾表达式发射（codegen）。回归守卫
+已进 `tools/kernel-build`（ISR 体含 `atomic_fetch_add_int64_t(&c->v, 1)`
+的机器断言）。
+
+### 3. 对照表「ISR 发射」行的补注
+
+原表「ISR 发射 | `irq_isr_N` + `irq_regs` | 同左」在修后成立
+（修前实际为空体）；「QEMU 运行」行的「环境受限」按第 1 条修正。

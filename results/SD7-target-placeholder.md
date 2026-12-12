@@ -3,6 +3,7 @@
 > **任务**：SD7（[`08-S0dprime-执行计划.md`](../08-S0dprime-执行计划.md) §1 第七里程碑；F3 P-C 目标占位，S0″ 尾窗口；gs1 D-GS1-3 参照臂补齐）；
 > REQ 锚 **REQ-307**（Q7 target 矩阵，任务号 **SD7** 经 REQ-registry 承接任务列在册）。
 > **实现提交**：`d8048d9`（feat，5 文件）＋`c4b213c`（fix registry 路径）。
+> commit：`d8048d9`（G5-07 证据绑定）。
 > **交付日**：2026-12-11（solo）。
 > **上位契约**：`07 §3.1` P-C（07 接缝任务 F3）；`spec/toolchain.md §1`（target 矩阵）；`spec/gs1-bench.md`（D-GS1-3 参照臂；五试金石口径按 §8 裁定 4：以 `00 §9` 为准）。
 

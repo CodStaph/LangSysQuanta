@@ -46,7 +46,13 @@ MD_GLOBS = ["*.md", "spec/*.md", "dossiers/**/*.md", "results/*.md",
 
 # Historical spec lines reviewed and accepted as legitimate prose
 # (e.g. quoted examples or non-normative notes). Key: file:line_no.
-BASELINE: set[tuple[str, int]] = set()
+# Reviewed 2026-12-12: spec/static-gap-boundary.md:38 - the E-LS-CAP row's
+# trailing 等 is a Chinese-prose enumeration marker ("etc.") in a table
+# row, not an unbounded normative enumeration (G0-04) - the row's
+# examples are illustrative, the normative content is the row itself.
+BASELINE: set[tuple[str, int]] = {
+    ("spec/static-gap-boundary.md", 38),
+}
 
 
 def is_spec_baseline(path_rel: str, line_no: int) -> bool:
