@@ -10,6 +10,7 @@ fn check_budget(src: &str, budget: usize) -> ls_sem::CheckReport {
         CheckOptions {
             arena_budget: budget,
             max_diagnostics: 100,
+            trusted_lock_path: None,
         },
     )
 }
