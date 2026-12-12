@@ -42,6 +42,11 @@ jobs:
 
   # The Rust-side checker spike is built in CI. Dossiers A, B and C are now
   # hard gates (C reached 7/7 in W2; no continue-on-error).
+  #
+  # DEBUG (2026-12-12): this job was red with no step-level visibility
+  # (job logs need admin rights); the steps run through one script that
+  # echoes ::error:: annotations on failure - the same pattern as
+  # linux-m0-m1a below.
   checker-spike:
     runs-on: ubuntu-latest
     steps:
@@ -52,56 +57,18 @@ jobs:
           fetch-depth: 0
       - name: Show toolchain
         run: cargo --version && rustc --version
-      - name: Dossiers A and B must pass
+      - name: All gates (step-annotated)
         run: |
-          set -e
-          cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- dossiers/views
-          cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- dossiers/recursion
-      - name: Conformance corpus (checker-spike legacy Q4/Q9)
-        run: |
-          set -e
-          cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/conformance/checker-spike/accept
-          cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/conformance/checker-spike/reject
-      - name: EBNF syntax gate (00 §5 + B-LS + bootstrap src)
-        run: python3 tests/syntax/run.py
-      - name: EBNF -> GBNF differential
-        run: python3 tests/syntax/gbnf_diff.py
-      - name: Design docs consistency (diagnostics registry, links, refs)
-        run: python3 tools/doc-lint --strict
-      - name: Diagnostic registry vs corpus consistency (no local drafts needed)
-        run: python3 tools/diag-extract --selfcheck
-      - name: L1 freeze manifest fingerprint
-        run: python3 tools/freeze-hash --check
-      - name: L-Redex grammar coverage (B3)
-        run: python3 tools/grammar-coverage
-      - name: ls-sem skeleton
-        run: |
-          set -e
-          cargo fmt --manifest-path tools/ls-sem/Cargo.toml -- --check
-          cargo test --quiet --manifest-path tools/ls-sem/Cargo.toml
-          cargo run --quiet --manifest-path tools/ls-sem/Cargo.toml -- selftest
-          cargo run --quiet --manifest-path tools/ls-sem/Cargo.toml -- demo
-          cargo run --quiet --manifest-path tools/ls-sem/Cargo.toml -- targets
-          cargo run --quiet --manifest-path tools/ls-sem/Cargo.toml -- abi x86_64-unknown-linux-gnu char
-          cargo run --quiet --manifest-path tools/ls-sem/Cargo.toml -- caps
-      - name: Dossier C (slab) must pass 7/7
-        run: cargo run --release --quiet --manifest-path tools/checker-spike/Cargo.toml -- dossiers/slab
-      - name: Conformance corpus (ls-sem R1-R8 gate)
-        run: python3 tools/conformance-run
-      - name: REQ registry vs spec sources (G1-03)
-        run: python3 tools/req-registry --check
-      - name: Milestone DAG check (G3-04; local-only plan degrades)
-        run: python3 tools/dag-check
-      - name: Supply-chain zero-dep + secret scan (G5-06)
-        run: python3 tools/sec-audit
-      - name: Clarification residue + fuzzy wording scan (G0-02/G0-04)
-        run: python3 tools/g0-scan
-      - name: RED timing composition gate (G4-07)
-        run: python3 tools/red-timing
-      - name: Dual-example corpus coverage gate (TM-0 / D-TM-1)
-        run: python3 tools/corpus-coverage
-      - name: L2 hooks bundle check (install-hooks.sh --check)
-        run: bash tools/install-hooks.sh --check
+          set +e
+          bash tools/ci/checker-spike-ci.sh > ci.log 2>&1
+          rc=$?
+          cat ci.log
+          if [ $rc -ne 0 ]; then
+            tail -n 12 ci.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit $rc
+          fi
 
   # L3: Lean 4.6.0 machine-checks Term/State/Adequacy/Progress/Block/T4a
   # (no sorry; no sorryAx; only propext/Quot.sound).
