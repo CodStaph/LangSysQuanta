@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：37 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：38 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -62,7 +62,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：57 条，全部由 **ls-sem** 判定（含期望码）：
+- `reject/`：58 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、

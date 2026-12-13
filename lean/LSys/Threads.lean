@@ -509,6 +509,11 @@ def tevIrq (k tid pos loc : Nat) (kind : AccessKind) (atomic : Bool)
   { tid := tid, pos := pos, loc := loc, kind := kind, atomic := atomic,
     sync := sync, dom := Domain.irq k }
 
+def tevDma (tid pos loc : Nat) (kind : AccessKind) (atomic : Bool)
+    (sync : Sync) : Event :=
+  { tid := tid, pos := pos, loc := loc, kind := kind, atomic := atomic,
+    sync := sync, dom := Domain.dma }
+
 
 /-- Two plain conflicting accesses from two threads, no synchronization ⇒ race. -/
 def mRace : Machine :=
@@ -690,6 +695,24 @@ def mIrqSynced : Machine :=
                tev 0 0 0 AccessKind.read false (Sync.acq 5) ] }
 
 theorem irq_synced_no_race : irqRaceB mIrqSynced = false := by decide
+
+/-- S3-5: the DMA engine writes loc 0 atomically while the thread reads it
+    atomically - both atomic ⇒ no cross-domain race (the DMA buffer
+    accesses must be atomic, same rule as Irq). -/
+def mDmaAtomic : Machine :=
+  { events := [ tevDma 0 0 0 AccessKind.write true Sync.none,
+               tev 0 0 0 AccessKind.read true Sync.none ] }
+
+theorem dma_atomic_no_race : irqRaceB mDmaAtomic = false := by decide
+
+/-- S3-5 counterexample: the DMA engine writes loc 0 plainly while the
+    thread reads it - no sync edge orders the cross-domain pair ⇒
+    race (the DMA buffer accesses must be atomic). -/
+def mDmaRace : Machine :=
+  { events := [ tevDma 0 0 0 AccessKind.write false Sync.none,
+               tev 0 0 0 AccessKind.read false Sync.none ] }
+
+theorem dma_race_witness : irqRaceB mDmaRace = true := by decide
 
 theorem race_implies_race_event : RaceEvent mRace UBCode.race :=
   RaceEvent.race ((raceB_iff_race mRace).mp race_witness)

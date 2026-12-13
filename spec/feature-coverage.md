@@ -82,7 +82,7 @@
 | E-9 | `static` | ❌ | 初始化顺序 / 无运行期初始化 | 未实现 | **H-LS-19** | 否 |
 | E-10 | `shared` / `atom`（R6） | ❌ | T2 草稿 | 未实现；UB-5 的 race 判定与 `shared_atomic_no_race` 已机械化（`lean/LSys/Threads.lean`） | **H-LS-3** | 规则语料：**是** |
 | E-11 | `spawn` / `join`（R8） | ❌ | T2 / T4e | 未实现；转移后单拥有的 `no_race_if_single_owner` 已机械化 | **H-LS-3** | 规则语料：**是** |
-| E-12 | `Irq` / `Dma` 域 | Irq ✅（S3-3：检查器 R6 Irq 面＋`Threads.lean` `irqConflict`/`irq_no_race_if_ordered`＋语料双例）／Dma ❌ | T4e | Irq 已实现；Dma 待 S3-3 后续 | **H-LS-16**（Irq 事件级已证；Dma 仍开） | 否 |
+| E-12 | `Irq` / `Dma` 域 | ✅（S3-3 Irq＋S3-5 Dma：检查器 R6 域面＋`Threads.lean` 跨域 race 判定＋语料四例） | T4e | 已实现（事件级） | **H-LS-16**（事件级已证——Irq/Dma 双半闭合） | 否 |
 | E-13 | `unsafe` / `rawptr`（R7） | 部分 ✅（S3-4：`ls audit` 证明义务面——unsafe 块内 raw deref 站点清单 `W.align/bounds/live/tag`；fuzz 语料 `tests/fuzz-corpus/reject/` 35 例固定种子） | T4b | `checker-spike` 子集＋S3-4 audit/fuzz 面；RTT v1 的 A1–A6 判定已机械化（`lean/LSys/Provenance.lean`） | **H-LS-4** | 规则语料：**是** |
 | E-14 | `asm` / `Mmio` | ❌ | T4b | Lean：typed-volatile + `HonorsVolatile` 信任模型（`lean/LSys/Mmio.lean`）；B-LS/ls-sem 仅 cap 范围检查 | **H-LS-6** | 否 |
 | E-15 | FFI / `extern "C"` | ❌ | T4c | Lean：退出分类 + ABI gate + `HonorsNounwind` 信任（`lean/LSys/Ffi.lean`）；Q6 标量映射在 `tools/ls-sem` | **H-LS-5** | 否 |
@@ -204,7 +204,7 @@
 | T4b | `unsafe` / `rawptr` / `Mmio` / `asm` | 后端 volatile 模型，或显式信任；MMIO 已机械化（`lean/LSys/Mmio.lean` + `spec/trust.md` 的 `HonorsVolatile`）；RTT v1 的 A1–A6 判定已机械化（`lean/LSys/Provenance.lean`，`Witness` 仍为输入） | H-LS-4 / H-LS-6 |
 | T4c | FFI / `extern "C"` | ABI + `nounwind` 假设；安全承诺跨边界失效；语言侧已机械化（`lean/LSys/Ffi.lean`），callee 为显式信任 | H-LS-5 |
 | T4d | 递归 / 栈 | 静态栈上界（`#[recursion(bound)]`）；运行时 depth 预算 + UB-13 事件已机械化（`lean/LSys/Stack.lean`） | H-LS-29 |
-| T4e | 线程 / `Irq` / `Dma` / `Trusted` | 域模型 + Iris；未证则登记。事件/交错 race 判定（`hb` + `raceB`/`pair_class` + R6/R8 保证）已机械化（`lean/LSys/Threads.lean`）；S3-3：Irq 域 race 判定（`irqConflict`/`irqRacePair`/`irq_no_race_if_ordered`）＋spawn/join `hb` 边已机械化，Iris 级定理仍开 | H-LS-3 / H-LS-16 / H-LS-24 |
+| T4e | 线程 / `Irq` / `Dma` / `Trusted` | 域模型 + Iris；未证则登记。事件/交错 race 判定（`hb` + `raceB`/`pair_class` + R6/R8 保证）已机械化（`lean/LSys/Threads.lean`）；S3-3/S3-5：跨域 race 判定（`irqConflict`/`irq_no_race_if_ordered`，Irq＋Dma 双半）＋spawn/join `hb` 边已机械化，Iris 级定理仍开 | H-LS-3 / H-LS-16 / H-LS-24 |
 
 **替代机械化（L3 之前）**：M4 参考解释器 + 反例搜索。做法是生成 `F0` 小程序的
 随机组合，跑解释器断言「要么到 `FINAL`，要么能步进」，用来在纸面证明前证伪。
