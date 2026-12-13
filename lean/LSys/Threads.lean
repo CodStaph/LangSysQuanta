@@ -48,6 +48,14 @@ set_option linter.unusedVariables false
 
 abbrev Tid := Nat
 
+/-- A2: the domain of an event - `thread` (the F0/F_thr domain),
+    `irq k` (interrupt level k), `dma` (the DMA domain). -/
+inductive Domain where
+  | thread
+  | irq (k : Nat)
+  | dma
+  deriving DecidableEq, Repr
+
 inductive AccessKind where
   | read
   | write
@@ -77,6 +85,8 @@ structure Event where
   kind : AccessKind
   atomic : Bool
   sync : Sync
+  /-- A2: the domain label (S3-3: the Irq-domain race face) -/
+  dom : Domain
   deriving DecidableEq, Repr
 
 /-- A machine is the flat list of all events of all threads. -/
@@ -133,6 +143,43 @@ def Race (m : Machine) : Prop :=
 /-- The executable race detector (`decide`-checkable on concrete machines). -/
 def raceB (m : Machine) : Bool :=
   m.events.any (fun a => m.events.any (fun b => racePair m.events a b))
+
+/-! ## 2b. S3-3: the Irq-domain race face (A2 / H-LS-16) -/
+
+/-- Two events in different domains (thread vs `irq k`, `irq k` vs
+    `irq k'` with `k ≠ k'`, either vs `dma`). -/
+def domDiff (a b : Event) : Bool :=
+  match a.dom, b.dom with
+  | Domain.thread, Domain.irq _ => true
+  | Domain.irq _, Domain.thread => true
+  | Domain.irq k, Domain.irq k' => k != k'
+  | Domain.thread, Domain.dma => true
+  | Domain.dma, Domain.thread => true
+  | Domain.irq _, Domain.dma => true
+  | Domain.dma, Domain.irq _ => true
+  | _, _ => false
+
+/-- An Irq-domain conflict: same location, at least one write, and the
+    two events live in different domains (the cross-domain face of
+    UB-5 that the tid-based `conflict` does not cover - two threads,
+    or a thread and an ISR, or two ISRs of different levels). -/
+def irqConflict (a b : Event) : Bool :=
+  a.loc == b.loc && (isWrite a || isWrite b) && domDiff a b
+
+/-- An **Irq race pair**: cross-domain conflicting, not both atomic,
+    and no hb edge either way.  (The sync edges are domain-agnostic -
+    an ISR's release pairs with the thread's acquire, so lock/atomic
+    synchronization still orders cross-domain pairs.) -/
+def irqRacePair (es : List Event) (a b : Event) : Bool :=
+  irqConflict a b && !atomicPair a b && !(hb es a b) && !(hb es b a)
+
+/-- **H-LS-16 (S3-3)**: the machine has a cross-domain racing pair. -/
+def IrqRace (m : Machine) : Prop :=
+  ∃ a, a ∈ m.events ∧ ∃ b, b ∈ m.events ∧ irqRacePair m.events a b = true
+
+/-- The executable cross-domain race detector. -/
+def irqRaceB (m : Machine) : Bool :=
+  m.events.any (fun a => m.events.any (fun b => irqRacePair m.events a b))
 
 inductive RaceEvent (m : Machine) : UBCode → Prop where
   | race (h : Race m) : RaceEvent m UBCode.race
@@ -454,7 +501,13 @@ theorem no_race_if_ordered {m : Machine}
 /-! ## 6. Concrete instances (`spec/conformance` R6/R8 shapes) -/
 
 def tev (tid pos loc : Nat) (kind : AccessKind) (atomic : Bool) (sync : Sync) : Event :=
-  { tid := tid, pos := pos, loc := loc, kind := kind, atomic := atomic, sync := sync }
+  { tid := tid, pos := pos, loc := loc, kind := kind, atomic := atomic,
+    sync := sync, dom := Domain.thread }
+
+def tevIrq (k tid pos loc : Nat) (kind : AccessKind) (atomic : Bool)
+    (sync : Sync) : Event :=
+  { tid := tid, pos := pos, loc := loc, kind := kind, atomic := atomic,
+    sync := sync, dom := Domain.irq k }
 
 
 /-- Two plain conflicting accesses from two threads, no synchronization ⇒ race. -/
@@ -514,6 +567,84 @@ theorem both_read_no_race : raceB mBothRead = false := by decide
 
 theorem single_owner_no_race : raceB mSingleOwner = false := by decide
 
+/-! ## 5c. S3-3: the Irq-domain guarantees (H-LS-16) -/
+
+theorem irqConflict_loc {a b : Event} (h : irqConflict a b = true) : a.loc = b.loc :=
+  by
+  unfold irqConflict at h
+  simp only [Bool.and_eq_true] at h
+  exact eq_of_beq_true h.1.1
+
+theorem irqConflict_dom_diff {a b : Event} (h : irqConflict a b = true) : domDiff a b = true :=
+  by
+  unfold irqConflict at h
+  simp only [Bool.and_eq_true] at h
+  exact h.2
+
+theorem irqRacePair_conflict {es : List Event} {a b : Event}
+    (h : irqRacePair es a b = true) : irqConflict a b = true := by
+  unfold irqRacePair at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.1.1
+
+theorem irqRacePair_not_atomic {es : List Event} {a b : Event}
+    (h : irqRacePair es a b = true) : atomicPair a b = false := by
+  unfold irqRacePair at h
+  simp only [Bool.and_eq_true] at h
+  cases hat : atomicPair a b with
+  | false => rfl
+  | true =>
+      have hnot : (!atomicPair a b) = true := h.1.1.2
+      rw [hat] at hnot
+      cases hnot
+
+theorem irqRacePair_false_of_hb {es : List Event} {a b : Event}
+    (hc : irqConflict a b = true) (hpair : atomicPair a b = false)
+    (h : hb es a b = true ∨ hb es b a = true) : irqRacePair es a b = false := by
+  unfold irqRacePair
+  cases h with
+  | inl h1 =>
+      rw [hc, hpair, h1]
+      simp
+  | inr h2 =>
+      rw [hc, hpair, h2]
+      simp
+
+/-- **H-LS-16 (S3-3, event-level)**: every cross-domain conflicting pair is
+    both-atomic or HB-ordered (the Irq-domain twin of `no_race_if_ordered` -
+    the kernel.ls shape: the ISR's accesses are atomic, so cross-domain
+    pairs never race). -/
+theorem irq_no_race_if_ordered {m : Machine}
+    (h : ∀ a b, a ∈ m.events → b ∈ m.events → irqConflict a b = true →
+      atomicPair a b = true ∨ hb m.events a b = true ∨ hb m.events b a = true) :
+    ¬ IrqRace m := by
+  intro hr
+  cases hr with
+  | intro a rest =>
+      cases rest with
+      | intro hmem rest2 =>
+          cases rest2 with
+          | intro b rest3 =>
+              have hc := irqRacePair_conflict rest3.2
+              have hna := irqRacePair_not_atomic rest3.2
+              have hord := h a b hmem rest3.1 hc
+              cases hord with
+              | inl hp =>
+                  rw [hp] at hna
+                  cases hna
+              | inr hord' =>
+                  cases hord' with
+                  | inl h1 =>
+                      have hfr := irqRacePair_false_of_hb hc hna (Or.inl h1)
+                      have hr2 : irqRacePair m.events a b = true := rest3.2
+                      rw [hfr] at hr2
+                      cases hr2
+                  | inr h2 =>
+                      have hfr := irqRacePair_false_of_hb hc hna (Or.inr h2)
+                      have hr2 : irqRacePair m.events a b = true := rest3.2
+                      rw [hfr] at hr2
+                      cases hr2
+
 /-- S3-2 T2 shape: the parent spawns a child that writes loc 0 (plain); the
     parent reads it after join - the jo edge orders the pair, the so edge
     orders the parent's pre-spawn write vs. the child's write ⇒ no race. -/
@@ -534,6 +665,31 @@ def mSpawnRace : Machine :=
                 tev 0 1 0 AccessKind.read false Sync.none ] }
 
 theorem spawn_race_witness : raceB mSpawnRace = true := by decide
+
+/-- S3-3 counterexample: the ISR (irq domain) writes loc 0 plainly while the
+    thread reads it - no sync edge orders the cross-domain pair ⇒ Irq race
+    (the ISR's accesses must be atomic - R6's Irq face). -/
+def mIrqRace : Machine :=
+  { events := [ tevIrq 1 0 0 0 AccessKind.write false Sync.none,
+               tev 0 0 0 AccessKind.read false Sync.none ] }
+
+theorem irq_race_witness : irqRaceB mIrqRace = true := by decide
+
+/-- S3-3 kernel.ls shape: the ISR's fetch_add (atomic) vs the thread's
+    load (atomic) - both atomic ⇒ no cross-domain race. -/
+def mIrqAtomic : Machine :=
+  { events := [ tevIrq 1 0 0 0 AccessKind.write true Sync.none,
+               tev 0 0 0 AccessKind.read true Sync.none ] }
+
+theorem irq_atomic_no_race : irqRaceB mIrqAtomic = false := by decide
+
+/-- S3-3: the ISR's release pairs with the thread's acquire - the sync
+    edge orders the cross-domain pair ⇒ no race. -/
+def mIrqSynced : Machine :=
+  { events := [ tevIrq 1 0 0 0 AccessKind.write false (Sync.rel 5),
+               tev 0 0 0 AccessKind.read false (Sync.acq 5) ] }
+
+theorem irq_synced_no_race : irqRaceB mIrqSynced = false := by decide
 
 theorem race_implies_race_event : RaceEvent mRace UBCode.race :=
   RaceEvent.race ((raceB_iff_race mRace).mp race_witness)

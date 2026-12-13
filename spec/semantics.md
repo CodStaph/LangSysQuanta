@@ -1361,6 +1361,12 @@ borrow mut p as x { abort(k) }   → abort(k)
 > `so`/`jo` spawn/join 边）⇒ 无 race；`mSpawnJoin`/`mSpawnRace` 双实例 decide 核验
 > （join 同步 ⇒ 无 race；无 join 的观察 ⇒ race 反例）。Iris 级完整证明仍开（S3-2 裁定：
 > 事件级先行）。
+>
+> **S3-3 落地（2026-12-13）**：H-LS-16 的 Irq 半已机械化——`Threads.lean` 的
+> `irqConflict`/`irqRacePair`/`irq_no_race_if_ordered`（跨域冲突对要么双原子、要么被
+> `hb` 排序——sync 边与域无关：ISR 的 release 与线程的 acquire 配对）⇒ 无 Irq race；
+> `mIrqAtomic`/`mIrqSynced` 正例＋`mIrqRace` 反例 decide 核验。检查器面：R6 的原子要求
+> 在 ISR 签名上执法（`store requires Atomic[T]`）；Dma 半仍开。
 
 ### 4.3 Provenance（RTT v1，Q5 已关闭）
 

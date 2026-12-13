@@ -94,7 +94,7 @@
 | REQ-102 | spec/ub.md §1 · UB-2 悬垂引用 | UB 约束 | `E-LS-ESCAPE`＋`E-LS-REGION-ESCAPE` | dossiers/views/accept.ls | dossiers/views/reject.ls | dossiers/views | 部分可执行（档案） |
 | REQ-103 | spec/ub.md §1 · UB-3 double free / 重复 drop | UB 约束 | `E-LS-DROP` | — | 语料未建 | — | 登记 |
 | REQ-104 | spec/ub.md §1 · UB-4 未初始化使用 | UB 约束 | `E-LS-INIT` | tests/conformance/checker-spike/accept/accept-init-first-assignment.ls | tests/conformance/checker-spike/reject/E-LS-INIT-read-uninitialized.ls | checker-spike Q9 | 可执行 |
-| REQ-105 | spec/ub.md §1 · UB-5 数据竞争 | UB 约束 | `E-LS-RACE` | tests/conformance/accept/ 共 3（r8-iso-spawn、r8-val-static-spawn、r6-atomic-fetch-add） | tests/conformance/reject/ E-LS-RACE-* 共 5 | ls-sem R6/R8；lean/LSys/Threads.lean（T4e） | 可执行＋机械化 |
+| REQ-105 | spec/ub.md §1 · UB-5 数据竞争 | UB 约束 | `E-LS-RACE` | tests/conformance/accept/ 共 4（r8-iso-spawn、r8-val-static-spawn、r6-atomic-fetch-add、irq-atomic-shared〔S3-3 Irq 域正例〕） | tests/conformance/reject/ E-LS-RACE-* 共 6（含 irq-plain-shared〔S3-3 Irq 域负例〕） | ls-sem R6/R8；lean/LSys/Threads.lean（T4e＋S3-3 Irq 面：`irqConflict`/`irqRacePair`/`irq_no_race_if_ordered`） | 可执行＋机械化 |
 | REQ-106 | spec/ub.md §1 · UB-6 整数溢出 | UB 约束 | `E-LS-OVERFLOW`＋`W-LS-OVERFLOW` | — | 语言定义 wrapping（定义性行为） | — | 登记（定义性） |
 | REQ-107 | spec/ub.md §1 · UB-7 除零/非法移位 | UB 约束 | — | — | 运行期 oracle：trap＝定义行为（abort） | — | 登记（定义性） |
 | REQ-108 | spec/ub.md §1 · UB-8 null/野指针解引用 | UB 约束 | `E-LS-PROV` | — | RTT v1：null/未分配分配 id（A 线） | lean/LSys/Provenance.lean（T4b） | 机械化 |
