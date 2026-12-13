@@ -65,9 +65,9 @@ def main() -> int:
         return build.returncode
 
     failures: list[str] = []
-    accept = sorted((ROOT / "tests" / "conformance" / "accept").glob("*.ls"))
-    reject = sorted((ROOT / "tests" / "conformance" / "reject").glob("*.ls"))
-    warn = sorted((ROOT / "tests" / "conformance" / "warn").glob("*.ls"))
+    accept = sorted((ROOT / "tests" / "conformance" / "accept").rglob("*.ls"))
+    reject = sorted((ROOT / "tests" / "conformance" / "reject").rglob("*.ls"))
+    warn = sorted((ROOT / "tests" / "conformance" / "warn").rglob("*.ls"))
     cs_acc = sorted((ROOT / "tests" / "conformance" / "checker-spike" / "accept").glob("*.ls"))
     cs_rej = sorted((ROOT / "tests" / "conformance" / "checker-spike" / "reject").glob("*.ls"))
     pending = sorted((ROOT / "tests" / "conformance" / "pending").glob("*.ls"))

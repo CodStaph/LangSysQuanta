@@ -85,6 +85,27 @@ fn main() -> ExitCode {
                 s.obligations.join(" ")
             );
         }
+        // S3-5 (11 plan): the link-level Safe closure - from the #[trusted]
+        // roots, the transitive callee closure with per-function verdicts
+        // (trust.md 接口: Safe(P) ⇔ P 无 unsafe/rawptr/Ffi/Asm ∧ ∀q ∈ Reach(P):
+        // Safe(q) ∨ Trusted(q)).
+        let closure = ls_sem::trust::safe_closure(&fprog);
+        let (mut trusted, mut safe, mut unsafe_fns) = (0, 0, 0);
+        for (name, verdict) in &closure {
+            match verdict {
+                ls_sem::trust::ClosureVerdict::Trusted => trusted += 1,
+                ls_sem::trust::ClosureVerdict::Safe => safe += 1,
+                ls_sem::trust::ClosureVerdict::Unsafe => unsafe_fns += 1,
+            }
+            println!("ls audit: closure: {} - {:?}", name, verdict);
+        }
+        println!(
+            "ls audit: Safe closure: {} function(s) (trusted {}, safe {}, unsafe {})",
+            closure.len(), trusted, safe, unsafe_fns
+        );
+        if closure.is_empty() {
+            println!("ls audit: closure: no #[trusted] roots (the closure is empty)");
+        }
         return ExitCode::SUCCESS;
     }
     match args[0].as_str() {

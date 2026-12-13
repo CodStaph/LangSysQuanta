@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::frontend;
+
 /// FNV-1a 64 (the spike's hash; the final format should move to SHA-256 -
 /// trust.md §1 - the v0 face keeps the frozen spike format).
 pub fn fnv1a64(data: &[u8]) -> u64 {
@@ -179,4 +181,202 @@ pub fn audit(src: &str, lock_src: &str) -> AuditReport {
 #[allow(dead_code)]
 pub fn lock_path_default() -> PathBuf {
     PathBuf::from("trusted.lock")
+}
+
+/// S3-5 (11 plan): the link-level Safe closure verdict of one function
+/// (trust.md §接口: Safe(P) ⇔ P 无 unsafe/rawptr/Ffi/Asm ∧ ∀q ∈ Reach(P):
+/// Safe(q) ∨ Trusted(q)).  `Trusted` = `#[trusted(...)]`-annotated (lock
+/// validation rides the S1-2 audit face); `Safe` = no unsafe block and no
+/// Ffi/Asm effect in the body; `Unsafe` = the surface the closure must
+/// justify.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosureVerdict {
+    Trusted,
+    Safe,
+    Unsafe,
+}
+
+/// Does the function body contain an `unsafe` block (transitively)?
+pub fn body_has_unsafe(block: &frontend::Block) -> bool {
+    for stmt in &block.stmts {
+        match stmt {
+            // the unsafe block itself is the surface (its body is already
+            // inside the contract's jurisdiction).
+            frontend::Stmt::Unsafe { .. } => return true,
+            frontend::Stmt::BlockStmt(b, _) => {
+                if body_has_unsafe(b) {
+                    return true;
+                }
+            }
+            frontend::Stmt::Region { body, .. } => {
+                if body_has_unsafe(body) {
+                    return true;
+                }
+            }
+            frontend::Stmt::ExprStmt(e, _, _) => {
+                if expr_has_unsafe(e) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        if expr_has_unsafe(tail) {
+            return true;
+        }
+    }
+    false
+}
+
+fn expr_has_unsafe(expr: &frontend::Expr) -> bool {
+    use frontend::Expr::*;
+    match expr {
+        If { then_blk, else_blk, .. } => {
+            body_has_unsafe(then_blk)
+                || else_blk.as_ref().is_some_and(|eb| body_has_unsafe(eb))
+        }
+        While { body, .. } => body_has_unsafe(body),
+        For { body, .. } => body_has_unsafe(body),
+        Loop { body, .. } => body_has_unsafe(body),
+        Borrow { body, .. } => body_has_unsafe(body),
+        Recover(body, _) => body_has_unsafe(body),
+        _ => false,
+    }
+}
+
+/// Does the function declare a `Ffi` or `Asm` effect (the boundary effects)?
+pub fn fn_has_boundary_effects(fdef: &frontend::FnDef) -> bool {
+    fdef.effects.iter().any(|e| e == "Ffi" || e == "Asm")
+}
+
+/// The link-level Safe closure: from the `#[trusted]`-annotated roots, the
+/// transitive callee closure (BFS over `Call` callees resolved in the fn
+/// table), each with its verdict.  Functions outside the closure are not
+/// reported (the closure is the audit face).
+pub fn safe_closure(fprog: &frontend::Program) -> Vec<(String, ClosureVerdict)> {
+    use frontend::{Expr, Item};
+    let mut table: Vec<(&str, &frontend::FnDef)> = Vec::new();
+    for item in &fprog.items {
+        if let Item::Fn(f) = item {
+            table.push((&f.name, f));
+        }
+    }
+    let is_trusted = |f: &frontend::FnDef| {
+        f.attrs.iter().any(|a| a.name == "trusted")
+    };
+    let mut out: Vec<(String, ClosureVerdict)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut queue: Vec<String> = Vec::new();
+    for (_, f) in &table {
+        if is_trusted(f) {
+            queue.push(f.name.clone());
+        }
+    }
+    while let Some(name) = queue.pop() {
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name.clone());
+        let Some(f) = table.iter().find(|(n, _)| n == &name).map(|(_, f)| *f) else { continue };
+        let verdict = if is_trusted(f) {
+            ClosureVerdict::Trusted
+        } else if body_has_unsafe(&f.body) || fn_has_boundary_effects(f) {
+            ClosureVerdict::Unsafe
+        } else {
+            ClosureVerdict::Safe
+        };
+        out.push((name.clone(), verdict));
+        // enqueue the callees
+        walk_block_callees(&f.body, &table, &mut queue);
+    }
+    out
+}
+
+fn walk_block_callees(
+    block: &frontend::Block,
+    table: &[(&str, &frontend::FnDef)],
+    queue: &mut Vec<String>,
+) {
+    use frontend::Expr;
+    for stmt in &block.stmts {
+        match stmt {
+            frontend::Stmt::ExprStmt(e, _, _) => collect_callees(e, table, queue),
+            frontend::Stmt::Let { init, .. } => {
+                if let Some(e) = init {
+                    collect_callees(e, table, queue);
+                }
+            }
+            frontend::Stmt::BlockStmt(b, _) => walk_block_callees(b, table, queue),
+            frontend::Stmt::Region { body, .. } => walk_block_callees(body, table, queue),
+            _ => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_callees(tail, table, queue);
+    }
+}
+
+fn collect_callees(expr: &frontend::Expr, table: &[(&str, &frontend::FnDef)], queue: &mut Vec<String>) {
+    use frontend::Expr;
+    match expr {
+        Expr::Call { callee, .. } => {
+            if let Some(name) = callee_name_of(callee) {
+                if table.iter().any(|(n, _)| n == &name) {
+                    queue.push(name);
+                }
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_callees(left, table, queue);
+            collect_callees(right, table, queue);
+        }
+        Expr::Field(base, _, _) => collect_callees(base, table, queue),
+        Expr::Index(base, idx, _) => {
+            collect_callees(base, table, queue);
+            collect_callees(idx, table, queue);
+        }
+        Expr::Unary { value, .. } => collect_callees(value, table, queue),
+        Expr::Tuple(elems, _) => {
+            for e in elems {
+                collect_callees(e, table, queue);
+            }
+        }
+        Expr::Array(elems, _) => {
+            for e in elems {
+                collect_callees(e, table, queue);
+            }
+        }
+        Expr::Cast(inner, _, _) => collect_callees(inner, table, queue),
+        Expr::Assign { place, value, .. } => {
+            collect_callees(place, table, queue);
+            collect_callees(value, table, queue);
+        }
+        Expr::If { then_blk, else_blk, .. } => {
+            walk_block_callees(then_blk, table, queue);
+            if let Some(eb) = else_blk {
+                walk_block_callees(eb, table, queue);
+            }
+        }
+        Expr::While { body, .. } => walk_block_callees(body, table, queue),
+        Expr::For { body, .. } => walk_block_callees(body, table, queue),
+        Expr::Loop { body, .. } => walk_block_callees(body, table, queue),
+        Expr::Borrow { body, .. } => walk_block_callees(body, table, queue),
+        Expr::Match { arms, .. } => {
+            for arm in arms {
+                match &arm.body {
+                    frontend::MatchArmBody::Block(b) => walk_block_callees(b, table, queue),
+                    frontend::MatchArmBody::Expr(e) => collect_callees(e, table, queue),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn callee_name_of(expr: &frontend::Expr) -> Option<String> {
+    match expr {
+        frontend::Expr::Var(path) => path.last().cloned(),
+        _ => None,
+    }
 }

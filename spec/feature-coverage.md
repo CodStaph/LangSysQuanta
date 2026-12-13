@@ -82,7 +82,7 @@
 | E-9 | `static` | ❌ | 初始化顺序 / 无运行期初始化 | 未实现 | **H-LS-19** | 否 |
 | E-10 | `shared` / `atom`（R6） | ❌ | T2 草稿 | 未实现；UB-5 的 race 判定与 `shared_atomic_no_race` 已机械化（`lean/LSys/Threads.lean`） | **H-LS-3** | 规则语料：**是** |
 | E-11 | `spawn` / `join`（R8） | ❌ | T2 / T4e | 未实现；转移后单拥有的 `no_race_if_single_owner` 已机械化 | **H-LS-3** | 规则语料：**是** |
-| E-12 | `Irq` / `Dma` 域 | ✅（S3-3 Irq＋S3-5 Dma：检查器 R6 域面＋`Threads.lean` 跨域 race 判定＋语料四例） | T4e | 已实现（事件级） | **H-LS-16**（事件级已证——Irq/Dma 双半闭合） | 否 |
+| E-12 | `Irq` / `Dma` 域 | ✅（S3-3 Irq＋S3-3 后续 Dma：检查器 R6 域面＋`Threads.lean` 跨域 race 判定＋语料四例） | T4e | 已实现（事件级） | **H-LS-16**（事件级已证——Irq/Dma 双半闭合） | 否 |
 | E-13 | `unsafe` / `rawptr`（R7） | 部分 ✅（S3-4：`ls audit` 证明义务面——unsafe 块内 raw deref 站点清单 `W.align/bounds/live/tag`；fuzz 语料 `tests/fuzz-corpus/reject/` 35 例固定种子） | T4b | `checker-spike` 子集＋S3-4 audit/fuzz 面；RTT v1 的 A1–A6 判定已机械化（`lean/LSys/Provenance.lean`） | **H-LS-4** | 规则语料：**是** |
 | E-14 | `asm` / `Mmio` | ❌ | T4b | Lean：typed-volatile + `HonorsVolatile` 信任模型（`lean/LSys/Mmio.lean`）；B-LS/ls-sem 仅 cap 范围检查 | **H-LS-6** | 否 |
 | E-15 | FFI / `extern "C"` | ❌ | T4c | Lean：退出分类 + ABI gate + `HonorsNounwind` 信任（`lean/LSys/Ffi.lean`）；Q6 标量映射在 `tools/ls-sem` | **H-LS-5** | 否 |

@@ -42,6 +42,9 @@ fn collect_deref(block: &frontend::Block, v: &mut Vec<(Expr, frontend::Span)>) {
             _ => {}
         }
     }
+    if let Some(tail) = &block.tail {
+        collect_deref_expr(tail, v);
+    }
 }
 
 fn collect_deref_expr(expr: &Expr, v: &mut Vec<(Expr, frontend::Span)>) {

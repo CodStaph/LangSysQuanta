@@ -1,7 +1,8 @@
 # spec/trust.md · 信任闭包（skeleton）
 
-> **状态**：`skeleton` + **spike 实现**（2026-10-18）：checker-spike 已读取 `trusted.lock` 的 TOML 子集；
-> 最终 schema、advisory、`ls audit` 仍未完成。按 [`04 §0.1`](../04-S-1-执行计划.md)，本文件不进 S-1 阶段 DoD。
+> **状态**：`skeleton` + **实现中**（2026-12-13，S3-5）：`trusted.lock` 正式 schema 定稿（§1）＋
+> `ls audit` 三面齐（lock 哈希校验＋unsafe 证明义务清单〔S3-4〕＋Safe 闭包逐函数裁决〔§1b〕）＋
+> `E-LS-TRUST` 完整（首个 `#[trusted]` 函数查锁，失败关闭）；advisory 仍未完成。
 > **上位**：[`00 §8.2`](../00-LangSysQuanta-设计初稿.md)（安全子集闭包，决策 **D24**）、
 > [`00 §7`](../00-LangSysQuanta-设计初稿.md)（`[policy]` 的 `trust` 旋钮）。
 > **相关**：`H-LS-4`（`unsafe` 深层 soundness，`Out-of-scope`）、`H-LS-5`（FFI 外部行为，`Out-of-scope`）、
@@ -11,48 +12,60 @@
 
 | 项 | 说明 | 现状 |
 |---|---|---|
-| 闭包定义 | `Safe(P) ⇔ P 无 unsafe/rawptr/Ffi/Asm ∧ ∀q ∈ Reach(P): Safe(q) ∨ Trusted(q)` | `00 §8.2` 已给出 |
-| `trusted.lock` | 每条 `(crate, version, content_hash, audit_report_hash, scope, assumptions, auditor, date)` | **spike 读取已实现**（见 §1）；TOML 完整 schema 未定 |
+| 闭包定义 | `Safe(P) ⇔ P 无 unsafe/rawptr/Ffi/Asm ∧ ∀q ∈ Reach(P): Safe(q) ∨ Trusted(q)` | `00 §8.2` 已给出；**S3-5：`ls audit` 链接级闭包计算已实现**（`trust::safe_closure`——从 `#[trusted]` 根出发的传递 callee 闭包，逐函数裁决 Trusted/Safe/Unsafe） |
+| `trusted.lock` | 每条 `(crate, version, content_hash, audit_report_hash, scope, assumptions, auditor, date)` | **正式 schema 定稿（2026-12-13，S3-5）**：spike 格式升格——见 §1（文件级 content_hash；FNV-1a 保留至 SHA-256 迁移） |
 | 信任粒度 | 按 **API 范围**（`#[trusted(scope = …, assumptions = …)]`），非整 crate | `00 §8.2` 已定 |
 | 分层 | T0 工具链 prelude/std、T1 项目钉住、T2 未信任 | `00 §8.2` 已定 |
-| 失败关闭 | 缺条目 / 哈希不符 / 报告过期 ⇒ `E-LS-TRUST`，`Safe` 不成立 | **spike：内容哈希不符 ⇒ 不信任**；`E-LS-TRUST` 未单独实现 |
+| 失败关闭 | 缺条目 / 哈希不符 / 报告过期 ⇒ `E-LS-TRUST`，`Safe` 不成立 | **已实现**（S1-2：内容哈希不符 ⇒ 不信任；S3-5：E-LS-TRUST 完整——首个 `#[trusted]` 函数查锁，失败关闭） |
 | FFI nounwind（UB-15 / T4c） | `HonorsNounwind`：每个可达 `extern "C"` callee 只 `ret`/`abort`，不 unwind（见 §3） | 语言侧已机械化（`lean/LSys/Ffi.lean`）；**callee 未验证** |
 | 后端 volatile 顺序（UB-11 / T4b） | `HonorsVolatile`：后端只保留访问、删除非 volatile 访问、交换**非全 volatile** 的一对访问（见 §2） | 模型已机械化（`lean/LSys/Mmio.lean`）；**后端未验证** |
 | advisory 与吊销 | `(crate, version, hash) → unsound`，由 `ls audit` 读取；离线模式失败关闭 | 未开始 |
-| `ls audit` 输出 | 链接级 unsafe 面积、未判定项、lock 哈希校验结果 | 未开始 |
+| `ls audit` 输出 | 链接级 unsafe 面积、未判定项、lock 哈希校验结果 | **S3-5 已实现**：lock 哈希校验＋unsafe 证明义务清单（S3-4）＋Safe 闭包逐函数裁决（S3-5） |
 
-## 1. `trusted.lock` spike 格式（2026-10-18）
-
-checker-spike 读取 TOML 子集（零依赖）：
+## 1. `trusted.lock` 正式 schema（2026-12-13，S3-5 定稿——spike 格式升格）
 
 ```toml
 # 注释
 [[trusted]]
-crate = "test.trusted_lock"
+crate = "main"
 version = "0.1.0"
-content_hash = "fnv1a64:a565573dcfc1ead7"
+content_hash = "fnv1a64:a8885e02dd6da853"   # 源文件的 FNV-1a 64（CRLF→LF 规范化）
 audit_report_hash = "fnv1a64:0123456789abcdef"
 scope = "public-api"          # public-api | module | <fn-name>
 assumptions = ["audited wrapper"]
 auditor = "internal"
-date = "2026-10-18"
+date = "2026-12-13"
 ```
 
 规则：
 
-- `content_hash` 必须匹配当前源文件；spike 使用 **FNV-1a 64**（先规范化 `CRLF→LF`），
-  最终格式应换 SHA-256；
-- `audit_report_hash` 非空才视为有审计报告（spike 不校验报告内容）；
+- `content_hash` 必须匹配当前源文件；v0 保留 **FNV-1a 64**（先规范化 `CRLF→LF`），
+  SHA-256 迁移随 S16 advisory 面（未开始）；
+- `audit_report_hash` 非空才视为有审计报告（v0 不校验报告内容）；
 - 缺条目、哈希不符、`audit_report_hash` 为空 ⇒ **失败关闭**（不信任）；
-- 查找顺序：`LS_TRUSTED_LOCK` → 源文件同目录 `trusted.lock` → 当前目录 `trusted.lock`；
-- `scope = "public-api"` 覆盖同 crate 的所有函数；`scope = "<fn>"` 只覆盖该函数。
+- 查找顺序：`LS_TRUSTED_LOCK` → 源文件同目录 `trusted.lock` → 当前目录 `trusted.lock`
+  （**锁按目录解析**——每个 `#[trusted]` 源一个锁文件，多源 crate 用子目录隔离）；
+- `scope = "public-api"` 覆盖同 crate 的所有函数；`scope = "<fn>"` 只覆盖该函数；
+- 检查器面：`E-LS-TRUST` 在首个 `#[trusted]` 函数上查锁（缺条目/哈希不符/无锁⇒拒）。
 
-用例：
+## 1b. 链接级 Safe 闭包（`ls audit`，S3-5）
 
-- `tests/conformance/accept/accept-unsafe-trusted-lock.ls` + `trusted.lock`（匹配）；
-- `tests/conformance/reject/E-LS-EFFECT-stale-trusted-lock.ls` + 陈旧哈希（失败关闭）。
+`ls audit` 从 `#[trusted]` 根出发计算传递 callee 闭包（BFS），逐函数裁决：
 
-> 这是**临时 schema**，不是 `trusted.lock` 的最终格式；最终需与 `00 §7` 的 `[policy].trust` 对齐。
+- `Trusted`：`#[trusted(...)]` 注解（lock 校验走 §1）；
+- `Safe`：函数体无 `unsafe` 块、无 `Ffi`/`Asm` 效果；
+- `Unsafe`：否则——闭包必须为其具名契约（`00 §8.2` 的 Safe 闭包不成立面）。
+
+输出示例（`tests/conformance/accept/closure/accept-safe-closure.ls`）：
+
+```text
+ls audit: closure: trusted_root - Trusted
+ls audit: closure: unsafe_helper - Unsafe
+ls audit: closure: safe_helper - Safe
+ls audit: Safe closure: 3 function(s) (trusted 1, safe 1, unsafe 1)
+```
+
+配套：unsafe 证明义务清单（S3-4：`W.align/bounds/live/tag` 站点）同场输出。
 
 ## 2. MMIO / volatile 的显式信任（UB-11 / T4b）
 

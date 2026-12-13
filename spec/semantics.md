@@ -1368,7 +1368,7 @@ borrow mut p as x { abort(k) }   → abort(k)
 > `mIrqAtomic`/`mIrqSynced` 正例＋`mIrqRace` 反例 decide 核验。检查器面：R6 的原子要求
 > 在 ISR 签名上执法（`store requires Atomic[T]`）；Dma 半仍开。
 >
-> **S3-5 落地（2026-12-13）**：H-LS-16 的 Dma 半闭合——`mDmaAtomic`（DMA 引擎原子写 vs
+> **S3-3 后续落地（2026-12-13，Dma 半提前闭合）**：H-LS-16 的 Dma 半——`mDmaAtomic`（DMA 引擎原子写 vs
 > 线程原子读 ⇒ 无 race）／`mDmaRace`（DMA 引擎非原子写 vs 线程读 ⇒ race 反例）decide 核验；
 > DMA 传输 API（`dma_map` → 线性 `DmaToken`，`start`/`wait` 的 `iso[Slice[U8]]` provenance
 > 转移）检查器面可用（语料双例）。**H-LS-16 事件级闭合**（Irq＋Dma 双半），Iris 级仍开。
