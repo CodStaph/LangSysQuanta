@@ -46,6 +46,12 @@ PLANS = [
     ROOT / "05-Bootstrap-实施计划.md",
     ROOT / "06-S0prime-执行计划.md",
     ROOT / "10-S2-执行计划.md",
+    # 2026-12-13 S3: the S3 execution plan (live task table - S3-1..S3-7;
+    # same task-universe class as the S2 plan).
+    ROOT / "11-S3-执行计划.md",
+    # 2026-12-14 S4: the S4 execution plan (live task table - S4-1..S4-12;
+    # same task-universe class as the S3 plan).
+    ROOT / "12-S4-执行计划.md",
 ]
 REGISTRY_FILES = [
     ROOT / "spec" / "REQ-registry.md",
@@ -260,8 +266,11 @@ def main() -> int:
             for rel in PATH_RE.findall(row):
                 if not (ROOT / rel).exists():
                     errors.append(f"dead evidence anchor (row marked complete): {rel}")
-        if TODO_RE.search(row):
-            for tok in sorted(set(TOKEN_RE.findall(row)) & universe):
+        # stale-status: the STATUS cell (last cell) is the status claim -
+        # narrative text inside a completed row (e.g. coverage-table
+        # ❌ marks, dependency mentions of later tasks) must not fire
+        if TODO_RE.search(cells[-1]):
+            for tok in sorted(set(TOKEN_RE.findall(cells[0]))):
                 if any(s == tok or s.startswith(tok + "-") for s in report_stems):
                     errors.append(
                         f"stale status: row marked not-started but a report exists for task {tok}"
