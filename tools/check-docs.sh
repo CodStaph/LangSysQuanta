@@ -14,6 +14,8 @@
 # backend-verify (14) - the C interop face (12 plan S4-1).
 # Fifteen gates since S4-2 (2026-12-14): hosted-check (15) - the hosted
 # runtime + libc shim face (12 plan S4-2).
+# Sixteen gates since S4-3 (2026-12-14): pack-corpus (16) - the package
+# manager face (12 plan S4-3).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -36,3 +38,4 @@ python tools/bindgen-corpus
 python tools/abi-freeze
 python tools/backend-verify
 python tools/hosted-check
+python tools/pack-corpus
