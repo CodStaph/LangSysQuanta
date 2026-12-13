@@ -75,3 +75,26 @@ DoD-3 judgment: FAIL (> 0.5x)
 ## 六、commit
 
 证据主体提交：`dd47c7b`（`S2-6 feat(tooling): gs5-full DoD-3 AOT build cost section`——测量工具变更提交）＋本报告 `57600dd`；口径草案 `results/DoD3-AOT-protocol-draft.md`。
+
+## 七、修正注记（2026-12-13 补录——裁定第 2 项执行偏差＋clang 段分解实测）
+
+> 只增补录，不改动上文任何既有行（证据只增不减）。
+
+1. **裁定第 2 项执行偏差（如实登记）**：裁定第 2 项写明 rustc 臂「默认链接纪律（rust-lld）＋链接时间分项披露」，但 `tools/gs5-full` 的 `measure_build_rust` 实际以 `--crate-type lib` 执行——**零链接**。补测（同机，5 跑中位数）：`rustc -O --crate-type lib`（实测臂，scheduler.rs）0.271s；`rustc -O --crate-type bin`（真链接，tiny.rs）0.385s——rustc 侧链接增量 ≈0.11–0.2s。即 **L-Sys 臂付完整托管链接、rustc 臂零链接——比较面不对称**；
+2. **clang 段分解实测**（scheduler.c 83 行，5 跑中位数，2026-12-13 Windows 宿主）：
+   - clang `-O2 -c` 空 TU：0.109s（固定地板 ≈27%——driver/frontend 启动，与语料无关）；
+   - clang `-O2 -c` 实际编译：0.136s（真实编译工作 ≈3–4%）；
+   - clang `-O2` 托管全链接（`-Wl,-subsystem:console`）：0.387s（**链接增量 ≈65%**）。
+   clang 段成本的真实构成＝**Windows 托管链接（~0.25s）＋工具链固定地板（~0.11s）**，而非「编译 83 行 C」——与交叉目标 clang 段更省（0.13–0.16s，无链接）的既有数据互证；
+3. **归因修正**：上文「三、归因」第 1 条「clang 段主导」应读作——主导是**托管链接段＋两臂链接纪律不对称**（rustc 臂未链接），叠加 clang 的 Windows 固定地板；若两臂同链接纪律，比率约 **0.9–1.2×**（scheduler 全链路 0.449s vs rustc 同规模全链接估计 ≈0.47s）——**仍 >0.5×，FAIL 方向与诚实结论不变**，归因表述从「clang 段主导」修正为「链接不对称＋clang 固定地板」；L-Sys 编译器段 ≈0.14× 的既有结论不受影响，枪毙条件 2 仍不触发；
+4. **测量口径注记**：语料规模（83 行 C / 94 行 Rust）下两臂均被工具链固定开销主导——本次实测实际度量的是「clang 启动＋链接 vs rustc 启动」，非编译容量；该口径局限随优化后端（Cranelift/LLVM，决策队列第 1 项）直接发射目标码后自然消解——DoD 3 复测面不变。
+
+补测来源命令（2026-12-13，Windows 宿主，5 跑中位数）：
+
+```text
+clang -O2 -c empty.c -o /dev/null                      # 0.109s（固定地板）
+clang -O2 -c scheduler.c -o /dev/null                # 0.136s（实际编译）
+clang -O2 -Wl,-subsystem:console -o sched.exe scheduler.c   # 0.387s（托管链接）
+rustc -O --crate-type lib -o t.rlib 21-scheduler.rs   # 0.271s（实测臂）
+rustc -O --crate-type bin -o t.exe tiny_main.rs       # 0.385s（真链接）
+```
