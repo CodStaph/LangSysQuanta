@@ -1,0 +1,6 @@
+name = "http-server"
+category = "http"
+loc_target = 2000
+maintenance = "http-keepalive"
+maintenance_kind = "feature: keep-alive"
+mirrors = ["c", "rust"]

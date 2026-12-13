@@ -1,0 +1,6 @@
+name = "slab"
+category = "allocator"
+loc_target = 2000
+maintenance = "slab-growth"
+maintenance_kind = "feature: growth realloc"
+mirrors = ["c", "rust"]

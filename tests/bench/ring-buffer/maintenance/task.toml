@@ -1,0 +1,5 @@
+name = "ring-buffer-timeout"
+category = "ring-buffer"
+loc_target = 2000
+maintenance_kind = "feature: pop-with-timeout"
+mirrors = ["c", "rust"]

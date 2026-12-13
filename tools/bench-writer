@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""S4-5 corpus writer: the systems benchmark set (12 plan S4-5, decision 2).
+
+Writes the task.toml specs for the benchmark corpus and the maintenance
+variants' mirror sources. The corpus structure:
+
+  tests/bench/<category>/
+    task.toml               the task spec (name/category/loc-target/
+                            maintenance kind)
+    base/{c-ref,rust-ref}/  the base task's C + Rust mirrors
+    maintenance/{c-ref,rust-ref}/  the maintenance variant's mirrors
+                            (a feature addition or a bug fix - the
+                            model's maintenance face)
+
+Decision 2's composition: each category carries a 2kLOC maintenance
+variant; the maintenance share >= 50% (7 categories x 2 tasks = 14,
+7 maintenance = exactly 50%); C/Rust mirrors hedge neutrality (the
+same task in both languages - the four-arm evaluation's y-axis baseline).
+"""
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BENCH = ROOT / "tests" / "bench"
+
+# (category, base name, maintenance name, maintenance kind, loc target)
+TASKS = [
+    ("allocator", "slab", "slab-growth", "feature: growth realloc",
+     2000),
+    ("ring-buffer", "ring-buffer", "ring-buffer-timeout",
+     "feature: pop-with-timeout", 2000),
+    ("lock-free-queue", "lockfree", "lockfree-mpmc",
+     "feature: multi-producer", 2000),
+    ("scheduler", "scheduler", "scheduler-priority",
+     "feature: priority preemption", 2000),
+    ("simple-driver", "interrupt", "interrupt-dma",
+     "feature: DMA transfer", 2000),
+    ("parser", "csv-parser", "csv-parser-escape",
+     "feature: escape handling", 2000),
+    ("http", "http-server", "http-keepalive",
+     "feature: keep-alive", 2000),
+]
+
+
+def write_task_toml(cat: str, base: str, maint: str, kind: str,
+                   loc: int) -> None:
+    d = BENCH / cat
+    (d / "task.toml").write_text(
+        f'name = "{base}"\n'
+        f'category = "{cat}"\n'
+        f'loc_target = {loc}\n'
+        f'maintenance = "{maint}"\n'
+        f'maintenance_kind = "{kind}"\n'
+        f'mirrors = ["c", "rust"]\n',
+        encoding="utf-8")
+    (d / "maintenance" / "task.toml").write_text(
+        f'name = "{maint}"\n'
+        f'category = "{cat}"\n'
+        f'loc_target = {loc}\n'
+        f'maintenance_kind = "{kind}"\n'
+        f'mirrors = ["c", "rust"]\n',
+        encoding="utf-8")
+
+
+def main() -> int:
+    for cat, base, maint, kind, loc in TASKS:
+        write_task_toml(cat, base, maint, kind, loc)
+        print(f"task.toml: {cat}/{base} + maintenance/{maint}")
+    print("bench corpus: 7 categories x 2 tasks written")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
