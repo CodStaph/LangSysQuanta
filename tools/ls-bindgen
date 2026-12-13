@@ -40,6 +40,7 @@ TYPE_MAP = {
     "unsigned int": "UInt",
     "int8_t": "I8",
     "uint8_t": "U8",
+    "unsigned char": "U8",
     "int16_t": "I16",
     "uint16_t": "U16",
     "int32_t": "I32",
@@ -49,8 +50,11 @@ TYPE_MAP = {
     "uintptr_t": "USize",
     "intptr_t": "ISize",
     "size_t": "USize",
+    "unsigned long": "USize",
     "float": "F32",
     "double": "F64",
+    "long long": "I64",
+    "unsigned long long": "U64",
     "char": "Char",
     "bool": "Bool",
     "void": "Unit",
@@ -166,6 +170,8 @@ def parse_protos(text: str, typedefs: dict[str, str]):
         if name in ("if", "while", "for", "switch", "return", "sizeof"):
             continue  # control flow, not a prototype
         plist = [p.strip() for p in params.split(",") if p.strip()]
+        if params.strip() == "void":  # the void keyword - no parameters
+            plist = []
         args = []
         for p in plist:
             if p == "...":
