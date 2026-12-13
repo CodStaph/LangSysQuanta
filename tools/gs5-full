@@ -66,6 +66,21 @@ STONES = [
 
 TIERS = [("cold", 1), ("warm", 1), ("hot", 30)]
 
+# DoD 3 (the AOT build cost face - 2026-12-13 owner ruling): the
+# runnable stones with Rust counterparts; the three targets
+# (windows hosted full build / linux freestanding + arm aarch64
+# object emission - the cross linkers are absent)
+DOD3_STONES = [
+    ("scheduler", "dossiers/scheduler/accept.ls", "21-scheduler.rs"),
+    ("lockfree", "dossiers/lockfree/accept.ls", "lockfree.rs"),
+    ("irq", "dossiers/irq/accept.ls", "20-interrupt.rs"),
+]
+DOD3_TARGETS = [
+    ("windows", []),
+    ("linux", ["-target", "x86_64-unknown-linux-gnu", "-c"]),
+    ("arm", ["-target", "aarch64-unknown-linux-gnu", "-c"]),
+]
+
 
 def run_cmd(cmd: list[str], cwd: Path | None = None) -> tuple[int, float]:
     t0 = time.perf_counter()
@@ -110,6 +125,61 @@ def measure_codegen(stone: str, src: Path, reps: int, work: Path) -> list[float]
             return []
         times.append(time.perf_counter() - t0)
     return times
+
+
+def measure_build_lsys(stone: str, src: Path, target: str,
+                       clang_args: list[str], work: Path) -> dict | None:
+    """the L-Sys arm's AOT build (split timing disclosure: the
+    ls-sem+codegen segment / the clang segment) - windows links a
+    hosted exe; linux/arm emit objects (the cross linkers are absent;
+    the artifact still lands)"""
+    csrc = work / f"dod3-{stone}-{target}.c"
+    t0 = time.perf_counter()
+    r = subprocess.run([str(LSSEM), "codegen", str(src), "--target", target],
+                       capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
+    t_ls = time.perf_counter() - t0
+    if r.returncode != 0:
+        return None
+    csrc.write_text(r.stdout, encoding="utf-8")
+    t0 = time.perf_counter()
+    if target == "windows":
+        r2 = subprocess.run(
+            ["clang", "-O2", "-Wl,-subsystem:console",
+             "-o", str(work / f"dod3-{stone}-win.exe"), str(csrc)],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace")
+    else:
+        r2 = subprocess.run(
+            ["clang", "-O2"] + clang_args +
+            ["-o", str(work / f"dod3-{stone}-{target}.o"), str(csrc)],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace")
+    t_clang = time.perf_counter() - t0
+    if r2.returncode != 0:
+        return None
+    return {"lssem_codegen": round(t_ls, 4), "clang": round(t_clang, 4),
+            "total": round(t_ls + t_clang, 4)}
+
+
+def measure_build_rust(stone: str, rs: Path, target: str,
+                       work: Path) -> dict | None:
+    """the Rust arm's build (rustc -O --crate-type lib - the reference's
+    same-scale cost face); the cross targets need their std installed -
+    unavailable here (honest disclosure, the ratio computes on the
+    measured targets)"""
+    out = work / f"dod3-{stone}-{target}.rlib"
+    cmd = [str(RUSTC), "-O", "--crate-type", "lib", "-o", str(out), str(rs)]
+    if target != "windows":
+        cmd += ["--target", {"linux": "x86_64-unknown-linux-gnu",
+                            "arm": "aarch64-unknown-linux-gnu"}[target]]
+    t0 = time.perf_counter()
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    t_rust = time.perf_counter() - t0
+    if r.returncode != 0:
+        return None
+    return {"rustc": round(t_rust, 4)}
 
 
 def measure_crun(stone: str, exe: Path, reps: int) -> list[float]:
@@ -291,6 +361,76 @@ def main() -> int:
             print(f"DoD-2 judgment: {verdict}")
         else:
             print("DoD-2 judgment: no ratio measured")
+        
+    with tempfile.TemporaryDirectory() as td3:
+        work = Path(td3)
+        # ---- DoD 3: the AOT build cost (0.5x face, 2026-12-13 ruling) ----
+        # build ONCE (the AOT discipline): the L-Sys arm's full chain
+        # (ls-sem+codegen segment / clang segment - split disclosure);
+        # the Rust arm (rustc -O --crate-type lib - the reference's
+        # same-scale cost face). Three targets: windows hosted (full
+        # build), linux freestanding + arm aarch64 (object emission -
+        # the cross linkers are absent; the artifact still lands).
+        # The Rust arm's cross builds need the target's std installed -
+        # unavailable here: honest disclosure, the ratio is computed on
+        # the measured targets (windows). Amortization disclosure:
+        # build + 30 x run (the run times reuse the DoD-2 discipline).
+        print()
+        print("DoD-3 AOT build cost (build once; L-Sys chain / rustc;")
+        print("windows hosted / linux+arm object; split disclosure):")
+        dod3_rows = []
+        ratios3 = []
+        for stone, rel, rust_ref in DOD3_STONES:
+            src = ROOT / rel
+            rs = RUSTREF / rust_ref
+            if not (src.is_file() and rs.is_file()):
+                print(f"{stone:<14}SKIP (source missing)")
+                failures += 1
+                continue
+            for target, clang_args in DOD3_TARGETS:
+                lsys = measure_build_lsys(stone, src, target, clang_args, work)
+                if lsys is None:
+                    print(f"{stone:<14}{target:<10}LSYS-SKIP (build fail)")
+                    failures += 1
+                    continue
+                rust = measure_build_rust(stone, rs, target, work)
+                ratio = None
+                if rust is not None:
+                    ratio = lsys["total"] / rust["rustc"] if rust["rustc"] > 0 else float("inf")
+                    ratios3.append(ratio)
+                amort = None
+                if target == "windows":
+                    # the runnable artifact: the amortization disclosure
+                    # (build + 30 x run; the Rust arm is a lib - no run
+                    # face - the run axis stays with the DoD-2 ratio)
+                    runtimes = measure_crun(stone, work / f"dod3-{stone}-win.exe", 30)
+                    if runtimes:
+                        amort = lsys["total"] + 30 * statistics.median(runtimes)
+                dod3_rows.append({"stone": stone, "target": target,
+                                  "lssem_codegen": lsys["lssem_codegen"],
+                                  "clang": lsys["clang"],
+                                  "lsys_total": lsys["total"],
+                                  "rustc": rust["rustc"] if rust else None,
+                                  "ratio": round(ratio, 3) if ratio else None,
+                                  "amortization_disclosure": round(amort, 4) if amort else None})
+                rtxt = f"{ratio:>7.3f}x" if ratio else "   (no rust arm - std not installed)"
+                print(f"{stone:<14}{target:<10}"
+                      f"{lsys['lssem_codegen']:>9.4f}{lsys['clang']:>9.4f}"
+                      f"{lsys['total']:>9.4f}"
+                      f"{(rust['rustc'] if rust else 0.0):>9.4f}{rtxt:>14}")
+        if ratios3:
+            gm3 = math.exp(sum(math.log(r) for r in ratios3) / len(ratios3))
+            print(f"{'geomean':<14}{'windows':<10}{gm3:>34.3f}x"
+                  f"   over {len(ratios3)} ratio(s) (cross std not installed)")
+            verdict3 = "PASS (<= 0.5x)" if gm3 <= 0.5 else "FAIL (> 0.5x)"
+            print(f"DoD-3 judgment: {verdict3}")
+        else:
+            print("DoD-3 judgment: no ratio measured")
+        out3 = ROOT / "results" / "dod3-aot.json"
+        out3.write_text(json.dumps({"rows": dod3_rows}, indent=2,
+                                   ensure_ascii=False) + "\n",
+                       encoding="utf-8")
+        print(f"DoD-3 artifact: {out3}")
         
     print("-" * 62)
     if failures:
