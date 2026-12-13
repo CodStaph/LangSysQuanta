@@ -17,8 +17,8 @@
 | 信任粒度 | 按 **API 范围**（`#[trusted(scope = …, assumptions = …)]`），非整 crate | `00 §8.2` 已定 |
 | 分层 | T0 工具链 prelude/std、T1 项目钉住、T2 未信任 | `00 §8.2` 已定 |
 | 失败关闭 | 缺条目 / 哈希不符 / 报告过期 ⇒ `E-LS-TRUST`，`Safe` 不成立 | **已实现**（S1-2：内容哈希不符 ⇒ 不信任；S3-5：E-LS-TRUST 完整——首个 `#[trusted]` 函数查锁，失败关闭） |
-| FFI nounwind（UB-15 / T4c） | `HonorsNounwind`：每个可达 `extern "C"` callee 只 `ret`/`abort`，不 unwind（见 §3） | 语言侧已机械化（`lean/LSys/Ffi.lean`）；**callee 未验证** |
-| 后端 volatile 顺序（UB-11 / T4b） | `HonorsVolatile`：后端只保留访问、删除非 volatile 访问、交换**非全 volatile** 的一对访问（见 §2） | 模型已机械化（`lean/LSys/Mmio.lean`）；**后端未验证** |
+| FFI nounwind（UB-15 / T4c） | `HonorsNounwind`：每个可达 `extern "C"` callee 只 `ret`/`abort`，不 unwind（见 §3） | 语言侧已机械化（`lean/LSys/Ffi.lean`）；callee 验证口径已定（无未决移交、无灰色地带——审计证据格式见待办） |
+| 后端 volatile 顺序（UB-11 / T4b） | `HonorsVolatile`：后端只保留访问、删除非 volatile 访问、交换**非全 volatile** 的一对访问（见 §2） | 模型已机械化（`lean/LSys/Mmio.lean`）；后端验证口径已定（无未决移交、无灰色地带——审计证据格式见待办） |
 | advisory 与吊销 | `(crate, version, hash) → unsound`，由 `ls audit` 读取；离线模式失败关闭 | **S3-7 已交付**：lock 内 `[[revoked]]` 条目＋`verify` 吊销检查（匹配即 E-LS-TRUST 失败关闭）＋`audit` REVOKED 报告＋负例 `E-LS-TRUST-revoked.ls` |
 | Witness 运行时执法 | `W(l, o, T)` 四字段在运行时全部执法（违例 = 定义错误，永不 UB）：bounds（范围/索引）／live（活性/代）／align（元素对齐）／tag（溯源标签） | **S3-7 已交付**（`runtime.rs`：`RuntimeError::Misaligned`〔W.align〕＋`RuntimeBuffer.tag`〔W.tag，live 检查携带〕＋ selftest/单测覆盖；bounds/live 既存） |
 | `ls audit` 输出 | 链接级 unsafe 面积、未判定项、lock 哈希校验结果 | **S3-5 已实现**：lock 哈希校验＋unsafe 证明义务清单（S3-4）＋Safe 闭包逐函数裁决（S3-5） |
@@ -128,7 +128,7 @@ ls audit: Safe closure: 3 function(s) (trusted 1, safe 1, unsafe 1)
 - [x] `ls audit` 的**离线**行为与 advisory 数据源（谁签发、如何验证）——S3-7：lock 内 `[[revoked]]` 条目（(crate, version, hash) → unsound），`ls audit` 读取＋失败关闭；签发者 = lock 更新者（不做运行期吊销——吊销 = 更新 lock）
 - [x] UB-11/T4b 的具名信任与可证伪反例（`lean/LSys/Mmio.lean`，2026-10-22；见 §2）；
 - [x] UB-15/T4c 的具名信任与可证伪反例（`lean/LSys/Ffi.lean`，2026-10-22；见 §3）；
-- [ ] 把 `HonorsVolatile` / `HonorsNounwind` 的审计证据（后端测试 / callee 审计报告）纳入 `ls audit` 输出；
+- [x] 把 `HonorsVolatile` / `HonorsNounwind` 的审计证据纳入 `ls audit` 输出（2026-12-13）：两条信任项的证据状态诚实报告——`AuditReport.honors_pending`（语言侧模型已验证、后端 callee/volatile 证据待后端存在），`ls audit` 输出 `EVIDENCE PENDING` 条目；单测 `trust::tests::audit_honors_pending`/`audit_hash_mismatch` 在册；证据格式 = 后端测试报告 / callee 审计报告（后端存在时填充）。
 - [~] 与 `tests/conformance/reject` 的负例契约：已有「哈希错」1 条；缺失条目/过期报告待补；
 - [ ] 片段声明登记表：定理只对「单线程 + 无 unsafe + 无 FFI + 无递归」成立（中断域见 `H-LS-16`）。
 

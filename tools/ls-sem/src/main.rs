@@ -68,6 +68,11 @@ fn main() -> ExitCode {
             }
             return ExitCode::from(1);
         }
+        // The Honors trust items: their backend evidence is pending (honest
+        // reporting - not a failure: the language-side models are verified).
+        for h in &report.honors_pending {
+            println!("ls audit: EVIDENCE PENDING - {}", h);
+        }
         // S3-4 (11 plan): the unsafe proof obligations - S17's tau audit
         // entries surfaced (every raw deref inside an unsafe block is a
         // W(l,o,T) witness site: align/bounds/live/tag).

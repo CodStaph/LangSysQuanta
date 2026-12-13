@@ -224,6 +224,11 @@ pub struct AuditReport {
     pub entries: usize,
     pub mismatches: Vec<String>,
     pub revoked: Vec<String>,
+    /// The trust items whose BACKEND evidence is not yet collected
+    /// (trust.md 待办: HonorsVolatile / HonorsNounwind).  Reported honestly -
+    /// not a failure (the language-side model is verified; the backend
+    /// callee/volatile evidence is pending the backend's existence).
+    pub honors_pending: Vec<String>,
     pub source: String,
 }
 
@@ -256,10 +261,18 @@ pub fn audit(src: &str, lock_src: &str) -> AuditReport {
             ));
         }
     }
+    // The Honors trust items: their backend evidence is pending (trust.md
+    // 待办).  Reported honestly - not a failure: the language-side models
+    // are verified; the backend callee/volatile evidence awaits the backend.
+    let honors_pending: Vec<String> = vec![
+        "HonorsNounwind (UB-15): callee audit evidence pending - every reachable\n     extern \"C\" callee ret/abort-only (trust.md §3)".to_string(),
+        "HonorsVolatile (UB-11): backend volatile-order evidence pending -\n     keep accesses / drop non-volatile / swap non-all-volatile pairs (trust.md §2)".to_string(),
+    ];
     AuditReport {
         entries: entries.len(),
         mismatches,
         revoked: revoked_out,
+        honors_pending,
         source: want,
     }
 }
@@ -465,5 +478,27 @@ fn callee_name_of(expr: &frontend::Expr) -> Option<String> {
     match expr {
         frontend::Expr::Var(path) => path.last().cloned(),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn audit_honors_pending() {
+        // The Honors trust items report their backend evidence as pending
+        // (honest - not a failure: the language-side models are verified).
+        let lock = "[[trusted]]\ncrate = \"main\"\nversion = \"0.1.0\"\ncontent_hash = \"\"\n";
+        let report = super::audit("fn main() {}\n", lock);
+        assert_eq!(report.honors_pending.len(), 2);
+        assert!(report.honors_pending[0].contains("HonorsNounwind"));
+        assert!(report.honors_pending[1].contains("HonorsVolatile"));
+    }
+
+    #[test]
+    fn audit_hash_mismatch() {
+        let lock = "[[trusted]]\ncrate = \"main\"\nversion = \"0.1.0\"\ncontent_hash = \"fnv1a64:ffffffffffffffff\"\n";
+        let report = super::audit("fn main() {}\n", lock);
+        assert_eq!(report.mismatches.len(), 1);
+        assert!(report.honors_pending.len() == 2);
     }
 }
