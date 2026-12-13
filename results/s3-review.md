@@ -42,7 +42,7 @@
 | 1 | Iris 级完整证明（`H-LS-3`/`H-LS-16` 的事件级→Iris 级升级） | 开（事件级终态已达成——决策 3 的降级预案未触发；Iris 级工作量超 S3 冻结面） | S4/T4e 形式化 |
 | 2 | `trusted.lock` advisory 吊销面（`(crate, version, hash) → unsound` 离线读取） | 开（schema 已定稿——advisory 吊销未实现，`spec/trust.md` 接口表在册） | S16 advisory |
 | 3 | RTT `Witness` 的运行时执法（`W.align/bounds/live/tag` 的契约承载面） | 开（义务清单已 surface——运行时执法随契约系统） | S5/S16 契约面 |
-| 4 | 真并发（抢占式调度/OS 线程） | 开（协作式 run-to-completion 起步——决策 1；真并发随真板/S4） | S4 真板 |
+| 4 | 真并发（抢占式调度/OS 线程） | 部分截取（调度器无关性切片已开发：重排置换引理＋`stepFnAt`＋`scheduler_independent` 陈述；`inv_preserved` 全量接线受阻于 Lean 4.6 嵌套 tactic 解析怪癖——隔离测试证实为构建限制；`CoreLang.lean` 定理未经机器核验——诚实披露） | S4 真板 |
 | 5 | UB-11/UB-15 的后端验证（`HonorsVolatile`/`HonorsNounwind` 的后端侧） | 开（语言侧已机械化——后端未验证，`spec/trust.md` 接口表在册） | S4 后端 |
 
 ## 5. 结论
