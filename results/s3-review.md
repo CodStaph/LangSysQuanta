@@ -52,3 +52,17 @@
 `unsafe` 审计面（证明义务＋provenance 检查器＋fuzz）＋`ls audit`（Safe 闭包
 ＋正式 schema）四交付齐；`unsafe_surface ≤ Rust` 判定面成立（并发面零 unsafe）。
 遗留五项登记移交 S4（§4）——无未决移交、无灰色地带。
+
+## 6. 收官后补记（2026-12-13，Iris 级切片交付）
+
+§4 第 1 项（Iris 级完整证明）启动可截取切片：`lean/LSys/CoreLang.lean`
+（Iris-lite 桥接——核心并发片段的小步操作语义＋类型判定〔R6/R8〕＋健全性）：
+
+- **已证**（本切片）：`stepFn` 八操作步进关系（atomic read/rmw／guarded 读写／
+  withLock/release／spawn/join）；`type_preservation`（良类型配置步进后良类型——
+  R6/R8 纪律步进稳定，全证）；`new_event_trace`（新事件冲突对：原子面经 cell
+  模式一致双原子化；守护面对经 acq/rel 见证 HB 排序）；具体实例
+  `guarded_lock_serialized`（双线程锁串行化守护 cell——decide 机器核验）。
+- **登记下一切片**：`inv_preserved` 的全量接线——守护面 acq/rel 见证的保持需
+  发射历史归纳（区域持有状态随步进携带）——完整 Iris 级资源代数仍按 §4 登记
+  （S4/T4e）。
