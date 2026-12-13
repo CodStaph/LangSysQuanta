@@ -5,13 +5,15 @@
 //! it is rendered as both LSP `PublishDiagnosticsParams` and SARIF 2.1.0
 //! JSON from the same `Diagnostic` struct, ensuring consistency.
 //!
-//! Supported LSP methods (09 plan S1-7, the frozen method set):
+//! Supported LSP methods (09 plan S1-7 frozen set, S4-4 completed):
 //!   - textDocument/didOpen      — check source, publish diagnostics
 //!   - textDocument/didChange   — re-check, publish diagnostics
 //!   - textDocument/didClose    — drop the open document
 //!   - textDocument/definition — jump to the identifier's declaration
 //!   - textDocument/completion — keyword/builtin completions
 //!   - textDocument/hover      — show type info at cursor
+//!   - textDocument/references — all occurrences of the identifier
+//!   - textDocument/rename    — WorkspaceEdit renaming every occurrence
 //!   - shutdown                 — exit
 //!   - exit                    — exit
 
@@ -52,6 +54,14 @@ struct DidChangeParams {
 struct HoverParams {
     text_document: TextDocumentItem,
     position: Position,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameParams {
+    text_document: TextDocumentIdentifier,
+    position: Position,
+    new_name: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -201,7 +211,6 @@ fn main() {
 
     // Send server capabilities
     let init_result = r#"{"capabilities":{"textDocumentSync":1,"hoverProvider":true,"diagnosticProvider":true}}"#;
-    conn.notify("window/workDoneProgress/cancel", "{}");
 
     loop {
         let msg = match conn.read_message() {
@@ -422,6 +431,199 @@ fn main() {
                     escape_json(&content),
                     params.position.line, params.position.character,
                     params.position.line, params.position.character
+                );
+                conn.reply(&id, &result);
+            }
+            // S4-4: references - all occurrences of the identifier at the
+            // cursor (the rename's basis; word-boundary scan of the
+            // open document).
+            "textDocument/references" => {
+                let params: TextDocumentPositionParams =
+                    match serde_json::from_value(val["params"].clone()) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            conn.reply_error(&id, -32602, "Invalid params");
+                            continue;
+                        }
+                    };
+                let text = open_docs.get(&params.text_document.uri)
+                    .cloned()
+                    .unwrap_or_default();
+                let line = params.position.line as usize;
+                let line_text = text.lines()
+                    .nth(line.saturating_sub(1))
+                    .unwrap_or("");
+                let chars: Vec<char> = line_text.chars().collect();
+                let start = (params.position.character as usize)
+                    .min(chars.len().saturating_sub(1));
+                let mut lo = start;
+                while lo > 0 && !chars[lo - 1].is_whitespace() {
+                    lo -= 1;
+                }
+                let mut hi = start;
+                while hi < chars.len() && !chars[hi].is_whitespace() {
+                    hi += 1;
+                }
+                let word: String = chars[lo..hi].iter().collect();
+                let base: String = word
+                    .split(|c| c == '.' || c == '(' || c == ';')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                // word-boundary scan: the identifier as a whole word
+                // (not a substring of a longer identifier)
+                let mut locs: Vec<(u32, u32)> = Vec::new();
+                if !base.is_empty() {
+                    for (idx, ln) in text.lines().enumerate() {
+                        let lchars: Vec<char> = ln.chars().collect();
+                        let mut s = 0usize;
+                        while s < lchars.len() {
+                            // skip whitespace: an empty run (s == e)
+                            // would never advance s (the hang face)
+                            if lchars[s].is_whitespace() {
+                                s += 1;
+                                continue;
+                            }
+                            if s > 0
+                                && !lchars[s - 1].is_whitespace()
+                                && !lchars[s - 1]
+                                    .is_alphanumeric()
+                            {
+                                s += 1;
+                                continue;
+                            }
+                            let mut e = s;
+                            while e < lchars.len()
+                                && !lchars[e].is_whitespace()
+                            {
+                                e += 1;
+                            }
+                            let candidate: String =
+                                lchars[s..e].iter().collect();
+                            // the run starts with the identifier and the
+                            // next char is not part of it (Queue.new(...)
+                            // counts - the declaration's name face)
+                            let after = s + base.len();
+                            let prefix_ok = candidate.starts_with(&base)
+                                && (after >= lchars.len()
+                                    || !lchars[after].is_alphanumeric()
+                                    && lchars[after] != '_');
+                            if prefix_ok {
+                                locs.push(((idx + 1) as u32, s as u32));
+                            }
+                            s = e;
+                        }
+                    }
+                }
+                let locs_json = locs.iter()
+                    .map(|(l, c)| {
+                        format!(
+                            r#"{{"uri":"{}","range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}}}}"#,
+                            escape_json(&params.text_document.uri), l, c, l, c
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let result = format!(
+                    r#"{{"locations":[{}]}}"#,
+                    locs_json
+                );
+                conn.reply(&id, &result);
+            }
+            // S4-4: rename - the WorkspaceEdit renaming every occurrence
+            // of the identifier at the cursor (the references scan's
+            // basis; each occurrence becomes one TextEdit).
+            "textDocument/rename" => {
+                let params: RenameParams =
+                    match serde_json::from_value(val["params"].clone()) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            conn.reply_error(&id, -32602, "Invalid params");
+                            continue;
+                        }
+                    };
+                let text = open_docs.get(&params.text_document.uri)
+                    .cloned()
+                    .unwrap_or_default();
+                let line = params.position.line as usize;
+                let line_text = text.lines()
+                    .nth(line.saturating_sub(1))
+                    .unwrap_or("");
+                let chars: Vec<char> = line_text.chars().collect();
+                let start = (params.position.character as usize)
+                    .min(chars.len().saturating_sub(1));
+                let mut lo = start;
+                while lo > 0 && !chars[lo - 1].is_whitespace() {
+                    lo -= 1;
+                }
+                let mut hi = start;
+                while hi < chars.len() && !chars[hi].is_whitespace() {
+                    hi += 1;
+                }
+                let word: String = chars[lo..hi].iter().collect();
+                let base: String = word
+                    .split(|c| c == '.' || c == '(' || c == ';')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                // the same word-boundary scan as references
+                let mut edits: Vec<(u32, u32, String)> = Vec::new();
+                if !base.is_empty() {
+                    for (idx, ln) in text.lines().enumerate() {
+                        let lchars: Vec<char> = ln.chars().collect();
+                        let mut s = 0usize;
+                        while s < lchars.len() {
+                            // skip whitespace: an empty run (s == e)
+                            // would never advance s (the hang face)
+                            if lchars[s].is_whitespace() {
+                                s += 1;
+                                continue;
+                            }
+                            if s > 0
+                                && !lchars[s - 1].is_whitespace()
+                                && !lchars[s - 1]
+                                    .is_alphanumeric()
+                            {
+                                s += 1;
+                                continue;
+                            }
+                            let mut e = s;
+                            while e < lchars.len()
+                                && !lchars[e].is_whitespace()
+                            {
+                                e += 1;
+                            }
+                            let candidate: String =
+                                lchars[s..e].iter().collect();
+                            let after = s + base.len();
+                            let prefix_ok = candidate.starts_with(&base)
+                                && (after >= lchars.len()
+                                    || !lchars[after].is_alphanumeric()
+                                    && lchars[after] != '_');
+                            if prefix_ok {
+                                edits.push((
+                                    (idx + 1) as u32,
+                                    s as u32,
+                                    params.new_name.clone(),
+                                ));
+                            }
+                            s = e;
+                        }
+                    }
+                }
+                let edits_json = edits.iter()
+                    .map(|(l, c, n)| {
+                        format!(
+                            r#"{{"newText":"{}","range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}}}}"#,
+                            escape_json(n), l, c, l, c + base.len() as u32
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let result = format!(
+                    r#"{{"documentChanges":[{{"textDocument":{{"uri":"{}"}},"edits":[{}]}}]}}"#,
+                    escape_json(&params.text_document.uri),
+                    edits_json
                 );
                 conn.reply(&id, &result);
             }

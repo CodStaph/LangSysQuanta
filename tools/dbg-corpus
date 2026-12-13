@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""dbg-corpus: S4-4 (12 plan) - the LSP + debugger corpus guard.
+
+Two faces:
+
+  1. LSP method set (tools/lsp-session): the frozen set completed -
+     didOpen/didChange/didClose + publishDiagnostics + definition +
+     completion + hover + references (all occurrences) + rename
+     (WorkspaceEdit over every occurrence).
+  2. the gdb RSP stub (tools/ls-gdb, decision 6 - minimal protocol
+     face): selftest (framing / checksum / reply vocabulary) + a real
+     TCP session (send a checksummed packet, assert the ACK + the
+     reply).
+
+Usage: python tools/dbg-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+
+
+def tcp_session(port: int) -> int:
+    """One real packet round-trip over TCP (the protocol face)."""
+    fails = 0
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tools" / "ls-gdb"),
+                           "--port", str(port)],
+                          stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL)
+    try:
+        # wait for the listener
+        for _ in range(50):
+            try:
+                probe = socket.create_connection(("127.0.0.1", port), 0.2)
+                probe.close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            print("dbg-corpus: FAIL - ls-gdb did not listen")
+            return 1
+        cli = socket.create_connection(("127.0.0.1", port), 2)
+        payload = "qSupported"
+        c = 0
+        for b in payload.encode():
+            c ^= b
+        pkt = f"${payload}#{c:02x}"
+        cli.sendall(pkt.encode())
+        # the ACK byte then the framed reply - read until the reply
+        # arrives (or the timeout)
+        raw = b""
+        cli.settimeout(2)
+        try:
+            while b"QThreadEvents" not in raw:
+                chunk = cli.recv(4096)
+                if not chunk:
+                    break
+                raw += chunk
+        except OSError:
+            pass
+        if b"+" not in raw:
+            print(f"dbg-corpus: FAIL - no ACK: {raw[:80]!r}")
+            fails += 1
+        if b"QThreadEvents" not in raw:
+            print(f"dbg-corpus: FAIL - no qSupported reply: {raw[:120]!r}")
+            fails += 1
+        cli.close()
+    finally:
+        srv.terminate()
+        srv.wait(timeout=5)
+    return fails
+
+
+def main() -> int:
+    fails = 0
+
+    # face 1: the LSP method set (references + rename completed)
+    r = run([sys.executable, str(ROOT / "tools" / "lsp-session")])
+    if r.returncode != 0 or "PASS" not in r.stdout:
+        print(f"dbg-corpus: FAIL - lsp-session: {r.stdout[:160]}")
+        fails += 1
+    else:
+        print("dbg-corpus: ok LSP method set (references + rename "
+              "answered)")
+
+    # face 2a: the RSP stub selftest (no socket)
+    r = run([sys.executable, str(ROOT / "tools" / "ls-gdb"),
+             "selftest"])
+    if r.returncode != 0 or "PASS" not in r.stdout:
+        print(f"dbg-corpus: FAIL - ls-gdb selftest: {r.stdout[:160]}")
+        fails += 1
+    else:
+        print("dbg-corpus: ok RSP selftest (framing / checksum / "
+              "vocabulary)")
+
+    # face 2b: a real TCP packet round-trip
+    f = tcp_session(7781)
+    if f:
+        print(f"dbg-corpus: FAIL - TCP session ({f} violation(s))")
+        fails += f
+    else:
+        print("dbg-corpus: ok TCP session (ACK + qSupported reply)")
+
+    if fails:
+        print(f"dbg-corpus: FAIL ({fails} face(s))")
+        return 1
+    print("dbg-corpus: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

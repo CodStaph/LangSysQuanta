@@ -74,10 +74,7 @@ def main() -> int:
 
     # initialize
     cli.send("initialize", {"processId": None, "rootUri": None})
-    import sys as _s
-    print('sent initialize', file=_s.stderr)
     r = cli.read()
-    print('read ->', r, file=_s.stderr)
     if "result" not in r:
         print(f"lsp-session: FAIL - initialize: {r}")
         return 1
@@ -117,6 +114,36 @@ def main() -> int:
         print(f"lsp-session: FAIL - completion returned no items: {r}")
         failures += 1
 
+    # S4-4 references: all occurrences of `Queue` (the struct
+    # declaration on 0-based line 0 + the Queue.new call on line 4 -
+    # two locations)
+    cli.send("textDocument/references", {
+        "textDocument": {"uri": "file:///t/queue.ls"},
+        "position": {"line": 4, "character": 12}})
+    r = cli.read()
+    locs = r.get("result", {}).get("locations", [])
+    if len(locs) < 2:
+        print(f"lsp-session: FAIL - references found {len(locs)} "
+              f"(expect >= 2): {r}")
+        failures += 1
+
+    # S4-4 rename: WorkspaceEdit renaming every `Queue` occurrence
+    # (two TextEdits - the declaration + the call site)
+    cli.send("textDocument/rename", {
+        "textDocument": {"uri": "file:///t/queue.ls"},
+        "position": {"line": 4, "character": 12},
+        "newName": "Ring"})
+    r = cli.read()
+    changes = r.get("result", {}).get("documentChanges", [])
+    edits = changes[0].get("edits", []) if changes else []
+    if len(edits) < 2:
+        print(f"lsp-session: FAIL - rename produced {len(edits)} "
+              f"edits (expect >= 2): {r}")
+        failures += 1
+    elif any(e.get("newText") != "Ring" for e in edits):
+        print(f"lsp-session: FAIL - rename edits carry wrong text: {r}")
+        failures += 1
+
     # didClose
     cli.send("textDocument/didClose", {
         "textDocument": {
@@ -132,7 +159,8 @@ def main() -> int:
         print(f"lsp-session: FAIL ({failures} method-set violation(s))")
         return 1
     print("lsp-session: PASS (initialize/didOpen/publishDiagnostics/"
-          "definition/completion/didClose all answered)")
+          "definition/completion/hover/references/rename/didClose "
+          "all answered)")
     return 0
 
 
