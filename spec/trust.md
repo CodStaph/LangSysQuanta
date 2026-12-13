@@ -20,6 +20,7 @@
 | FFI nounwind（UB-15 / T4c） | `HonorsNounwind`：每个可达 `extern "C"` callee 只 `ret`/`abort`，不 unwind（见 §3） | 语言侧已机械化（`lean/LSys/Ffi.lean`）；**callee 未验证** |
 | 后端 volatile 顺序（UB-11 / T4b） | `HonorsVolatile`：后端只保留访问、删除非 volatile 访问、交换**非全 volatile** 的一对访问（见 §2） | 模型已机械化（`lean/LSys/Mmio.lean`）；**后端未验证** |
 | advisory 与吊销 | `(crate, version, hash) → unsound`，由 `ls audit` 读取；离线模式失败关闭 | **S3-7 已交付**：lock 内 `[[revoked]]` 条目＋`verify` 吊销检查（匹配即 E-LS-TRUST 失败关闭）＋`audit` REVOKED 报告＋负例 `E-LS-TRUST-revoked.ls` |
+| Witness 运行时执法 | `W(l, o, T)` 四字段在运行时全部执法（违例 = 定义错误，永不 UB）：bounds（范围/索引）／live（活性/代）／align（元素对齐）／tag（溯源标签） | **S3-7 已交付**（`runtime.rs`：`RuntimeError::Misaligned`〔W.align〕＋`RuntimeBuffer.tag`〔W.tag，live 检查携带〕＋ selftest/单测覆盖；bounds/live 既存） |
 | `ls audit` 输出 | 链接级 unsafe 面积、未判定项、lock 哈希校验结果 | **S3-5 已实现**：lock 哈希校验＋unsafe 证明义务清单（S3-4）＋Safe 闭包逐函数裁决（S3-5） |
 
 ## 1. `trusted.lock` 正式 schema（2026-12-13，S3-5 定稿——spike 格式升格）

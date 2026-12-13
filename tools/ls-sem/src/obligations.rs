@@ -6,8 +6,11 @@
 //! audit`: every raw dereference inside an `unsafe` block is a
 //! `W(l, o, T)` witness site (S18: aligned ∧ `0 ≤ o < size(l,T)` ∧
 //! `LIVE(l)` ∧ provenance tag valid) - the four obligation fields the
-//! contract must carry (UB-8/9/10's runtime face; the static decidable
-//! subset rides the checker, the rest is the contract's job).
+//! contract must carry (UB-8/9/10's runtime face - **S3-7: the runtime
+//! enforcement is delivered**: `runtime.rs` enforces all four W fields at
+//! runtime (bounds/live/align/tag - a violation is a defined error, never
+//! UB); the static decidable subset rides the checker, the rest is the
+//! contract's job).
 //!
 //! The extraction is syntactic (frontend AST): a `Deref` unary inside an
 //! `Unsafe` block. Typing is the checker's authority (a non-rawptr deref

@@ -82,3 +82,19 @@
   `trusted.lock`（reject 根目录的 stale-lock 侧车未动——两测试各用各的 lock）（trusted＋revoked 双块）——check 出 E-LS-TRUST、audit 出
   REVOKED；干净 lock 行为不变（backward compat——accept/closure 未动）。
 - **trust.md 接口表** advisory 行转已交付；REQ-027 证据追加负例。
+
+## 8. 收官后补记三（2026-12-13，Witness 运行时执法交付）
+
+§4 第 3 项（Witness 运行时执法）交付——`runtime.rs` 的四 `W(l, o, T)` 字段运行时全覆盖
+（违例 = 定义错误，永不 UB）：
+
+- **bounds**：范围/索引检查（既存）。
+- **live**：活性/代检查（既存）。
+- **align**（新）：`RuntimeSlice.align` 携带元素对齐；视图创建（start % align）与每次访问
+  （绝对地址 % align）校验——违例 `RuntimeError::Misaligned`（E-LS-SLICE 族消息，命名 W.align）。
+- **tag**（新）：`RuntimeBuffer.tag`（分配序列 = 溯源标签）；`live` 检查标签匹配——陈旧标签 =
+  use-after-free（释放＋同槽重分配后旧句柄失败）。
+- **验证**：`ls-sem selftest` PASS（含 witness 正例/负例）；单测 9/9（新增
+  `misaligned_view_and_access_are_rejected`、`stale_tag_is_use_after_free`）；
+  `obligations.rs` docstring 指向运行时面已交付。
+- **接口表**：trust.md §接口新增「Witness 运行时执法」行（bounds/live/align/tag）。
