@@ -29,12 +29,30 @@ __asm__ volatile("mov %0, %%edi; mov $60, %%rax; syscall"
 : : "r"(code) : "rax", "rdi");
 __builtin_unreachable();
 }
-// atomic intrinsics (the unsafe primitive vocabulary)
+// atomic intrinsics (the unsafe primitive vocabulary; S3-1:
+// order-parameterized)
 static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }
-static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
-static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
-static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_add(p, d, __ATOMIC_SEQ_CST); }
-static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_sub(p, d, __ATOMIC_SEQ_CST); }
+static int64_t atomic_load_int64_t(volatile int64_t* p, int m) { return __atomic_load_n(p, m); }
+static void atomic_store_int64_t(volatile int64_t* p, int64_t v, int m) { __atomic_store_n(p, v, m); }
+static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_add(p, d, m); }
+static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_sub(p, d, m); }
+// spawn/join (S3-1): the cooperative run-to-completion runtime
+#define LS_SPAWN_SLOTS 64
+static int64_t ls_spawn_slots[LS_SPAWN_SLOTS];
+static uint8_t ls_spawn_live[LS_SPAWN_SLOTS];
+static int64_t ls_spawn_next = 0;
+static int64_t ls_spawn_store(int64_t v) {
+if (ls_spawn_next >= LS_SPAWN_SLOTS) { ls_panic("spawn slot exhausted"); }
+int64_t h = ls_spawn_next++;
+ls_spawn_slots[h] = v; ls_spawn_live[h] = 1;
+return h;
+}
+static int64_t ls_join(int64_t h) {
+if (h < 0 || h >= ls_spawn_next || !ls_spawn_live[h]) { ls_panic("join: invalid or already joined"); }
+int64_t v = ls_spawn_slots[h];
+ls_spawn_live[h] = 0;
+return v;
+}
 // mmio (volatile device access)
 static uint8_t* mmio_new(uintptr_t base, uintptr_t len) { (void)len; return (uint8_t*)(base); }
 static uint8_t mmio_load_u8(uint8_t* p) { return *(volatile uint8_t*)p; }
@@ -47,7 +65,7 @@ void _start(void) { irq_regs_init(); ls_exit((int)main()); }
 
 void irq_isr_1(
 atomic_cell* c) {
-    (void)atomic_fetch_add_int64_t(&c->v, 1);
+    (void)atomic_fetch_add_int64_t(&c->v, 1, __ATOMIC_SEQ_CST);
 }
 
 int64_t main(
@@ -55,7 +73,7 @@ int64_t main(
     atomic_cell* c = (&(atomic_cell){.v = 0});
     (void)raise_irq(1, c);
     (void)raise_irq(1, c);
-    intptr_t v = atomic_load_int64_t(&c->v);
+    intptr_t v = atomic_load_int64_t(&c->v, __ATOMIC_SEQ_CST);
     return v;
 }
 

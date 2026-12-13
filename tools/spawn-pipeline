@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""spawn-pipeline: S3-1 (11 plan) - the spawn/join + memory-order codegen guard.
+
+checker -> codegen -> C -> clang -> run, end to end, on the two S3-1
+stones (tests/codegen/spawn.ls, tests/codegen/orders.ls):
+  - spawn.ls: the T2 concurrency stone's codegen twin - two spawned
+    bumps on one shared cell (run-to-completion: each task runs to
+    completion at the spawn site; its result parks under a handle;
+    join retrieves). Exit code = the cell's final value 30.
+  - orders.ls: the full memory-order vocabulary (Relaxed/Acquire/
+    Release/SeqCST) - four RMWs, exit code = the old-value sum 100.
+Both stones must pass the checker and produce the expected exit code.
+
+Usage: python tools/spawn-pipeline
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+STONES = [
+    (ROOT / "tests" / "codegen" / "spawn.ls", 30),
+    (ROOT / "tests" / "codegen" / "orders.ls", 100),
+]
+
+
+def run_stone(src: Path, expected: int) -> bool:
+    csrc = src.with_suffix(".c")
+    cexe = src.with_suffix(".exe")
+    r = subprocess.run([str(BIN), "codegen", str(src)],
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        print(f"spawn-pipeline: FAIL - codegen {src.name} rc={r.returncode}: "
+              f"{r.stderr[:120]}")
+        return False
+    csrc.write_text(r.stdout, encoding="utf-8")
+    r = subprocess.run(
+        ["clang", "-Wl,-subsystem:console", "-o", str(cexe), str(csrc)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        print(f"spawn-pipeline: FAIL - clang {src.name}: {r.stderr[:200]}")
+        return False
+    r = subprocess.run([str(cexe)], capture_output=True)
+    if r.returncode != expected:
+        print(f"spawn-pipeline: FAIL - {src.name} exit {r.returncode} "
+              f"!= expected {expected}")
+        return False
+    print(f"spawn-pipeline: PASS - {src.name} (exit {r.returncode})")
+    return True
+
+
+def main() -> int:
+    if not BIN.is_file():
+        print("spawn-pipeline: FAIL - ls-sem binary missing")
+        return 1
+    failures = 0
+    for src, expected in STONES:
+        if not src.is_file():
+            print(f"spawn-pipeline: FAIL - test source missing: {src}")
+            failures += 1
+            continue
+        if not run_stone(src, expected):
+            failures += 1
+    if failures:
+        print(f"spawn-pipeline: FAIL ({failures})")
+        return 1
+    print("spawn-pipeline: PASS (checker -> C -> clang -> run; "
+          "spawn/join + memory orders)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

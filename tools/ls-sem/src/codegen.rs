@@ -132,6 +132,28 @@ fn builtin_c(cls_method: &str, args: &[String]) -> String {
     }
 }
 
+/// The trailing `Order.X` argument of an atomic method call (S3-1:
+/// the full memory-order vocabulary; absent/unknown ⇒ SEQ_CST).
+fn order_arg(args: &[Expr]) -> Option<&str> {
+    args.last().and_then(|a| match a {
+        Expr::Field(base, name, _) => match base.as_ref() {
+            Expr::Var(p) if p.len() == 1 && p[0] == "Order" => Some(name.as_str()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The C atomic-order macro for an `Order.X` name.
+fn order_c(name: Option<&str>) -> &'static str {
+    match name {
+        Some("Acquire") => "__ATOMIC_ACQUIRE",
+        Some("Release") => "__ATOMIC_RELEASE",
+        Some("Relaxed") => "__ATOMIC_RELAXED",
+        _ => "__ATOMIC_SEQ_CST",
+    }
+}
+
 /// The struct registry (name -> its fields, in declaration order) for
 /// the class-constructor emission (Name.new(args) -> a compound literal).
 type StructMap = std::collections::HashMap<String, Vec<(String, Ty)>>;
@@ -242,27 +264,57 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                 }
                 return match method.as_str() {
                     // the unsafe primitive vocabulary (the trial
-                    // stones' cells are Int; SEQ_CST is the skeleton's
-                    // fixed order - the order arg is absorbed). The
-                    // receiver is an atomic_cell* -> its .v member.
-                    // the receiver is an atomic_cell* (a shared
+                    // stones' cells are Int). S3-1: the full
+                    // memory-order vocabulary - the trailing
+                    // `Order.X` argument is the order (v2.2's
+                    // SEQ_CST-only skeleton absorbed it; S3-1 emits
+                    // the real order into the intrinsic). The
+                    // receiver is an atomic_cell* (a shared
                     // cell - a struct member or a var): ->v
-                    "load" => format!("atomic_load_int64_t(&{}->v)", recv),
-                    "store" => format!(
-                        "atomic_store_int64_t(&{}->v, {})",
+                    "load" => format!(
+                        "atomic_load_int64_t(&{}->v, {})",
                         recv,
-                        ac.first().cloned().unwrap_or_default()
+                        order_c(order_arg(args))
                     ),
-                    "fetch_add" => format!(
-                        "atomic_fetch_add_int64_t(&{}->v, {})",
-                        recv,
-                        ac.first().cloned().unwrap_or_default()
-                    ),
-                    "fetch_sub" => format!(
-                        "atomic_fetch_sub_int64_t(&{}->v, {})",
-                        recv,
-                        ac.first().cloned().unwrap_or_default()
-                    ),
+                    "store" => {
+                        let mut v: Vec<String> =
+                            args.iter().map(|a| emit_expr(a, structs)).collect();
+                        if order_arg(args).is_some() {
+                            v.pop();
+                        }
+                        format!(
+                            "atomic_store_int64_t(&{}->v, {}, {})",
+                            recv,
+                            v.first().cloned().unwrap_or_default(),
+                            order_c(order_arg(args))
+                        )
+                    }
+                    "fetch_add" => {
+                        let mut v: Vec<String> =
+                            args.iter().map(|a| emit_expr(a, structs)).collect();
+                        if order_arg(args).is_some() {
+                            v.pop();
+                        }
+                        format!(
+                            "atomic_fetch_add_int64_t(&{}->v, {}, {})",
+                            recv,
+                            v.first().cloned().unwrap_or_default(),
+                            order_c(order_arg(args))
+                        )
+                    }
+                    "fetch_sub" => {
+                        let mut v: Vec<String> =
+                            args.iter().map(|a| emit_expr(a, structs)).collect();
+                        if order_arg(args).is_some() {
+                            v.pop();
+                        }
+                        format!(
+                            "atomic_fetch_sub_int64_t(&{}->v, {}, {})",
+                            recv,
+                            v.first().cloned().unwrap_or_default(),
+                            order_c(order_arg(args))
+                        )
+                    }
                     "load_u8" => format!("mmio_load_u8({})", recv),
                     "store_u8" => format!(
                         "mmio_store_u8({}, {})",
@@ -317,8 +369,21 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                     }
                 }
             }
+            // S3-1: join(h) builtin - retrieve a spawn handle's
+            // result (move-out: a second join panics - the
+            // interpreter traps on the consumed handle).
+            if let Expr::Var(path) = callee.as_ref() {
+                if path.len() == 1 && path[0] == "join" {
+                    return format!("ls_join({})", ac.join(", "));
+                }
+            }
             format!("{}({})", callee_name(callee), ac.join(", "))
         }
+        // S3-1: spawn(expr) - the run-to-completion reference
+        // model's codegen twin: the task body evaluates at the
+        // spawn site; its result parks under a fresh handle id
+        // (the handle table); join(h) retrieves it.
+        Spawn(inner, _) => format!("ls_spawn_store({})", emit_expr(inner, structs)),
         Field(base, field, _) => {
             // Order.SeqCst args are absorbed by the SEQ_CST intrinsics
             if emit_expr(base, structs) == "Order" {
@@ -530,12 +595,34 @@ fn runtime_prelude(target: CodegenTarget) -> String {
          static void* ls_alloc(size_t n) { return malloc(n); }\n\
          static void ls_free(void* p) { free(p); }\n\
          void ls_panic(const char* msg) { (void)msg; abort(); }\n\
-         // atomic intrinsics (the unsafe primitive vocabulary)\n\
+         // atomic intrinsics (the unsafe primitive vocabulary; S3-1:\n\
+         // order-parameterized - the trailing Order.X arg is the\n\
+         // real memory order, not a fixed SEQ_CST)\n\
          static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }\n\
-         static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }\n\
-         static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_add(p, d, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_sub(p, d, __ATOMIC_SEQ_CST); }\n\
+         static int64_t atomic_load_int64_t(volatile int64_t* p, int m) { return __atomic_load_n(p, m); }\n\
+         static void atomic_store_int64_t(volatile int64_t* p, int64_t v, int m) { __atomic_store_n(p, v, m); }\n\
+         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_add(p, d, m); }\n\
+         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_sub(p, d, m); }\n\
+         // spawn/join (S3-1): the cooperative run-to-completion runtime -\n\
+         // a task runs to completion at the spawn site; its result parks\n\
+         // under a handle id; join retrieves (move-out: a second join\n\
+         // panics - the interpreter traps on the consumed handle)\n\
+         #define LS_SPAWN_SLOTS 64\n\
+         static int64_t ls_spawn_slots[LS_SPAWN_SLOTS];\n\
+         static uint8_t ls_spawn_live[LS_SPAWN_SLOTS];\n\
+         static int64_t ls_spawn_next = 0;\n\
+         static int64_t ls_spawn_store(int64_t v) {\n\
+             if (ls_spawn_next >= LS_SPAWN_SLOTS) { ls_panic(\"spawn slot exhausted\"); }\n\
+             int64_t h = ls_spawn_next++;\n\
+             ls_spawn_slots[h] = v; ls_spawn_live[h] = 1;\n\
+             return h;\n\
+         }\n\
+         static int64_t ls_join(int64_t h) {\n\
+             if (h < 0 || h >= ls_spawn_next || !ls_spawn_live[h]) { ls_panic(\"join: invalid or already joined\"); }\n\
+             int64_t v = ls_spawn_slots[h];\n\
+             ls_spawn_live[h] = 0;\n\
+             return v;\n\
+         }\n\
          // mmio (volatile device access)\n\
          static uint8_t* mmio_new(uintptr_t base, uintptr_t len) { (void)len; return (uint8_t*)(base); }\n\
          static uint8_t mmio_load_u8(uint8_t* p) { return *(volatile uint8_t*)p; }\n\
@@ -576,12 +663,30 @@ fn runtime_prelude(target: CodegenTarget) -> String {
                  : : \"r\"(code) : \"rax\", \"rdi\");\n\
              __builtin_unreachable();\n\
          }\n\
-         // atomic intrinsics (the unsafe primitive vocabulary)\n\
+         // atomic intrinsics (the unsafe primitive vocabulary; S3-1:\n\
+         // order-parameterized)\n\
          static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }\n\
-         static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }\n\
-         static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_add(p, d, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_sub(p, d, __ATOMIC_SEQ_CST); }\n\
+         static int64_t atomic_load_int64_t(volatile int64_t* p, int m) { return __atomic_load_n(p, m); }\n\
+         static void atomic_store_int64_t(volatile int64_t* p, int64_t v, int m) { __atomic_store_n(p, v, m); }\n\
+         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_add(p, d, m); }\n\
+         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_sub(p, d, m); }\n\
+         // spawn/join (S3-1): the cooperative run-to-completion runtime\n\
+         #define LS_SPAWN_SLOTS 64\n\
+         static int64_t ls_spawn_slots[LS_SPAWN_SLOTS];\n\
+         static uint8_t ls_spawn_live[LS_SPAWN_SLOTS];\n\
+         static int64_t ls_spawn_next = 0;\n\
+         static int64_t ls_spawn_store(int64_t v) {\n\
+             if (ls_spawn_next >= LS_SPAWN_SLOTS) { ls_panic(\"spawn slot exhausted\"); }\n\
+             int64_t h = ls_spawn_next++;\n\
+             ls_spawn_slots[h] = v; ls_spawn_live[h] = 1;\n\
+             return h;\n\
+         }\n\
+         static int64_t ls_join(int64_t h) {\n\
+             if (h < 0 || h >= ls_spawn_next || !ls_spawn_live[h]) { ls_panic(\"join: invalid or already joined\"); }\n\
+             int64_t v = ls_spawn_slots[h];\n\
+             ls_spawn_live[h] = 0;\n\
+             return v;\n\
+         }\n\
          // mmio (volatile device access)\n\
          static uint8_t* mmio_new(uintptr_t base, uintptr_t len) { (void)len; return (uint8_t*)(base); }\n\
          static uint8_t mmio_load_u8(uint8_t* p) { return *(volatile uint8_t*)p; }\n\
@@ -617,10 +722,27 @@ fn runtime_prelude(target: CodegenTarget) -> String {
          static void ls_free(void* p) { (void)p; }\n\
          void ls_panic(const char* msg) { (void)msg; while (1) {} }\n\
          static atomic_cell atomic_cell_new(int64_t v) { atomic_cell c; c.v = v; return c; }\n\
-         static int64_t atomic_load_int64_t(volatile int64_t* p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }\n\
-         static void atomic_store_int64_t(volatile int64_t* p, int64_t v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_add(p, d, __ATOMIC_SEQ_CST); }\n\
-         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d) { return __atomic_fetch_sub(p, d, __ATOMIC_SEQ_CST); }\n\
+         static int64_t atomic_load_int64_t(volatile int64_t* p, int m) { return __atomic_load_n(p, m); }\n\
+         static void atomic_store_int64_t(volatile int64_t* p, int64_t v, int m) { __atomic_store_n(p, v, m); }\n\
+         static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_add(p, d, m); }\n\
+         static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_sub(p, d, m); }\n\
+         // spawn/join (S3-1): the cooperative run-to-completion runtime\n\
+         #define LS_SPAWN_SLOTS 64\n\
+         static int64_t ls_spawn_slots[LS_SPAWN_SLOTS];\n\
+         static uint8_t ls_spawn_live[LS_SPAWN_SLOTS];\n\
+         static int64_t ls_spawn_next = 0;\n\
+         static int64_t ls_spawn_store(int64_t v) {\n\
+             if (ls_spawn_next >= LS_SPAWN_SLOTS) { ls_panic(\"spawn slot exhausted\"); }\n\
+             int64_t h = ls_spawn_next++;\n\
+             ls_spawn_slots[h] = v; ls_spawn_live[h] = 1;\n\
+             return h;\n\
+         }\n\
+         static int64_t ls_join(int64_t h) {\n\
+             if (h < 0 || h >= ls_spawn_next || !ls_spawn_live[h]) { ls_panic(\"join: invalid or already joined\"); }\n\
+             int64_t v = ls_spawn_slots[h];\n\
+             ls_spawn_live[h] = 0;\n\
+             return v;\n\
+         }\n\
          static uint8_t mmio_load_u8(volatile uint8_t* a) { return *a; }\n\
          static void mmio_store_u8(volatile uint8_t* a, uint8_t v) { *a = v; }\n\
          \n"
