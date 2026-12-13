@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""backend-verify: S4-1 (12 plan) - the UB-11/UB-15 backend faces.
+
+S3 review handover item 5: the language side of UB-11/UB-15 is
+mechanized (lean/LSys/Mmio.lean typed-volatile + HonorsVolatile trust;
+lean/LSys/Ffi.lean exit classification + HonorsNounwind trust) - the
+BACKEND side was pending evidence. Two machine faces:
+
+  UB-11 (MMIO volatile): codegen of a typed-Mmio program emits the
+     mmio_store_u8/mmio_load_u8 helpers, and those helpers carry
+     `volatile` semantics (the typed-volatile model reaches the backend);
+  UB-15 (FFI nounwind): an extern "C" call is emitted with the plain C
+     name, and the freestanding output carries no unwind machinery
+     (panic=abort - no landing pads / _Unwind / __cxa symbols).
+
+Usage: python tools/backend-verify     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS_SEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def main() -> int:
+    fails = 0
+
+    # UB-11: typed Mmio reaches the backend as volatile
+    r = run([str(LS_SEM), "codegen", str(ROOT / "dossiers" / "mmio" /
+             "accept.ls"), "--target", "linux"])
+    if r.returncode != 0:
+        print(f"backend-verify: FAIL - codegen mmio: {r.stdout[-200:]}")
+        fails += 1
+    else:
+        text = r.stdout
+        if "mmio_store_u8(" not in text or "mmio_load_u8(" not in text:
+            print("backend-verify: FAIL - Mmio accesses not dispatched to "
+                  "the volatile helpers")
+            fails += 1
+        elif "*(volatile uint8_t*)" not in text:
+            print("backend-verify: FAIL - helper definitions lost the "
+                  "volatile semantics")
+            fails += 1
+        else:
+            print("backend-verify: ok UB-11 (typed Mmio -> volatile "
+                  "helpers at the backend)")
+
+    # UB-15: extern "C" calls are nounwind at the backend
+    r = run([str(LS_SEM), "codegen", str(ROOT / "tests" / "abi" /
+             "crossmod.ls"), "--target", "linux"])
+    if r.returncode != 0:
+        print(f"backend-verify: FAIL - codegen crossmod: {r.stdout[-200:]}")
+        fails += 1
+    else:
+        text = r.stdout
+        bad = [t for t in ("_Unwind", "__cxa", "landingpad", "cleanup")
+               if t in text]
+        if bad:
+            print(f"backend-verify: FAIL - unwind machinery in output: "
+                  f"{bad}")
+            fails += 1
+        elif "crc32(d, 4)" not in text:
+            print("backend-verify: FAIL - extern call not emitted plain")
+            fails += 1
+        else:
+            print("backend-verify: ok UB-15 (extern \"C\" nounwind - no "
+                  "unwind machinery)")
+
+    if fails:
+        print(f"backend-verify: FAIL ({fails} face(s))")
+        return 1
+    print("backend-verify: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

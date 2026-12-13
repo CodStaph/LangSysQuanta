@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""bindgen-corpus: S4-1 (12 plan) - the C header import corpus guard.
+
+The bindgen face (tools/ls-bindgen) is verified end-to-end per corpus file:
+
+  positive headers (tests/abi/bindgen/*-header.h, minus reject-*):
+    1. ls-bindgen emits the L-Sys mirror declarations
+    2. the output passes `ls-sem check` (RESULT ACCEPT - declarations
+       only: repr(C) structs, repr(C) enums, extern "C" prototypes)
+    3. tools/abi-check round trip: header vs generated output field-by-field
+       (the layout vocabulary is shared - single source of truth)
+
+  negative headers (tests/abi/bindgen/reject-*-header.h):
+    ls-bindgen fails loudly (rc != 0) - bitfields/varargs/array params
+    are out of the C ABI v1 subset (toolchain.md section 4, decision 8)
+
+Usage: python tools/bindgen-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORPUS = ROOT / "tests" / "abi" / "bindgen"
+LS_SEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def main() -> int:
+    if not CORPUS.is_dir():
+        print("bindgen-corpus: FAIL - corpus dir missing")
+        return 1
+    headers = sorted(CORPUS.glob("*-header.h"))
+    if not headers:
+        print("bindgen-corpus: FAIL - no corpus headers")
+        return 1
+
+    fails = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for h in headers:
+            name = h.name
+            if name.startswith("reject-"):
+                r = run([sys.executable, str(ROOT / "tools" / "ls-bindgen"),
+                         str(h), "--out", str(Path(tmp) / "x.ls")])
+                if r.returncode == 0:
+                    print(f"bindgen-corpus: FAIL - negative header "
+                          f"`{name}` was bound (should be rejected)")
+                    fails += 1
+                else:
+                    print(f"bindgen-corpus: reject `{name}` -> "
+                          f"{r.stderr.strip().splitlines()[-1]}")
+                continue
+            out = Path(tmp) / (h.stem + ".ls")
+            r = run([sys.executable, str(ROOT / "tools" / "ls-bindgen"),
+                     str(h), "--out", str(out)])
+            if r.returncode != 0:
+                print(f"bindgen-corpus: FAIL - bindgen `{name}`: "
+                      f"{r.stderr.strip()[:120]}")
+                fails += 1
+                continue
+            if not out.is_file():
+                print(f"bindgen-corpus: FAIL - `{name}` emitted no output")
+                fails += 1
+                continue
+            c = run([str(LS_SEM), "check", str(out)])
+            if "RESULT ACCEPT" not in c.stdout:
+                print(f"bindgen-corpus: FAIL - `{name}` output REJECTED "
+                      f"by ls-sem: {c.stdout.strip()[:120]}")
+                fails += 1
+                continue
+            a = run([sys.executable, str(ROOT / "tools" / "abi-check"),
+                     str(h), str(out)])
+            if a.returncode != 0:
+                print(f"bindgen-corpus: FAIL - `{name}` abi-check: "
+                      f"{a.stdout.strip()[:120]}")
+                fails += 1
+                continue
+            print(f"bindgen-corpus: ok `{name}` "
+                  f"(bindgen -> ACCEPT -> abi-check PASS)")
+
+    if fails:
+        print(f"bindgen-corpus: FAIL ({fails} face(s))")
+        return 1
+    print("bindgen-corpus: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

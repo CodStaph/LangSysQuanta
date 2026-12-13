@@ -10,6 +10,8 @@
 # Eleven gates since the anchor round (2026-11-28, AGENTS v1.6):
 # surface-coverage joins as gate 11 (C: full tracked .ls corpus within the
 # frozen EBNF surface; shrink-only triage baseline inside the tool).
+# Fourteen gates since S4-1 (2026-12-14): bindgen-corpus (12), abi-freeze (13),
+# backend-verify (14) - the C interop face (12 plan S4-1).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -28,3 +30,6 @@ python tools/g0-scan
 python tools/red-timing
 python tools/corpus-coverage
 python tools/surface-coverage
+python tools/bindgen-corpus
+python tools/abi-freeze
+python tools/backend-verify

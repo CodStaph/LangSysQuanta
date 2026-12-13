@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""abi-freeze: S4-1 (12 plan) - the ABI freeze suite (ls-c-1).
+
+baremetal.md section 1: the C ABI v1 (`ls-c-1`) implementation closes on
+the ABI freeze suite - a library compiled by one version linked by a
+program of another version, layout stable. Three machine faces:
+
+  1. bindgen determinism: the same header emits byte-identical output
+     across runs (codegen determinism - reproducible builds, spec/
+     toolchain.md section 5);
+  2. C-name symbols: an extern "C" call is emitted by codegen with the
+     plain C name (no mangling - baremetal.md section 1 rule 7);
+  3. layout drift detection: the drifted pair (drift.ls vs
+     drift-header.h) still FAILS abi-check (the negative face of the
+     freeze - a layout change must not pass silently).
+
+Usage: python tools/abi-freeze     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS_SEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def main() -> int:
+    fails = 0
+    tmp = tempfile.mkdtemp()
+
+    # face 1: bindgen determinism
+    hdr = ROOT / "tests" / "abi" / "bindgen" / "slab-header.h"
+    outs = []
+    for i in range(2):
+        out = Path(tmp) / f"det{i}.ls"
+        r = run([sys.executable, str(ROOT / "tools" / "ls-bindgen"),
+                 str(hdr), "--out", str(out)])
+        if r.returncode != 0:
+            print(f"abi-freeze: FAIL - bindgen run {i}: {r.stderr[:100]}")
+            fails += 1
+            break
+        outs.append(hashlib.sha256(out.read_bytes()).hexdigest())
+    if len(outs) == 2 and outs[0] != outs[1]:
+        print("abi-freeze: FAIL - bindgen output differs across runs "
+              "(non-deterministic codegen)")
+        fails += 1
+    elif len(outs) == 2:
+        print(f"abi-freeze: ok determinism ({outs[0][:12]} stable)")
+
+    # face 2: C-name symbols in codegen
+    src = ROOT / "tests" / "abi" / "crossmod.ls"
+    if not src.is_file():
+        print("abi-freeze: FAIL - crossmod.ls missing")
+        fails += 1
+    else:
+        r = run([str(LS_SEM), "codegen", str(src), "--target", "linux"])
+        if r.returncode != 0:
+            print(f"abi-freeze: FAIL - codegen crossmod.ls: "
+                  f"{r.stdout[-200:]}")
+            fails += 1
+        else:
+            text = r.stdout
+            if "crc32(" not in text or "buffer_get(" not in text:
+                print("abi-freeze: FAIL - extern calls not emitted with "
+                      "plain C names")
+                fails += 1
+            elif "_Z" in text or "__ZN" in text:  # mangling - ABI break
+                print("abi-freeze: FAIL - mangled symbol in codegen output")
+                fails += 1
+            else:
+                print("abi-freeze: ok C-name symbols (no mangling)")
+
+    # face 3: layout drift still detected
+    r = run([sys.executable, str(ROOT / "tools" / "abi-check"),
+             str(ROOT / "tests" / "abi" / "drift-header.h"),
+             str(ROOT / "tests" / "abi" / "drift.ls")])
+    if r.returncode == 0:
+        print("abi-freeze: FAIL - drifted layout passed abi-check "
+              "(silent ABI break)")
+        fails += 1
+    else:
+        print("abi-freeze: ok drift detection (drift pair rejected)")
+
+    if fails:
+        print(f"abi-freeze: FAIL ({fails} face(s))")
+        return 1
+    print("abi-freeze: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
