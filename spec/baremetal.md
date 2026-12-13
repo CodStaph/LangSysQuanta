@@ -7,7 +7,7 @@
 > [`00 §5.5`](../00-LangSysQuanta-设计初稿.md)（unsafe/底层/契约）、
 > [`image.md`](image.md)（镜像/加载）、[`toolchain.md`](toolchain.md)（target 矩阵）。
 > **范围**：`#[no_mangle]`/`#[link_section]`/`#[used]`/`#[naked]`/`#[link]`/`#[repr]`、
-> `asm`、入口/链接脚本、`extern "C"` 类型映射。
+> `asm`、入口/链接脚本、`extern "C"` 类型映射、真板 HIL 契约（§6）。
 > **不在本文件**：MMIO 语义（`modes.md`/`effects.md`）、中断/DMA 域（`H-LS-16`）、
 > 完整 C++ 互操作（明确非目标）。
 
@@ -135,7 +135,36 @@ asm("wfi");
 
 ---
 
-## 6. 诊断
+## 6. 真板 HIL 契约（2026-12-13 增）
+
+> 状态：契约在册（所有者 2026-12-13 裁定升格）；真板验证随硬件可得性
+> （H-LS 待议）。工具面：`tools/hil-skeleton`（硬件探针实测裁决）；
+> 证据：`results/hil-board-probe-2026-12-13.md`。
+
+真板 HIL（hardware-in-the-loop）：一块真实板运行编译产物，观测结果
+回灌测试裁决。
+
+1. **四步流程**（板的四问）：
+   - build：三目标产物（windows/linux/arm——`CodegenTarget` 矩阵）；
+   - flash：板的烧写协议（OpenOCD/J-Link/probe-specific——板的业务，
+     工具骨架范围外）；
+   - run：产物在板上执行，观测输出（退出码/UART trace）；
+   - verdict：观测 vs 期望（与 QEMU 面同契约）。
+2. **裁决口径**（`tools/hil-skeleton` 硬件探针实测）：
+   - `BOARD-PRESENT`：四项前提（烧写工具/交叉工具链/USB 枚举的板/
+     串口）齐备——flash 契约适用；
+   - `ENV-BOUND`：缺项清单精确在册——真板验证随硬件可得性（H-LS
+     待议），不得以 QEMU 面替代真板证据。
+3. **QEMU 替代面**：QEMU 是板的软件替身，只答 run＋verdict 两问；
+   不构成真板证据。
+4. **板到位路径**：探针转 `BOARD-PRESENT` → flash 契约适用 → 烧写前
+   经所有者确认（AGENTS.md 原则 3.5）。
+5. **测量口径**：环境裁决与计数断言必须绑定测量日期与来源命令
+   （AGENTS.md 原则 10.3）。
+
+---
+
+## 7. 诊断
 
 | 情形 | 诊断 |
 |---|---|
@@ -148,7 +177,7 @@ asm("wfi");
 
 ---
 
-## 7. 示例
+## 8. 示例
 
 ```ls
 #[repr(C)]
@@ -172,7 +201,7 @@ fn reset_handler() {
 
 ---
 
-## 8. 未完成
+## 9. 未完成
 
 | # | 项 | 归属 |
 |---|---|---|
@@ -183,3 +212,8 @@ fn reset_handler() {
 | B-5 | C++ 互操作（仅 `extern "C"` 包装） | S4+ / 非目标 |
 
 > Q6 规格决定已关闭；B-1/B-2 通过前不得声称“C ABI 已冻结”。
+
+> 变更记录追加：2026-12-13 S2-6 fix(hil)（任务号 S2-6；证据
+> [`../results/hil-board-probe-2026-12-13.md`](../results/hil-board-probe-2026-12-13.md)）：
+> 新增 §6 真板 HIL 契约（四步流程＋`BOARD-PRESENT`/`ENV-BOUND` 裁决口径＋
+> QEMU 替代面边界＋板到位路径）——所有者裁定升格，AI 止步面关闭。

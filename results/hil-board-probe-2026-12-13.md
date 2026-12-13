@@ -62,9 +62,9 @@ machine-measured; the contract is documented; H-LS pending)
 
 ## 四、Spec 缺口提示（AGENTS.md 原则 5，AI 止步）
 
-`spec/baremetal.md` 无 HIL/真板一节——真板契约（build→flash→run→verdict 四步＋
-ENV-BOUND 裁决口径）目前只活在 `tools/hil-skeleton` 与 `10-S2` 计划面。是否升格入
-`spec/baremetal.md`，由所有者裁定；AI 不自行扩 Spec。
+~~`spec/baremetal.md` 无 HIL/真板一节~~ —— **已解决（所有者 2026-12-13 裁定升格）**：真板契约现入
+`spec/baremetal.md` §6（四步流程＋`BOARD-PRESENT`/`ENV-BOUND` 裁决口径＋QEMU 替代面边界＋板到位路径），
+`toolchain.md` 的 `baremetal.md §5` 引用不受影响（§5 编号未动）。
 
 ## 五、commit
 
