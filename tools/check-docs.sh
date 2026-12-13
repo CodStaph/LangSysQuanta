@@ -20,6 +20,8 @@
 # debugger face (12 plan S4-4).
 # Eighteen gates since S4-5 (2026-12-14): bench-corpus (18) - the
 # systems benchmark corpus (12 plan S4-5).
+# Nineteen gates since S4-6 (2026-12-14): fixit-corpus (19) - the AI
+# repair closed loop (12 plan S4-6).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -45,3 +47,4 @@ python tools/hosted-check
 python tools/pack-corpus
 python tools/dbg-corpus
 python tools/bench-corpus
+python tools/fixit-corpus
