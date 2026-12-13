@@ -1,0 +1,94 @@
+{
+  "rows": [
+    {
+      "stone": "scheduler",
+      "target": "windows",
+      "lssem_codegen": 0.0409,
+      "clang": 0.4083,
+      "lsys_total": 0.4491,
+      "rustc": 0.2869,
+      "ratio": 1.565,
+      "amortization_disclosure": 1.0317
+    },
+    {
+      "stone": "scheduler",
+      "target": "linux",
+      "lssem_codegen": 0.0351,
+      "clang": 0.1521,
+      "lsys_total": 0.1872,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    },
+    {
+      "stone": "scheduler",
+      "target": "arm",
+      "lssem_codegen": 0.0369,
+      "clang": 0.1648,
+      "lsys_total": 0.2017,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    },
+    {
+      "stone": "lockfree",
+      "target": "windows",
+      "lssem_codegen": 0.041,
+      "clang": 0.4078,
+      "lsys_total": 0.4488,
+      "rustc": 0.2161,
+      "ratio": 2.077,
+      "amortization_disclosure": 1.0095
+    },
+    {
+      "stone": "lockfree",
+      "target": "linux",
+      "lssem_codegen": 0.0367,
+      "clang": 0.1295,
+      "lsys_total": 0.1662,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    },
+    {
+      "stone": "lockfree",
+      "target": "arm",
+      "lssem_codegen": 0.0368,
+      "clang": 0.1361,
+      "lsys_total": 0.1729,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    },
+    {
+      "stone": "irq",
+      "target": "windows",
+      "lssem_codegen": 0.0329,
+      "clang": 0.392,
+      "lsys_total": 0.4249,
+      "rustc": 0.2244,
+      "ratio": 1.893,
+      "amortization_disclosure": 1.0085
+    },
+    {
+      "stone": "irq",
+      "target": "linux",
+      "lssem_codegen": 0.0293,
+      "clang": 0.1333,
+      "lsys_total": 0.1626,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    },
+    {
+      "stone": "irq",
+      "target": "arm",
+      "lssem_codegen": 0.0304,
+      "clang": 0.1268,
+      "lsys_total": 0.1572,
+      "rustc": null,
+      "ratio": null,
+      "amortization_disclosure": null
+    }
+  ]
+}
