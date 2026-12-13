@@ -1,6 +1,6 @@
 # results/DoD3-AOT.md · DoD 3 AOT 摊销面实测（口径 2026-12-13 裁定落地）
 
-> commit：（G5-07 绑定 sha——随本报告入库提交，回填于补录提交）。
+> commit：`57600dd`（G5-07 证据绑定：本报告随 S2-6 docs(plan) 提交首次入库，sha 回填于本补录提交）。
 > **任务**：S2 评审遗留 #4（DoD 3 的 AOT 摊销面测量口径）处置完成——
 > 口径经所有者 2026-12-13 裁定（`results/DoD3-AOT-protocol-draft.md` 待裁清单五项全按建议），
 > `tools/gs5-full` DoD-3 段落地并实测。
@@ -74,5 +74,4 @@ DoD-3 judgment: FAIL (> 0.5x)
 
 ## 六、commit
 
-证据主体提交：`S2-6 feat(tooling): gs5-full DoD-3 AOT build cost section`
-（sha 回填于补录提交）；口径草案 `results/DoD3-AOT-protocol-draft.md`。
+证据主体提交：`dd47c7b`（`S2-6 feat(tooling): gs5-full DoD-3 AOT build cost section`——测量工具变更提交）＋本报告 `57600dd`；口径草案 `results/DoD3-AOT-protocol-draft.md`。
