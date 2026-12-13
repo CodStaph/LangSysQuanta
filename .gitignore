@@ -38,6 +38,10 @@ out/
 # document backups (pre-edit .swp copies; see AGENTS.md 核心原则 4)
 *.swp
 
+# ls-pack's default lockfile output (regenerable; the corpus lives in
+# tests/pack/ls.lock - S1-7's accidental root landing, cleaned 2026-12-13)
+/ls.lock
+
 # Python bytecode caches
 __pycache__/
 *.pyc
