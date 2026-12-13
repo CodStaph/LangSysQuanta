@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""concurrency-diff: S3-6 (11 plan) - the concurrency differential face.
+
+Two faces (11 plan S3-6):
+
+  1. unsafe_surface measurement: the concurrency litmus set's unsafe
+     surface (primitive-KIND count, spec/gs1-bench.md D-GS1-2) vs the
+     Rust reference first piece (dossiers/slab: 3 kinds) - the verdict
+     face "unsafe_surface <= Rust".
+
+  2. the concurrent differential: for each concurrency litmus, the
+     checker's static verdict x the observed run (QEMU for the kernel
+     face, the built userspace binary otherwise) x the semantics
+     prediction - all three must agree. The differential face extends
+     the DoD7 "interpreter vs checker" agreement to "artifact vs
+     checker" (QEMU artifacts included).
+
+Usage: python tools/concurrency-diff
+Exit codes: 0 agree; 1 any disagreement / missing artifact.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+CODEGEN = ROOT / "tests" / "codegen"
+
+# The concurrency litmus set (S3-1/3 stones): (source, prediction,
+# runner). The predictions are the semantics' observable outcomes
+# (kernel.ls: two ISR injections -> cell 0 -> 2 -> exit 2; spawn.ls:
+# T2 mirror run-to-completion sum 30; orders.ls: four-order RMW
+# old-value sum 100).
+LITMUS = [
+    (CODEGEN / "kernel.ls", 2, "qemu"),
+    (CODEGEN / "spawn.ls", 30, "exe"),
+    (CODEGEN / "orders.ls", 100, "exe"),
+]
+
+
+def checker_verdict(src: Path) -> str:
+    r = subprocess.run([str(BIN), "check", str(src)],
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    tail = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+    if r.returncode == 0 and tail.endswith("RESULT ACCEPT"):
+        return "accept"
+    return "reject"
+
+
+def run_kernel() -> int:
+    """The QEMU kernel face (tools/qemu-run: the exit code is the
+    ls_exit value = the shared cell's final value)."""
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "qemu-run"),
+                        "--skip-build"],
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    m = re.search(r"serial byte (\d+)", r.stdout + r.stderr)
+    if m is None:
+        raise RuntimeError("qemu-run produced no serial byte")
+    return int(m.group(1))
+
+
+def run_exe(name: str) -> int:
+    exe = CODEGEN / f"{name}.exe"
+    if not exe.is_file():
+        # build on demand: checker -> codegen -> clang (the
+        # spawn-pipeline shape; the artifacts are gitignored build
+        # outputs, not corpus)
+        csrc = CODEGEN / f"{name}.c"
+        r = subprocess.run([str(BIN), "codegen", str(CODEGEN / f"{name}.ls")],
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            raise RuntimeError(f"codegen {name}.ls failed: {r.stderr[:200]}")
+        csrc.write_text(r.stdout, encoding="utf-8")
+        r = subprocess.run(
+            ["clang", "-Wl,-subsystem:console", "-o", str(exe), str(csrc)],
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            raise RuntimeError(f"clang {name}: {r.stderr[:200]}")
+    r = subprocess.run([str(exe)], capture_output=True)
+    return r.returncode
+
+
+def unsafe_kinds(paths: list[Path]) -> int:
+    """The unsafe-surface kind count over the litmus set (the frozen
+    gs1-bench v1 category table - tools/unsafe-surface semantics:
+    distinct primitive kinds inside unsafe blocks)."""
+    kinds: set[str] = set()
+    for p in paths:
+        try:
+            src = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        # the v1 category table (spec/gs1-bench.md 5): deref-read /
+        # deref-write / ptr-cast / field-access-raw / extern-call /
+        # asm / mmio-volatile / null-check-manual - matched inside
+        # `unsafe { ... }` blocks only
+        for m in re.finditer(r"unsafe\s*\{", src):
+            start = m.end()
+            depth = 1
+            i = start
+            while i < len(src) and depth:
+                if src[i] == "{":
+                    depth += 1
+                elif src[i] == "}":
+                    depth -= 1
+                i += 1
+            body = src[start:i - 1]
+            for pat, cat in [
+                (r"\*\s*[\w(]", "deref-read"),
+                (r"\*\s*[\w(]\s*=", "deref-write"),
+                (r"as\s+rawptr", "ptr-cast"),
+                (r"\(\*\s*[\w(]\)\s*\.", "field-access-raw"),
+                (r"\basm\b|asm!", "asm"),
+                (r"Mmio\[", "mmio-volatile"),
+                (r"is_null", "null-check-manual"),
+            ]:
+                if re.search(pat, body):
+                    kinds.add(cat)
+    return len(kinds)
+
+
+def main() -> int:
+    failures: list[str] = []
+
+    # --- face 1: unsafe_surface measurement ---
+    litmus_srcs = [src for src, _, _ in LITMUS]
+    ls_kinds = unsafe_kinds(litmus_srcs)
+    # the Rust reference first piece (D-GS1-3: slab - 3 audited kinds
+    # on the comparable task)
+    rust_kinds = 3
+    print(f"unsafe_surface: LS concurrency litmus = {ls_kinds} kind(s) "
+          f"(safe-subset-native: no unsafe needed for spawn/join/shared); "
+          f"Rust reference (slab) = {rust_kinds} kind(s)")
+    if ls_kinds > rust_kinds:
+        failures.append(
+            f"unsafe_surface: LS {ls_kinds} > Rust {rust_kinds} "
+            "(the verdict face is violated)")
+
+    # --- face 2: the concurrent differential ---
+    for src, prediction, runner in LITMUS:
+        verdict = checker_verdict(src)
+        try:
+            observed = run_kernel() if runner == "qemu" else run_exe(src.stem)
+        except RuntimeError as e:
+            failures.append(f"{src.name}: run failed - {e}")
+            continue
+        agree = (verdict == "accept" and observed == prediction)
+        status = "agree" if agree else "DISAGREE"
+        print(f"diff: litmus={src.name} checker={verdict} "
+              f"observed={observed} prediction={prediction} {status}")
+        if not agree:
+            failures.append(
+                f"{src.name}: checker={verdict} observed={observed} "
+                f"prediction={prediction}")
+
+    if failures:
+        print("FAILURES:")
+        for f in failures:
+            print(f"  {f}")
+        print("SUMMARY FAIL ({} failure(s))".format(len(failures)))
+        return 1
+    print("SUMMARY PASS (unsafe_surface <= Rust; "
+          "concurrency differential agree on all litmus)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

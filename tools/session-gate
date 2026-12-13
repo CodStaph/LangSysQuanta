@@ -39,6 +39,7 @@ GATES = [
     ("corpus-coverage", ["tools/corpus-coverage"]),
     ("surface-coverage", ["tools/surface-coverage"]),
     ("conformance-run", ["tools/conformance-run"]),
+    ("concurrency-diff", ["tools/concurrency-diff"]),
     ("diag-selfcheck", ["tools/diag-extract", "--selfcheck"]),
 ]
 
