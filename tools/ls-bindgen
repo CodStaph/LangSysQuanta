@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""ls-bindgen: S4-1 (12 plan) - the C header import face (toolchain.md ﾧ4).
+
+`ls bindgen` reads a C header subset (decision 8: the shapes the C
+reference six files need) and emits the L-Sys mirror declarations:
+
+  struct Name { type field; ... }        -> #[repr(C)] struct Name { ... }
+  typedef struct { ... } Name;           -> same, anonymous-named form
+  typedef enum Name { A, B } Name;      -> enum Name { A, B } (repr(C)
+                                            per baremetal.md ﾧ1 rule 4)
+  rettype fn(params);                   -> extern "C" fn name(params) -> ret;
+
+Type mapping (the FFI layout vocabulary, shared with tools/abi-check):
+  scalar C type -> L-Sys base type (int->Int, uintN_t->U<N>, ...)
+  T *           -> rawptr[T]   (pointers cross the boundary as rawptr)
+
+Rejected loudly (toolchain.md ﾧ4 + decision 8):
+  bitfields (`int x : 3`), varargs (`(...)`), array parameters
+  (`T name[]` / `T name[N]` in prototypes - the deferred face),
+  unknown constructs - the tool fails rather than mis-binding.
+
+Generated output carries the `@generated` marker (baremetal.md B-4):
+never auto-trusted; the lock exists for audit, trust is granted by
+human review. The emitted file is checked twice by the corpus face:
+  1. ls-sem check on the output (0 diagnostics - declarations only)
+  2. tools/abi-check header vs output (field-by-field round trip)
+
+Usage: python tools/ls-bindgen <header.h> [--out FILE]
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+# C type -> L-Sys type (the FFI layout vocabulary, baremetal.md ﾧ2;
+# identical mapping to tools/abi-check - single vocabulary, two faces)
+TYPE_MAP = {
+    "int": "Int",
+    "unsigned int": "UInt",
+    "int8_t": "I8",
+    "uint8_t": "U8",
+    "int16_t": "I16",
+    "uint16_t": "U16",
+    "int32_t": "I32",
+    "uint32_t": "U32",
+    "int64_t": "I64",
+    "uint64_t": "U64",
+    "uintptr_t": "USize",
+    "intptr_t": "ISize",
+    "size_t": "USize",
+    "float": "F32",
+    "double": "F64",
+    "char": "Char",
+    "bool": "Bool",
+    "void": "Unit",
+}
+
+STRUCT_RE = re.compile(
+    r"(?:typedef\s+)?struct\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{([^}]*)\}", re.S)
+ENUM_RE = re.compile(
+    r"(?:typedef\s+)?enum\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{([^}]*)\}", re.S)
+FIELD_RE = re.compile(
+    r"([A-Za-z_][\w\s]*?\*?)\s*([A-Za-z_][\w]*)(?:\[(\d+)\])?\s*;")
+TYPEDEF_RE = re.compile(r"typedef\s+([A-Za-z_][\w\s]*?)\s+([A-Za-z_][\w]*)\s*;")
+PROTO_RE = re.compile(
+    r"^([A-Za-z_][\w\s]*?\*?)\s*([A-Za-z_][\w]*)\s*\(([^;]*)\)\s*;\s*$", re.M)
+
+
+def strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def map_type(c_type: str, typedefs: dict[str, str]) -> str | None:
+    """C type string -> L-Sys type; None when the shape is out of subset."""
+    t = c_type.strip()
+    t = re.sub(r"^(?:const\s+)+", "", t)  # const drops - layout identical
+    t = re.sub(r"^(?:struct|enum)\s+", "", t)  # keyword drops in L-Sys ty
+    if t.endswith("*"):
+        inner = map_type(t[:-1].strip(), typedefs)
+        if inner is None:
+            return None
+        return f"rawptr[{inner}]"
+    if t in TYPE_MAP:
+        return TYPE_MAP[t]
+    if t in typedefs:  # scalar typedef chain (typedef uint32_t u32;)
+        if typedefs[t] == t:  # identity entry (struct/enum name)
+            return t
+        return map_type(typedefs[t], typedefs)
+    return None
+
+
+def struct_names(text: str) -> list[str]:
+    """Pre-pass: struct names (incl. the anonymous typedef form) so
+    field types referencing sibling structs resolve as identity."""
+    names = []
+    for m in STRUCT_RE.finditer(text):
+        name = m.group(1)
+        if name:
+            names.append(name)
+            continue
+        tail = text[m.end(): m.end() + 80]
+        tm = re.match(r"\s*[};]?\s*([A-Za-z_][A-Za-z0-9_]*)\s*;", tail)
+        if tm:
+            names.append(tm.group(1))
+    return names
+
+
+def parse_structs(text: str, typedefs: dict[str, str]) -> list[tuple[str, list[tuple[str, str]]]]:
+    out = []
+    for m in STRUCT_RE.finditer(text):
+        body = m.group(2)
+        name = m.group(1)
+        if re.search(r":\s*\d+\s*;", body):  # bitfield - out of subset
+            raise SystemExit("ls-bindgen: FAIL - bitfield in struct "
+                             "out of C ABI v1 subset")
+        fields = []
+        for fm in FIELD_RE.finditer(body):
+            cty, fname, arr = fm.group(1), fm.group(2), fm.group(3)
+            if ":" in body[fm.start():fm.end()]:  # bitfield - out of subset
+                raise SystemExit(f"ls-bindgen: FAIL - bitfield `{fname}` "
+                                 "out of C ABI v1 subset")
+            ty = map_type(cty, typedefs)
+            if ty is None:
+                raise SystemExit(f"ls-bindgen: FAIL - field `{fname}` of "
+                                 f"unknown type `{cty.strip()}`")
+            if arr is not None:  # fixed arrays inside structs: layout
+                raise SystemExit(f"ls-bindgen: FAIL - array field `{fname}` "
+                                 "out of v0 subset")
+            fields.append((fname, ty))
+        if not name:
+            # anonymous typedef form: the name follows the body (`} Slab;`)
+            tail = text[m.end(): m.end() + 80]
+            tm = re.match(r"\s*[};]?\s*([A-Za-z_][A-Za-z0-9_]*)\s*;", tail)
+            if tm:
+                name = tm.group(1)
+            else:
+                raise SystemExit("ls-bindgen: FAIL - anonymous struct without "
+                                 "typedef name (unsupported form)")
+        out.append((name, fields))
+    return out
+
+
+def parse_enums(text: str) -> list[tuple[str, list[str]]]:
+    out = []
+    for m in ENUM_RE.finditer(text):
+        name, body = m.group(1), m.group(2)
+        if not name:
+            # anonymous typedef form: the name follows the body
+            tail = text[m.end(): m.end() + 80]
+            tm = re.match(r"\s*[};]?\s*([A-Za-z_][A-Za-z0-9_]*)\s*;", tail)
+            if not tm:
+                continue  # truly anonymous - no L-Sys mirror
+            name = tm.group(1)
+        variants = [v.strip() for v in body.split(",") if v.strip()]
+        variants = [v.split("=")[0].strip() for v in variants]  # values
+        out.append((name, variants))
+    return out
+
+
+def parse_protos(text: str, typedefs: dict[str, str]):
+    out = []
+    for m in PROTO_RE.finditer(text):
+        ret_c, name, params = m.group(1), m.group(2), m.group(3)
+        if name in ("if", "while", "for", "switch", "return", "sizeof"):
+            continue  # control flow, not a prototype
+        plist = [p.strip() for p in params.split(",") if p.strip()]
+        args = []
+        for p in plist:
+            if p == "...":
+                raise SystemExit(f"ls-bindgen: FAIL - varargs in `{name}` "
+                                 "out of C ABI v1")
+            pm = re.match(r"([A-Za-z_][\w\s]*?\*?)\s*([A-Za-z_][\w]*)"
+                          r"(?:\[(\d*)\])?$", p)
+            if not pm:
+                raise SystemExit(f"ls-bindgen: FAIL - parameter `{p}` of "
+                                 f"`{name}` out of subset")
+            pty, pname, arr = pm.group(1), pm.group(2), pm.group(3)
+            if arr is not None:
+                raise SystemExit(f"ls-bindgen: FAIL - array parameter "
+                                 f"`{pname}` of `{name}` out of v0 subset "
+                                 "(decision 8)")
+            ty = map_type(pty, typedefs)
+            if ty is None:
+                raise SystemExit(f"ls-bindgen: FAIL - parameter `{pname}` "
+                                 f"of `{name}`: unknown type `{pty.strip()}`")
+            args.append((pname, ty))
+        rty = map_type(ret_c, typedefs)
+        if rty is None:
+            raise SystemExit(f"ls-bindgen: FAIL - return of `{name}`: "
+                             f"unknown type `{ret_c.strip()}`")
+        out.append((name, args, rty))
+    return out
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("usage: python tools/ls-bindgen <header.h> [--out FILE]")
+        return 2
+    src = Path(sys.argv[1])
+    out_path = None
+    if "--out" in sys.argv:
+        out_path = Path(sys.argv[sys.argv.index("--out") + 1])
+    if not src.is_file():
+        print("ls-bindgen: FAIL - header missing")
+        return 2
+    text = strip_comments(src.read_text(encoding="utf-8"))
+
+    # scalar typedefs first (typedef uint32_t u32; - resolution chain)
+    typedefs = {}
+    for m in TYPEDEF_RE.finditer(text):
+        cty, tname = m.group(1).strip(), m.group(2)
+        if "*" not in cty and cty.split()[0] not in TYPEDEF_KEYWORDS:
+            if map_type(cty, {}) is not None:
+                typedefs[tname] = cty
+
+    # struct/enum names resolve as identity (declared in the same header)
+    # - needed DURING struct field parsing (sibling pointer/enum fields)
+    for name, _ in parse_enums(text):
+        typedefs.setdefault(name, name)
+    for name in struct_names(text):
+        typedefs.setdefault(name, name)
+
+    structs = parse_structs(text, typedefs)
+    enums = parse_enums(text)
+
+    protos = parse_protos(text, typedefs)
+
+    lines = [
+        "// @generated by tools/ls-bindgen - DO NOT EDIT (S4-1).",
+        "// Generated from " + src.name + "; never auto-trusted",
+        "// (baremetal.md B-4). Trust via human review.",
+        "",
+    ]
+    for name, fields in structs:
+        lines.append("#[repr(C)]")
+        lines.append(f"struct {name} {{")
+        for fname, ty in fields:
+            lines.append(f"    {fname}: {ty},")
+        lines.append("}")
+        lines.append("")
+    for name, variants in enums:
+        lines.append("#[repr(C)]")
+        lines.append(f"enum {name} {{")
+        lines.append("    " + ", ".join(variants) + ",")
+        lines.append("}")
+        lines.append("")
+    for name, args, rty in protos:
+        params = ", ".join(f"{p}: {t}" for p, t in args)
+        ret = f" -> {rty}" if rty != "Unit" else ""
+        lines.append(f'extern "C" fn {name}({params}){ret};')
+        lines.append("")
+    emit = "\n".join(lines).rstrip() + "\n"
+
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(emit)
+        print(f"ls-bindgen: wrote {out_path} "
+              f"({len(structs)} struct(s), {len(enums)} enum(s), "
+              f"{len(protos)} extern(s))")
+    else:
+        sys.stdout.write(emit)
+    return 0
+
+
+TYPEDEF_KEYWORDS = {"struct", "enum", "union"}
+
+if __name__ == "__main__":
+    sys.exit(main())
