@@ -12,6 +12,8 @@
 # frozen EBNF surface; shrink-only triage baseline inside the tool).
 # Fourteen gates since S4-1 (2026-12-14): bindgen-corpus (12), abi-freeze (13),
 # backend-verify (14) - the C interop face (12 plan S4-1).
+# Fifteen gates since S4-2 (2026-12-14): hosted-check (15) - the hosted
+# runtime + libc shim face (12 plan S4-2).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -33,3 +35,4 @@ python tools/surface-coverage
 python tools/bindgen-corpus
 python tools/abi-freeze
 python tools/backend-verify
+python tools/hosted-check
