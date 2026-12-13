@@ -36,6 +36,7 @@ extern void IRQ_register(void); extern void Scheduler_run(void);
 
 void irq_isr_1(
 atomic_cell* c) {
+    (void)atomic_fetch_add_int64_t(&c->v, 1);
 }
 
 int main(

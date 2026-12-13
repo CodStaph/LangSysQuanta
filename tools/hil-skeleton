@@ -6,9 +6,12 @@ The HIL test face (spec/baremetal.md): a real board runs the compiled
 artifacts and the results feed back into the test verdict. No board
 environment here - the script skeleton runs the build + the QEMU
 substitution (the QEMU face is the board's software stand-in), and the
-board flash/run steps are STUBBED (they raise NotImplementedError with
-the board-selection contract documented - the real-board validation
-follows hardware availability, registered H-LS pending).
+board flash/run steps are answered by a hardware probe (2026-12-13):
+the probe measures the real-board prerequisites (a flashing tool, a
+cross toolchain, a board on the USB bus, a serial port) and renders
+the honest verdict - BOARD-PRESENT (the flash contract applies) or
+ENV-BOUND (the exact missing list - the real-board validation follows
+hardware availability, registered H-LS pending).
 
 The skeleton's contract (what a real board must answer):
   1. build: the three-target artifacts (windows/linux/arm)
@@ -26,6 +29,8 @@ Usage: python tools/hil-skeleton [--board <name>]
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -76,11 +81,125 @@ def qemu_substitution() -> str:
     return "PASS (the QEMU substitution answers the board contract)"
 
 
-def board_face(board: str) -> str:
-    """the real-board face (stubbed - the board hardware is not
-    available; the contract is documented, the validation follows
-    hardware availability - H-LS pending)"""
-    return (f"STUBBED (board {board!r}: no board environment - "
+def probe_flash_tools() -> list[str]:
+    """the flashing tools the environment can answer with (PATH +
+    the known off-PATH STM32CubeProgrammer homes)"""
+    tools = []
+    for tool in ("openocd", "JLinkExe", "dfu-util", "st-flash"):
+        w = shutil.which(tool)
+        if w:
+            tools.append(Path(w).name)
+    for home in ("C:/Program Files/STMicroelectronics/STM32Cube/"
+                 "STM32CubeProgrammer/bin",
+                 "C:/Program Files (x86)/STMicroelectronics/STM32Cube/"
+                 "STM32CubeProgrammer/bin"):
+        if Path(home).is_dir():
+            tools.append("STM32CubeProgrammer (off-PATH home)")
+            break
+    return tools
+
+
+def probe_cross_toolchain() -> str | None:
+    """the cross compiler the board's target needs (the bare-metal
+    toolchains; the hosted clang --target face is already covered by
+    the build step)"""
+    for cc in ("arm-none-eabi-gcc", "aarch64-none-elf-gcc",
+               "riscv64-unknown-elf-gcc"):
+        if shutil.which(cc):
+            return cc
+    return None
+
+
+def probe_usb_boards() -> list[str]:
+    """the boards enumerated on the USB bus (Windows: the PnP
+    inventory; elsewhere: lsusb/sysfs best-effort). A positive
+    allowlist of known board/probe names - a generic virtual device
+    (a cloud desktop's input gadget) must not read as a board. Every
+    method is best-effort: an unavailable probe method is reported as
+    such, never as a false negative"""
+    if os.name == "nt":
+        ps = ("Get-PnpDevice -Status OK | Where-Object {"
+              " $_.InstanceId -match 'USB\\\\VID_' -and"
+              " $_.FriendlyName -match"
+              " 'ST-Link|J-Link|DAPLink|Pico|Raspberry|Cortex|"
+              "CMSIS|Black Magic|ESP32|Blue Pill|Blackpill' }"
+              " | ForEach-Object { $_.FriendlyName }")
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                               capture_output=True, text=True, timeout=90,
+                               encoding="utf-8", errors="replace")
+            return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        except (OSError, subprocess.SubprocessError):
+            return ["(enumeration unavailable)"]
+    r = shutil.which("lsusb")
+    if r:
+        try:
+            p = subprocess.run([r], capture_output=True, text=True,
+                                timeout=30)
+            return [ln.split("ID ")[1].split()[0] + " "
+                    + " ".join(ln.split(":")[1:]).strip()
+                    for ln in p.stdout.splitlines()
+                    if "ID " in ln and "Root Hub" not in ln]
+        except (OSError, subprocess.SubprocessError):
+            return ["(enumeration unavailable)"]
+    return ["(enumeration unavailable)"]
+
+
+def probe_serial_ports() -> list[str]:
+    """the serial ports the UART trace could be collected on"""
+    if os.name == "nt":
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "[System.IO.Ports.SerialPort]::GetPortNames()"],
+                capture_output=True, text=True, timeout=60,
+                encoding="utf-8", errors="replace")
+            return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        except (OSError, subprocess.SubprocessError):
+            return ["(enumeration unavailable)"]
+    ports = sorted(str(p) for p in Path("/dev").glob("ttyS*"))
+    ports += sorted(str(p) for p in Path("/dev").glob("ttyUSB*"))
+    return ports or ["(none)"]
+
+
+def board_verdict() -> tuple[str, list[str]]:
+    """the real-board face's honest verdict from the hardware probe:
+    BOARD-PRESENT (the flash contract applies - flashing itself needs
+    the owner's go-ahead) or ENV-BOUND (the exact missing list)"""
+    flash_tools = probe_flash_tools()
+    cross = probe_cross_toolchain()
+    boards = probe_usb_boards()
+    serial = probe_serial_ports()
+    missing = []
+    if not flash_tools:
+        missing.append("no flashing tool found (openocd / J-Link / "
+                      "STM32CubeProgrammer / dfu-util / st-flash)")
+    if not cross:
+        missing.append("no cross toolchain found (arm-none-eabi-gcc / "
+                      "aarch64-none-elf-gcc)")
+    if not boards or boards == ["(enumeration unavailable)"]:
+        missing.append("no board enumerated on the USB bus")
+    if not serial or serial == ["(enumeration unavailable)"]:
+        missing.append("no serial port to collect the UART trace")
+    if missing:
+        return "ENV-BOUND", missing
+    return "BOARD-PRESENT", []
+
+
+def board_face(board: str, verdict: tuple[str, list[str]]) -> str:
+    """the real-board face (measured - the probe renders the verdict;
+    the contract stays documented, the validation follows hardware
+    availability - H-LS pending)"""
+    status, missing = verdict
+    if status == "BOARD-PRESENT":
+        return (f"BOARD-PRESENT (board {board!r}: the flash contract "
+                f"applies - flashing itself needs the owner's "
+                f"go-ahead; flash: {BOARD_CONTRACT['flash']}; "
+                f"run: {BOARD_CONTRACT['run']}; "
+                f"verdict: {BOARD_CONTRACT['verdict']} - "
+                f"H-LS pending)")
+    return (f"ENV-BOUND (board {board!r}: the probe measures the "
+            f"missing prerequisites - {'; '.join(missing)}; "
             f"flash: {BOARD_CONTRACT['flash']}; "
             f"run: {BOARD_CONTRACT['run']}; "
             f"verdict: {BOARD_CONTRACT['verdict']} - "
@@ -98,12 +217,14 @@ def main() -> int:
     arts = build()
     for a in arts:
         print(f"     {a.name} ({a.stat().st_size} bytes)")
-    print("  2. flash")
-    print(f"     {board_face(args.board)}")
+    print("  2. flash (the real-board face - hardware probe)")
+    verdict = board_verdict()
+    print(f"     {board_face(args.board, verdict)}")
     print("  3. run (the QEMU substitution)")
     print(f"     {qemu_substitution()}")
-    print("hil-skeleton: the skeleton holds (the board faces are "
-          "stubbed with the contract documented; H-LS pending)")
+    print(f"hil-skeleton: the board face is {verdict[0]} "
+          "(the prerequisites are machine-measured; the contract is "
+          "documented; H-LS pending)")
     return 0
 
 

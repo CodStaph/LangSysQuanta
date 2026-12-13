@@ -34,6 +34,7 @@ static void mmio_store_u8(volatile uint8_t* a, uint8_t v) { *a = v; }
 
 void irq_isr_1(
 atomic_cell* c) {
+    (void)atomic_fetch_add_int64_t(&c->v, 1);
 }
 
 int64_t main(

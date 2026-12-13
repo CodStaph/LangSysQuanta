@@ -47,6 +47,7 @@ void _start(void) { irq_regs_init(); ls_exit((int)main()); }
 
 void irq_isr_1(
 atomic_cell* c) {
+    (void)atomic_fetch_add_int64_t(&c->v, 1);
 }
 
 int64_t main(
