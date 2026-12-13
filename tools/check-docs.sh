@@ -16,6 +16,8 @@
 # runtime + libc shim face (12 plan S4-2).
 # Sixteen gates since S4-3 (2026-12-14): pack-corpus (16) - the package
 # manager face (12 plan S4-3).
+# Seventeen gates since S4-4 (2026-12-14): dbg-corpus (17) - the LSP +
+# debugger face (12 plan S4-4).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -39,3 +41,4 @@ python tools/abi-freeze
 python tools/backend-verify
 python tools/hosted-check
 python tools/pack-corpus
+python tools/dbg-corpus
