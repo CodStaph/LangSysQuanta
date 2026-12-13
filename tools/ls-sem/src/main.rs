@@ -65,6 +65,26 @@ fn main() -> ExitCode {
             }
             return ExitCode::from(1);
         }
+        // S3-4 (11 plan): the unsafe proof obligations - S17's tau audit
+        // entries surfaced (every raw deref inside an unsafe block is a
+        // W(l,o,T) witness site: align/bounds/live/tag).
+        let fprog = match ls_sem::frontend::parse(&src) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("ls-sem audit: parse failed: {}", e);
+                return ExitCode::from(2);
+            }
+        };
+        let sites = ls_sem::obligations::extract(&fprog);
+        println!("ls audit: {} unsafe obligation site(s)", sites.len());
+        for s in &sites {
+            println!(
+                "ls audit: obligation: fn {} ({}) - {}",
+                s.fn_name,
+                s.span,
+                s.obligations.join(" ")
+            );
+        }
         return ExitCode::SUCCESS;
     }
     match args[0].as_str() {

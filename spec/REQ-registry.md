@@ -97,9 +97,9 @@
 | REQ-105 | spec/ub.md §1 · UB-5 数据竞争 | UB 约束 | `E-LS-RACE` | tests/conformance/accept/ 共 4（r8-iso-spawn、r8-val-static-spawn、r6-atomic-fetch-add、irq-atomic-shared〔S3-3 Irq 域正例〕） | tests/conformance/reject/ E-LS-RACE-* 共 6（含 irq-plain-shared〔S3-3 Irq 域负例〕） | ls-sem R6/R8；lean/LSys/Threads.lean（T4e＋S3-3 Irq 面：`irqConflict`/`irqRacePair`/`irq_no_race_if_ordered`） | 可执行＋机械化 |
 | REQ-106 | spec/ub.md §1 · UB-6 整数溢出 | UB 约束 | `E-LS-OVERFLOW`＋`W-LS-OVERFLOW` | — | 语言定义 wrapping（定义性行为） | — | 登记（定义性） |
 | REQ-107 | spec/ub.md §1 · UB-7 除零/非法移位 | UB 约束 | — | — | 运行期 oracle：trap＝定义行为（abort） | — | 登记（定义性） |
-| REQ-108 | spec/ub.md §1 · UB-8 null/野指针解引用 | UB 约束 | `E-LS-PROV` | — | RTT v1：null/未分配分配 id（A 线） | lean/LSys/Provenance.lean（T4b） | 机械化 |
+| REQ-108 | spec/ub.md §1 · UB-8 null/野指针解引用 | UB 约束 | `E-LS-PROV` | — | RTT v1：null/未分配分配 id（A 线） | lean/LSys/Provenance.lean（T4b）＋S3-4：`ls audit` 证明义务面（`W.align/bounds/live/tag` 站点清单）＋`tools/ls-fuzz` 固定种子语料 | 机械化＋可执行 |
 | REQ-109 | spec/ub.md §1 · UB-9 未对齐访问 | UB 约束 | `E-LS-PROV` | — | RTT v1：misaligned 判定（A 线） | lean/LSys/Provenance.lean（T4b） | 机械化 |
-| REQ-110 | spec/ub.md §1 · UB-10 provenance 违反 | UB 约束 | `E-LS-PROV` | — | RTT v1 A1–A6 访问检查（A 线；spec/ub.md §2） | lean/LSys/Provenance.lean（T4b） | 机械化 |
+| REQ-110 | spec/ub.md §1 · UB-10 provenance 违反 | UB 约束 | `E-LS-PROV` | — | RTT v1 A1–A6 访问检查（A 线；spec/ub.md §2） | lean/LSys/Provenance.lean（T4b）＋S3-4：fuzz 语料 `tests/fuzz-corpus/reject/`（35 例） | 机械化＋可执行 |
 | REQ-111 | spec/ub.md §1 · UB-11 MMIO 非volatile | UB 约束 | — | — | 类型固定 volatile＋fence（A 线） | lean/LSys/Mmio.lean（T4b） | 机械化 |
 | REQ-112 | spec/ub.md §1 · UB-12 未定义求值序 | UB 约束 | — | — | 规范求值序：从左到右先求值后调用 | — | 登记（定义性） |
 | REQ-113 | spec/ub.md §1 · UB-13 栈溢出 | UB 约束 | `W-LS-STACK` | dossiers/recursion/accept_stack.ls 等 | dossiers/recursion/reject.ls | dossiers/recursion；lean/LSys/Stack.lean（T4d） | 部分可执行＋机械化 |

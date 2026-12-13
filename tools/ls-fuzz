@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""ls-fuzz: S3-4 (11 plan) - the fixed-seed fuzz face of the unsafe /
+provenance checker.
+
+Deterministic (random.seed fixed - reproducible per the S3 decision 3
+ruling): generates N .ls sources exercising the unsafe face (raw derefs
+in/outside unsafe blocks, rawptr arithmetic, unsafe density,
+trusted annotations), runs the ls-sem checker on each, and reports the
+ACCEPT/REJECT distribution. Discovered rejects are corpus-ing'd into
+tests/fuzz-corpus/reject/ (发现语料入库即转为反例语料).
+
+Usage: python tools/ls-fuzz [--count N] [--seed S]
+"""
+from __future__ import annotations
+
+import random
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+OUT = Path(__file__).resolve().parent / "fuzz-out"
+CORPUS = ROOT / "tests" / "fuzz-corpus" / "reject"
+
+HEADER = """// ls-fuzz generated corpus (seed {seed}, case {i}) - DO NOT EDIT.
+// The unsafe/provenance face: raw derefs, unsafe density, trusted
+// annotations. Deterministic generation (fixed seed).
+"""
+
+TYPES = ["U8", "U16", "U32", "U64", "Int"]
+
+
+def gen_case(rng: random.Random, i: int) -> str:
+    kind = rng.randrange(6)
+    t = rng.choice(TYPES)
+    if kind == 0:
+        # raw deref inside unsafe (accept shape)
+        return f"""fn load(cap: Cap[Unsafe], p: rawptr[{t}]) -> {t} {{
+    unsafe {{ *p }}
+}}
+"""
+    if kind == 1:
+        # raw deref outside unsafe (reject: E-LS-...)
+        return f"""fn load(p: rawptr[{t}]) -> {t} {{
+    *p
+}}
+"""
+    if kind == 2:
+        # unsafe density over budget (reject: W-LS-UNSAFE-DENSITY)
+        blocks = "\n".join(
+            f"    unsafe {{ let x{r} = 1; x{r} }}" for r in range(rng.randrange(4, 8))
+        )
+        return f"""fn dense(cap: Cap[Unsafe]) -> Int {{
+{blocks}
+    0
+}}
+"""
+    if kind == 3:
+        # trusted annotation with a stale lock (reject: E-LS-TRUST)
+        return f"""#[trusted("audit")]
+fn trusted_fn(x: Int) -> Int {{
+    x + 1
+}}
+
+fn main() -> Int {{
+    trusted_fn(1)
+}}
+"""
+    if kind == 4:
+        # raw arithmetic on constants (provenance face)
+        return f"""fn arith(cap: Cap[Unsafe], p: rawptr[{t}], k: Int) -> Int {{
+    unsafe {{
+        let q = p + k;
+        *q
+    }}
+}}
+"""
+    # kind == 5: unsafe with a plain (non-rawptr) deref (reject: E-LS-TYPE)
+    return f"""fn bad(cap: Cap[Unsafe], v: {t}) -> {t} {{
+    unsafe {{ *v }}
+}}
+"""
+
+
+def main() -> int:
+    count = 60
+    seed = 20261213
+    args = sys.argv[1:]
+    if "--count" in args:
+        count = int(args[args.index("--count") + 1])
+    if "--seed" in args:
+        seed = int(args[args.index("--seed") + 1])
+    if not BIN.is_file():
+        print("ls-fuzz: FAIL - ls-sem binary missing")
+        return 1
+    rng = random.Random(seed)
+    OUT.mkdir(parents=True, exist_ok=True)
+    accepts = rejects = 0
+    reject_cases: list[tuple[Path, str]] = []
+    for i in range(count):
+        src = HEADER.format(seed=seed, i=i) + gen_case(rng, i)
+        path = OUT / f"case-{i:03d}.ls"
+        path.write_text(src, encoding="utf-8")
+        r = subprocess.run([str(BIN), "check", str(path)],
+                          capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+        if r.returncode == 0:
+            accepts += 1
+        else:
+            rejects += 1
+            reject_cases.append((path, src))
+    print(f"ls-fuzz: {count} cases (seed {seed}): accept={accepts} "
+          f"reject={rejects}")
+    # corpus-ing: the discovered rejects become反例语料 (deterministic -
+    # re-running with the same seed reproduces the same set)
+    if reject_cases:
+        CORPUS.mkdir(parents=True, exist_ok=True)
+        kept = 0
+        for path, src in reject_cases:
+            dst = CORPUS / path.name
+            if not dst.exists():
+                dst.write_text(src, encoding="utf-8")
+                kept += 1
+        print(f"ls-fuzz: corpus-ing'd {kept} reject(s) into "
+              f"tests/fuzz-corpus/reject/")
+    if accepts == 0 or rejects == 0:
+        print("ls-fuzz: FAIL - degenerate distribution (a face with only "
+              "one outcome is not fuzzed)")
+        return 1
+    print("ls-fuzz: PASS (fixed-seed, reproducible; both outcomes hit)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

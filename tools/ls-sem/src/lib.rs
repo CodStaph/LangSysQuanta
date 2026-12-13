@@ -10,6 +10,7 @@ pub mod codegen;
 pub mod diagnostics;
 pub mod frontend;
 pub mod interpreter;
+pub mod obligations;
 pub mod runtime;
 pub mod state;
 pub mod surface;
