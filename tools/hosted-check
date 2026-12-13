@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""hosted-check: S4-2 (12 plan) - the hosted runtime + libc shim face.
+
+Decision 1 (already ruled): Linux userspace single-target hosted profile
+(`x86_64-unknown-linux-gnu` hosted), the POSIX subset gated by the
+benchmark minimal set (file/mmap/threads/time four primitives), static
+linking first. The hosted ADR is a separate decision item - not mixed
+with ADR-21 (decision-phase ruling).
+
+Four machine faces (the run face is Linux CI - this box has no Linux
+runtime; link+run documented, compile-to-object machine-verified):
+
+  1. the libc shim: bindgen generates the L-Sys mirror from
+     tests/abi/hosted/libc-shim.h (S4-1 face reuse) and the mirror
+     passes the checker (declarations only);
+  2. the hosted corpus: tests/abi/hosted/hosted.ls passes the checker
+     (the file/mmap/time primitives exercised end to end);
+  3. codegen --target hosted: the hosted runtime skeleton (main entry,
+     libc at link time, the four primitives declared);
+  4. clang -target x86_64-linux-gnu -c: the hosted C compiles to a
+     linux x86-64 ELF object (the ABI face machine-verified here).
+
+Usage: python tools/hosted-check     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS_SEM = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+HOSTED = ROOT / "tests" / "abi" / "hosted"
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def main() -> int:
+    fails = 0
+    tmp = tempfile.mkdtemp()
+
+    # face 1: the libc shim mirror (bindgen face)
+    hdr = HOSTED / "libc-shim.h"
+    mirror = HOSTED / "libc-shim.ls"
+    r = run([sys.executable, str(ROOT / "tools" / "ls-bindgen"),
+             str(hdr), "--out", str(mirror)])
+    if r.returncode != 0 or not mirror.is_file():
+        print(f"hosted-check: FAIL - bindgen mirror: {r.stderr[:120]}")
+        fails += 1
+    else:
+        c = run([str(LS_SEM), "check", str(mirror)])
+        if "RESULT ACCEPT" not in c.stdout:
+            print(f"hosted-check: FAIL - mirror REJECTED: {c.stdout[:120]}")
+            fails += 1
+        else:
+            print("hosted-check: ok shim mirror (bindgen -> ACCEPT)")
+
+    # face 2: the hosted corpus checker face
+    c = run([str(LS_SEM), "check", str(HOSTED / "hosted.ls")])
+    if "RESULT ACCEPT" not in c.stdout:
+        print(f"hosted-check: FAIL - hosted.ls REJECTED: {c.stdout[:120]}")
+        fails += 1
+    else:
+        print("hosted-check: ok hosted corpus (checker ACCEPT)")
+
+    # face 3: codegen emits the hosted runtime skeleton
+    cfile = Path(tmp) / "hosted.c"
+    r = run([str(LS_SEM), "codegen", str(HOSTED / "hosted.ls"),
+             "--target", "hosted"])
+    if r.returncode != 0:
+        print(f"hosted-check: FAIL - codegen: {r.stdout[-200:]}")
+        fails += 1
+    else:
+        cfile.write_text(r.stdout)
+        missing = [p for p in ("file_open", "map_alloc",
+                               "thread_create", "clock_gettime",
+                               "int main(") if p not in r.stdout]
+        if missing:
+            print(f"hosted-check: FAIL - skeleton missing {missing}")
+            fails += 1
+        else:
+            print("hosted-check: ok hosted skeleton (four primitives + main)")
+
+    # face 4: clang compiles the hosted C to a linux x86-64 object
+    obj = Path(tmp) / "hosted.o"
+    r = run(["clang", "-target", "x86_64-linux-gnu", "-c",
+             "-o", str(obj), str(cfile)])
+    if r.returncode != 0 or not obj.is_file():
+        print(f"hosted-check: FAIL - hosted C did not compile: "
+              f"{r.stdout[:200]}")
+        fails += 1
+    else:
+        head = obj.read_bytes()[:20]
+        if head[:4] != b"\x7fELF" or head[18:20] != b"\x3e\x00":
+            print("hosted-check: FAIL - not a linux x86-64 ELF object")
+            fails += 1
+        else:
+            print("hosted-check: ok hosted C -> linux x86-64 ELF object")
+
+    if fails:
+        print(f"hosted-check: FAIL ({fails} face(s))")
+        return 1
+    print("hosted-check: PASS (all faces; link+run = Linux CI face)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -251,13 +251,14 @@ fn main() -> ExitCode {
             while i < args.len() {
                 if args[i] == "--target" {
                     let Some(v) = args.get(i + 1) else {
-                        eprintln!("ls-sem codegen: --target needs windows|linux");
+                        eprintln!("ls-sem codegen: --target needs windows|linux|arm|hosted");
                         return ExitCode::from(2);
                     };
                     target = match v.as_str() {
                         "windows" => ls_sem::codegen::CodegenTarget::Windows,
                         "linux" => ls_sem::codegen::CodegenTarget::Linux,
                         "arm" => ls_sem::codegen::CodegenTarget::Arm,
+                        "hosted" => ls_sem::codegen::CodegenTarget::HostedLinux,
                         _ => {
                             eprintln!("ls-sem codegen: unknown target {:?}", v);
                             return ExitCode::from(2);

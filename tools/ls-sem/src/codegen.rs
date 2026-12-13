@@ -21,7 +21,7 @@ use crate::surface;
 /// The C type for an L-Sys type (the skeleton's vocabulary). Scalars are
 /// Path segments; modes wrap their pointee (shared[Atomic[Int]] -> the
 /// cell's type); the rest fall back to intptr_t (S2-2 refines).
-fn c_type(ty: &Ty) -> String {
+fn c_type(ty: &Ty, hosted: bool) -> String {
     match ty {
         Ty::Path { segments, args } => {
             // cell wrappers: Atomic[Int] -> the pointee in args[0]
@@ -34,7 +34,7 @@ fn c_type(ty: &Ty) -> String {
                 });
                 if is_wrapper {
                     if let Some(inner) = pointee {
-                        return c_type(inner);
+                        return c_type(inner, hosted);
                     }
                 }
             }
@@ -64,7 +64,7 @@ fn c_type(ty: &Ty) -> String {
                 "Array" => {
                     // Array[T, N] -> T[N] (the skeleton's array face)
                     if let Some(frontend::TyArg::Ty(inner)) = args.first() {
-                        let base = c_type(inner);
+                        let base = c_type(inner, hosted);
                         if let Some(frontend::TyArg::Int(n)) = args.get(1) {
                             return format!("{}[{}]", base, n);
                         }
@@ -79,6 +79,16 @@ fn c_type(ty: &Ty) -> String {
                 "F32" => "float".into(),
                 "F64" => "double".into(),
                 "Char" => "char".into(),
+                // rawptr: the freestanding face carries addresses as
+                // integers; the hosted face emits a real C pointer so
+                // libc calls type-check (S4-2)
+                "rawptr" => {
+                    if hosted {
+                        "void*".into()
+                    } else {
+                        "intptr_t".into()
+                    }
+                }
                 _ => "intptr_t".into(),
             }
         }
@@ -90,9 +100,14 @@ fn c_type(ty: &Ty) -> String {
                         return "atomic_cell*".into();
                     }
                 }
-                return format!("{}*", c_type(inner));
+                return format!("{}*", c_type(inner, hosted));
             }
-            c_type(inner)
+            if matches!(kind, frontend::ModeKind::RawPtr) {
+                // rawptr: freestanding carries addresses as integers;
+                // hosted emits a real C pointer (S4-2)
+                return if hosted { "void*".into() } else { "intptr_t".into() };
+            }
+            c_type(inner, hosted)
         }
         _ => "intptr_t".into(),
     }
@@ -435,9 +450,9 @@ fn emit_block_tail(b: &frontend::Block, structs: &StructMap) -> String {
 
 /// Emit a block's stmts + its tail (as statements - a control-flow
 /// or assignment tail; a value tail in a loop/if body is discarded).
-fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
+fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap, hosted: bool) {
     for s in &b.stmts {
-        emit_stmt(s, buf, structs);
+        emit_stmt(s, buf, structs, hosted);
     }
     if let Some(t) = &b.tail {
         use Expr::*;
@@ -446,6 +461,7 @@ fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
                 &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
                 buf,
                 structs,
+                hosted,
             );
         } else {
             buf.push_str(&format!("    (void){};\n", emit_expr(t, structs)));
@@ -454,13 +470,13 @@ fn emit_block_full(b: &frontend::Block, buf: &mut String, structs: &StructMap) {
 }
 
 /// Emit one statement as C.
-fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
+fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool) {
     use Stmt::*;
     match stmt {
         Let { name, ty, init, .. } => {
             let ct = match ty {
                 // an inferred Atomic.new init is a shared cell
-                Some(t) => c_type(t),
+                Some(t) => c_type(t, hosted),
                 None => {
                     // infer: Atomic.new -> a shared cell; a struct
                     // class ctor -> the struct; else intptr_t
@@ -484,6 +500,13 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                         "atomic_cell*".into()
                     } else if let Some(nm) = struct_name {
                         nm
+                    } else if hosted
+                        && matches!(init_expr,
+                            Some(Expr::Call { .. }))
+                    {
+                        // an inferred extern call result is a raw
+                        // pointer on the hosted face (S4-2)
+                        "void*".into()
                     } else {
                         "intptr_t".into()
                     }
@@ -506,16 +529,16 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                     ..
                 } => {
                     buf.push_str(&format!("    if ({}) {{\n", emit_expr(cond, structs)));
-                    emit_block_full(then_blk, buf, structs);
+                    emit_block_full(then_blk, buf, structs, hosted);
                     if let Some(b) = else_blk {
                         buf.push_str("    } else {\n");
-                        emit_block_full(b, buf, structs);
+                        emit_block_full(b, buf, structs, hosted);
                     }
                     buf.push_str("    }\n");
                 }
                 While { cond, body, .. } => {
                     buf.push_str(&format!("    while ({}) {{\n", emit_expr(cond, structs)));
-                    emit_block_full(body, buf, structs);
+                    emit_block_full(body, buf, structs, hosted);
                     buf.push_str("    }\n");
                 }
                 Assign { place, value, .. } => {
@@ -539,7 +562,7 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
         Drop(_, _) => {} // the skeleton: drops are no-ops in C
         BlockStmt(b, _) => {
             for s in &b.stmts {
-                emit_stmt(s, buf, structs);
+                emit_stmt(s, buf, structs, hosted);
             }
             if let Some(t) = &b.tail {
                 use Expr::*;
@@ -550,6 +573,7 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
                         &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
                         buf,
                         structs,
+                        hosted,
                     );
                 } else {
                     buf.push_str(&format!("    return {};\n", emit_expr(t, structs)));
@@ -558,7 +582,7 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap) {
         }
         Region { body, .. } | Unsafe { body, .. } | ComptimeBlock(body, _) => {
             for s in &body.stmts {
-                emit_stmt(s, buf, structs);
+                emit_stmt(s, buf, structs, hosted);
             }
         }
         _ => {} // Defer/Static: the skeleton skips
@@ -575,6 +599,10 @@ pub enum CodegenTarget {
     /// T3: aarch64 (LP64 like linux; the cross-compile face -
     /// the calling-convention/data-model check's third arm)
     Arm,
+    /// S4-2: linux hosted (userspace; the POSIX subset face -
+    /// file/mmap/threads/time four primitives, libc at link time,
+    /// main entry)
+    HostedLinux,
 }
 
 /// The runtime prelude per target (the no_std skeleton's face).
@@ -632,6 +660,51 @@ fn runtime_prelude(target: CodegenTarget) -> String {
          extern void* Slab_new(void); extern void* Ring_new(void);\n\
          extern void IRQ_register(void); extern void Scheduler_run(void);\n\
          \n"
+                .to_string()
+        }
+        CodegenTarget::HostedLinux => {
+            // S4-2 (decision 1): the hosted face - linux userspace,
+            // libc at link time (declarations only - the skeleton is
+            // self-contained, no glibc headers needed to parse),
+            // main entry, the POSIX subset's four primitives
+            "// --- hosted runtime skeleton (S4-2, linux hosted) ---\n\
+             // POSIX subset (decision 1): file/mmap/threads/time;\n\
+             // static linking first; libc provides the definitions at\n\
+             // link time (declarations only - self-contained)\n\
+             typedef struct { volatile int64_t v; } atomic_cell;\n\
+             // allocator + abort come from libc (declared here -\n\
+             // self-contained, declared before use)\n\
+             extern void* malloc(unsigned long);\n\
+             extern void free(void*);\n\
+             extern void abort(void);\n\
+             static void* ls_alloc(size_t n) { return malloc(n); }\n\
+             static void ls_free(void* p) { free(p); }\n\
+             void ls_panic(const char* msg) { (void)msg; abort(); }\n\
+             // file\n\
+             extern int file_open(const unsigned char*, int);\n\
+             extern int file_read(int, unsigned char*, unsigned long);\n\
+             extern int file_write(int, const unsigned char*, unsigned long);\n\
+             extern int file_close(int);\n\
+             // mmap\n\
+             extern unsigned char* map_alloc(unsigned long, unsigned long, int);\n\
+             extern int map_free(unsigned char*, unsigned long);\n\
+             // time (struct declared here - self-contained)\n\
+             struct ls_timespec { long tv_sec; long tv_nsec; };\n\
+             extern int clock_gettime(int, struct ls_timespec*);\n\
+             // the ms wrapper (the hosted runtime provides it - the\n\
+             // shim's clock_now_ms)\n\
+             static long long clock_now_ms(void) {\n\
+                 struct ls_timespec ts;\n\
+                 clock_gettime(0, &ts);\n\
+                 return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;\n\
+             }\n\
+             // threads (the pthread bridge - L-Sys's cooperative\n\
+             // spawn stays the language face; the hosted pthread\n\
+             // bridge is the S4-9 true-concurrency face)\n\
+             extern int thread_create(unsigned long*, const void*,\n\
+                                     unsigned long (*)(unsigned long), unsigned long);\n\
+             extern int thread_join(unsigned long, unsigned long*);\n\
+             \n"
                 .to_string()
         }
         CodegenTarget::Linux => {
@@ -974,13 +1047,17 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
     out.push_str("// @generated by ls-sem codegen (S2-1 skeleton) - DO NOT EDIT\n");
     // the freestanding face has no libc headers (S2-2; S2-6 adds
     // arm/aarch64 to the freestanding family)
-    if matches!(target, CodegenTarget::Linux | CodegenTarget::Arm) {
+    if matches!(target, CodegenTarget::Linux | CodegenTarget::Arm
+        | CodegenTarget::HostedLinux) {
         out.push_str("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n");
     } else {
         out.push_str("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdlib.h>\n\n");
     }
     // the no_std runtime skeleton: allocator stubs + panic + intrinsics
     out.push_str(&runtime_prelude(target));
+    // S4-2: the hosted face emits rawptr as real C pointers (libc
+    // calls type-check); the freestanding faces keep integer addresses
+    let hosted = matches!(target, CodegenTarget::HostedLinux);
     // functions (Item::Fn) and structs (Item::Struct) in item order
     let mut irq_regs: Vec<(u32, String)> = Vec::new();
     'item: for item in &fprog.items {
@@ -990,7 +1067,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 for f in &s.fields {
                     if let frontend::Field::Named { name, ty, .. } = f {
                         // C arrays: the brackets ride after the name
-                        let ft = c_type(ty);
+                        let ft = c_type(ty, hosted);
                         if let Some(open) = ft.find('[') {
                             let (base, dims) = ft.split_at(open);
                             out.push_str(&format!("    {} {}{};\n", base.trim(), name, dims));
@@ -1010,13 +1087,13 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     let args: Vec<String> = f
                         .params
                         .iter()
-                        .map(|p| format!("{} {}", c_type(&p.ty), p.name))
+                        .map(|p| format!("{} {}", c_type(&p.ty, hosted), p.name))
                         .collect();
                     out.push_str(&args.join(", "));
                     out.push_str(") {\n");
                     let structs = build_struct_map(fprog);
                     for stmt in &f.body.stmts {
-                        emit_stmt(stmt, &mut out, &structs);
+                        emit_stmt(stmt, &mut out, &structs, hosted);
                     }
                     // S2-fix: a genuine (semicolon-less) tail in an ISR
                     // body - the ISR returns void, so emit it
@@ -1033,6 +1110,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                 &Stmt::ExprStmt((**t).clone(), frontend::Span::new(0, 0), true),
                                 &mut out,
                                 &structs,
+                                hosted,
                             );
                         } else {
                             out.push_str(&format!("    (void){};\n", emit_expr(t, &structs)));
@@ -1063,16 +1141,19 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 // windows face's observable-output channel); the linux
                 // face routes main's value through _start -> ls_exit
                 let is_main = f.name == "main";
-                let ret = if is_main && target == CodegenTarget::Windows {
+                let ret = if is_main
+                    && !matches!(target, CodegenTarget::Linux | CodegenTarget::Arm)
+                {
+                    // windows + hosted: main's value rides the exit code
                     "int".into()
                 } else {
-                    f.ret.as_ref().map(c_type).unwrap_or_else(|| "void".into())
+                    f.ret.as_ref().map(|t| c_type(t, hosted)).unwrap_or_else(|| "void".into())
                 };
                 out.push_str(&format!("\n{} {}(\n", ret, f.name));
                 let args: Vec<String> = f
                     .params
                     .iter()
-                    .map(|p| format!("{} {}", c_type(&p.ty), p.name))
+                    .map(|p| format!("{} {}", c_type(&p.ty, hosted), p.name))
                     .collect();
                 out.push_str(&args.join(", "));
                 out.push_str(") {\n");
@@ -1102,7 +1183,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                     emit_expr(cond, &structs)
                                 ));
                                 for s in &then_blk.stmts {
-                                    emit_stmt(s, &mut out, &structs);
+                                    emit_stmt(s, &mut out, &structs, hosted);
                                 }
                                 out.push_str(&format!(
                                     "    return {};\n",
@@ -1111,7 +1192,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                 if let Some(eb) = else_blk {
                                     out.push_str("    } else {\n");
                                     for s in &eb.stmts {
-                                        emit_stmt(s, &mut out, &structs);
+                                        emit_stmt(s, &mut out, &structs, hosted);
                                     }
                                     out.push_str(&format!(
                                         "    return {};\n",
@@ -1128,7 +1209,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 }
                 if !return_emitted {
                     for stmt in &f.body.stmts {
-                        emit_stmt(stmt, &mut out, &structs);
+                        emit_stmt(stmt, &mut out, &structs, hosted);
                     }
                 }
                 if !return_emitted {
@@ -1141,6 +1222,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                 &Stmt::ExprStmt((**tail).clone(), frontend::Span::new(0, 0), true),
                                 &mut out,
                                 &structs,
+                                hosted,
                             );
                         } else if matches!(&**tail, If { .. }) {
                             // an if-tail in a value-returning fn: each
@@ -1157,7 +1239,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                     emit_expr(cond, &structs)
                                 ));
                                 for s in &then_blk.stmts {
-                                    emit_stmt(s, &mut out, &structs);
+                                    emit_stmt(s, &mut out, &structs, hosted);
                                 }
                                 out.push_str(&format!(
                                     "    return {};\n",
@@ -1166,7 +1248,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                                 if let Some(b) = else_blk {
                                     out.push_str("    } else {\n");
                                     for s in &b.stmts {
-                                        emit_stmt(s, &mut out, &structs);
+                                        emit_stmt(s, &mut out, &structs, hosted);
                                     }
                                     out.push_str(&format!(
                                         "    return {};\n",
@@ -1179,7 +1261,10 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                             }
                         } else {
                             let tail_c = emit_expr(tail, &structs);
-                            let tail_c = if is_main && target == CodegenTarget::Windows {
+                            let tail_c = if is_main
+                                && !matches!(target, CodegenTarget::Linux
+                                    | CodegenTarget::Arm)
+                            {
                                 format!("(int)({})", tail_c)
                             } else {
                                 tail_c
