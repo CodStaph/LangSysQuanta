@@ -57,11 +57,14 @@ fn main() -> ExitCode {
             "ls audit: {} entries, source hash {}",
             report.entries, report.source
         );
-        if report.mismatches.is_empty() {
-            println!("ls audit: PASS (all content hashes match)");
+        if report.mismatches.is_empty() && report.revoked.is_empty() {
+            println!("ls audit: PASS (all content hashes match, no advisory revocations)");
         } else {
             for m in &report.mismatches {
                 println!("ls audit: MISMATCH - {}", m);
+            }
+            for r in &report.revoked {
+                println!("ls audit: REVOKED - {}", r);
             }
             return ExitCode::from(1);
         }

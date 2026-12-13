@@ -1,11 +1,12 @@
 //! S1-2 (09 plan): trusted.lock failure-closed trust face (spec/trust.md §1).
 //!
 //! Minimal v0 schema (the spike format, frozen by trust.md): one `[[trusted]]`
-//! table per entry with crate / version / content_hash / audit_report_hash /
-//! scope / assumptions / auditor / date. Lookup order: `LS_TRUSTED_LOCK` env
-//! → the source file's directory → the current directory. Failure-closed:
-//! a `#[trusted(...)]`-annotated function with no matching entry, or a
-//! content-hash mismatch, is `E-LS-TRUST` (the Safe closure does not hold).
+//! table per entry plus `[[revoked]]` advisory entries (crate/version/
+//! content_hash → unsound); lookup order: `LS_TRUSTED_LOCK` env →
+//! the source file's directory → the current directory. Failure-closed:
+//! a `#[trusted(...)]`-annotated function with no matching entry, a
+//! content-hash mismatch, or an advisory revocation is `E-LS-TRUST`
+//! (the Safe closure does not hold).
 
 use std::path::{Path, PathBuf};
 
@@ -34,8 +35,19 @@ pub struct TrustedEntry {
     pub scope: String,
 }
 
+/// One `[[revoked]]` entry: (crate, version, hash) → unsound.  An advisory
+/// revocation (trust.md §接口: advisory 与吊销): a trusted entry matching
+/// this triple is unsound - the Safe closure fails closed.
+#[derive(Clone, Debug)]
+pub struct RevokedEntry {
+    pub crate_name: String,
+    pub version: String,
+    pub content_hash: String,
+}
+
 /// Parse the spike TOML subset (zero-dependency: line-based `key = "value"`
-/// pairs grouped by `[[trusted]]` headers; comments and blank lines skipped).
+/// pairs grouped by `[[trusted]]` / `[[revoked]]` headers; comments and blank
+/// lines skipped).
 pub fn parse_lock(src: &str) -> Vec<TrustedEntry> {
     let mut entries = Vec::new();
     let mut cur: Option<TrustedEntry> = None;
@@ -55,6 +67,15 @@ pub fn parse_lock(src: &str) -> Vec<TrustedEntry> {
                 audit_report_hash: String::new(),
                 scope: String::new(),
             });
+            continue;
+        }
+        if line == "[[revoked]]" {
+            // the revocation blocks belong to parse_revoked - but a
+            // pending trusted entry must be flushed first (it is complete).
+            if let Some(e) = cur.take() {
+                entries.push(e);
+            }
+            cur = None;
             continue;
         }
         let Some(cur) = cur.as_mut() else { continue };
@@ -85,6 +106,41 @@ fn strip_quotes(s: &str) -> String {
     }
 }
 
+/// Parse the `[[revoked]]` advisory entries (the revocation face).
+pub fn parse_revoked(src: &str) -> Vec<RevokedEntry> {
+    let mut entries = Vec::new();
+    let mut cur: Option<RevokedEntry> = None;
+    for line in src.lines() {
+        let line = line.trim();
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        if line == "[[revoked]]" {
+            if let Some(e) = cur.take() {
+                entries.push(e);
+            }
+            cur = Some(RevokedEntry {
+                crate_name: String::new(),
+                version: String::new(),
+                content_hash: String::new(),
+            });
+            continue;
+        }
+        let Some(cur) = cur.as_mut() else { continue };
+        if let Some(rest) = line.strip_prefix("crate = ") {
+            cur.crate_name = strip_quotes(rest);
+        } else if let Some(rest) = line.strip_prefix("version = ") {
+            cur.version = strip_quotes(rest);
+        } else if let Some(rest) = line.strip_prefix("content_hash = ") {
+            cur.content_hash = strip_quotes(rest);
+        }
+    }
+    if let Some(e) = cur.take() {
+        entries.push(e);
+    }
+    entries
+}
+
 /// Lookup order (trust.md §1): `LS_TRUSTED_LOCK` env → the source file's
 /// directory → the current directory. Returns the resolved lock path.
 pub fn resolve_lock_path(src_path: &Path) -> Option<PathBuf> {
@@ -110,11 +166,13 @@ pub fn read_lock(src_path: &Path) -> Option<String> {
 
 /// Verify one `#[trusted(...)]`-annotated function against the lock.
 ///
-/// Returns `None` when the function is trusted (entry found, hash matches);
-/// returns an error message otherwise (failure-closed: missing entry,
-/// hash mismatch, missing lock file, malformed hash).
+/// Returns `None` when the function is trusted (entry found, hash matches,
+/// not revoked); returns an error message otherwise (failure-closed: missing
+/// entry, hash mismatch, advisory revocation, missing lock file, malformed
+/// hash).  A revoked entry (crate, version, hash) → unsound fails closed.
 pub fn verify(
     entries: &[TrustedEntry],
+    revoked: &[RevokedEntry],
     crate_name: &str,
     fn_name: &str,
     src: &str,
@@ -138,6 +196,19 @@ pub fn verify(
                 fn_name, e.content_hash, want
             ));
         }
+        // advisory revocation (trust.md §接口): the (crate, version, hash)
+        // triple is marked unsound - the Safe closure fails closed.
+        for r in revoked {
+            if r.crate_name == crate_name
+                && r.version == e.version
+                && r.content_hash == want
+            {
+                return Some(format!(
+                    "trusted.lock advisory revocation: `{}` (crate `{}` `{}`) is marked unsound (failure-closed)",
+                    fn_name, crate_name, e.version
+                ));
+            }
+        }
         return None;
     }
     Some(format!(
@@ -152,11 +223,13 @@ pub fn verify(
 pub struct AuditReport {
     pub entries: usize,
     pub mismatches: Vec<String>,
+    pub revoked: Vec<String>,
     pub source: String,
 }
 
 pub fn audit(src: &str, lock_src: &str) -> AuditReport {
     let entries = parse_lock(lock_src);
+    let revoked = parse_revoked(lock_src);
     let normalized = src.replace("\r\n", "\n");
     let want = format!("fnv1a64:{:016x}", fnv1a64(normalized.as_bytes()));
     let mut mismatches = Vec::new();
@@ -170,9 +243,23 @@ pub fn audit(src: &str, lock_src: &str) -> AuditReport {
             ));
         }
     }
+    // advisory revocation: a (crate, version, hash) triple marked unsound
+    // (the audit face of the revocation - the closure fails closed).
+    let mut revoked_out = Vec::new();
+    for r in &revoked {
+        if r.content_hash.is_empty() {
+            revoked_out.push(format!("{}: revoked entry with an empty hash", r.crate_name));
+        } else if r.content_hash == want {
+            revoked_out.push(format!(
+                "{}: ADVISORY REVOKED (crate {} `{}` is unsound)",
+                r.crate_name, r.crate_name, r.version
+            ));
+        }
+    }
     AuditReport {
         entries: entries.len(),
         mismatches,
+        revoked: revoked_out,
         source: want,
     }
 }

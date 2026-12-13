@@ -19,7 +19,7 @@
 | 失败关闭 | 缺条目 / 哈希不符 / 报告过期 ⇒ `E-LS-TRUST`，`Safe` 不成立 | **已实现**（S1-2：内容哈希不符 ⇒ 不信任；S3-5：E-LS-TRUST 完整——首个 `#[trusted]` 函数查锁，失败关闭） |
 | FFI nounwind（UB-15 / T4c） | `HonorsNounwind`：每个可达 `extern "C"` callee 只 `ret`/`abort`，不 unwind（见 §3） | 语言侧已机械化（`lean/LSys/Ffi.lean`）；**callee 未验证** |
 | 后端 volatile 顺序（UB-11 / T4b） | `HonorsVolatile`：后端只保留访问、删除非 volatile 访问、交换**非全 volatile** 的一对访问（见 §2） | 模型已机械化（`lean/LSys/Mmio.lean`）；**后端未验证** |
-| advisory 与吊销 | `(crate, version, hash) → unsound`，由 `ls audit` 读取；离线模式失败关闭 | 未开始 |
+| advisory 与吊销 | `(crate, version, hash) → unsound`，由 `ls audit` 读取；离线模式失败关闭 | **S3-7 已交付**：lock 内 `[[revoked]]` 条目＋`verify` 吊销检查（匹配即 E-LS-TRUST 失败关闭）＋`audit` REVOKED 报告＋负例 `E-LS-TRUST-revoked.ls` |
 | `ls audit` 输出 | 链接级 unsafe 面积、未判定项、lock 哈希校验结果 | **S3-5 已实现**：lock 哈希校验＋unsafe 证明义务清单（S3-4）＋Safe 闭包逐函数裁决（S3-5） |
 
 ## 1. `trusted.lock` 正式 schema（2026-12-13，S3-5 定稿——spike 格式升格）
@@ -124,7 +124,7 @@ ls audit: Safe closure: 3 function(s) (trusted 1, safe 1, unsafe 1)
 - [~] 定义 `trusted.lock` 的文件格式（TOML 子集已实现；最终 schema/哈希算法待定）；
 - [ ] 明确 `Reach(P)` 的收集口径（泛型单态化结果、`ref[Trait]` 动态分派目标）；
 - [ ] 明确「不做传递信任」的机器检查：lock 必须列出完整闭包，禁止间接信任；
-- [ ] `ls audit` 的**离线**行为与 advisory 数据源（谁签发、如何验证）；
+- [x] `ls audit` 的**离线**行为与 advisory 数据源（谁签发、如何验证）——S3-7：lock 内 `[[revoked]]` 条目（(crate, version, hash) → unsound），`ls audit` 读取＋失败关闭；签发者 = lock 更新者（不做运行期吊销——吊销 = 更新 lock）
 - [x] UB-11/T4b 的具名信任与可证伪反例（`lean/LSys/Mmio.lean`，2026-10-22；见 §2）；
 - [x] UB-15/T4c 的具名信任与可证伪反例（`lean/LSys/Ffi.lean`，2026-10-22；见 §3）；
 - [ ] 把 `HonorsVolatile` / `HonorsNounwind` 的审计证据（后端测试 / callee 审计报告）纳入 `ls audit` 输出；

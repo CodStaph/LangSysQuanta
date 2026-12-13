@@ -686,11 +686,14 @@ pub fn check_source(src: &str, options: CheckOptions) -> CheckReport {
         {
             let lock_src = match &options.trusted_lock_path {
                 Some(p) => {
-                    crate::trust::parse_lock(&std::fs::read_to_string(p).unwrap_or_default())
+                    let s = std::fs::read_to_string(p).unwrap_or_default();
+                    let entries = crate::trust::parse_lock(&s);
+                    let revoked = crate::trust::parse_revoked(&s);
+                    (entries, revoked)
                 }
-                None => Vec::new(),
+                None => (Vec::new(), Vec::new()),
             };
-            if let Some(problem) = crate::trust::verify(&lock_src, "main", &trusted_fn.name, src) {
+            if let Some(problem) = crate::trust::verify(&lock_src.0, &lock_src.1, "main", &trusted_fn.name, src) {
                 report.diagnostics.push(Diagnostic {
                     code: "E-LS-TRUST",
                     span: trusted_fn.span,

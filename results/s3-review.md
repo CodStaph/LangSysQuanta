@@ -66,3 +66,19 @@
 - **登记下一切片**：`inv_preserved` 的全量接线——守护面 acq/rel 见证的保持需
   发射历史归纳（区域持有状态随步进携带）——完整 Iris 级资源代数仍按 §4 登记
   （S4/T4e）。
+
+## 7. 收官后补记二（2026-12-13，advisory 吊销面交付）
+
+§4 第 2 项（advisory 吊销面）交付：`[[revoked]]` advisory 条目进 `trusted.lock`
+（(crate, version, hash) → unsound）：
+
+- **lock schema**：`parse_revoked` 解析 `[[revoked]]` 块（crate/version/content_hash）；
+  `parse_lock` 遇 `[[revoked]]` 先冲刷挂起的 trusted 条目再跳过（防双计数）。
+- **verify 吊销检查**：trusted 条目哈希匹配后查吊销表——(crate, version, hash)
+  命中即 `E-LS-TRUST`（失败关闭：Safe 闭包不成立）。
+- **audit REVOKED 报告**：`ls audit` 输出 REVOKED 条目（命中源哈希的吊销 = 闭包
+  不成立），audit 失败关闭（rc=1）。
+- **负例**：`tests/conformance/reject/revoked/E-LS-TRUST-revoked.ls`＋其
+  `trusted.lock`（reject 根目录的 stale-lock 侧车未动——两测试各用各的 lock）（trusted＋revoked 双块）——check 出 E-LS-TRUST、audit 出
+  REVOKED；干净 lock 行为不变（backward compat——accept/closure 未动）。
+- **trust.md 接口表** advisory 行转已交付；REQ-027 证据追加负例。
