@@ -17,6 +17,12 @@
   * **UB-5** (`Race`): two conflicting accesses (same location, at least one
     write) from **different threads**, not both atomic, with no happens-before
     edge in either direction.
+  * **S3-2 (A3)**: the `hb` relation carries the spawn/join edges
+    (`Sync.spawn_to/spawn_from`, `Sync.join_to/join_from` - the `so`/`jo`
+    edges of `semantics.md` §4.1 A3) alongside program order and
+    release/acquire; the typed-fragment guarantee
+    `no_race_if_ordered` closes H-LS-3 at the event level (Iris-level
+    remains open per the S3-2 ruling).
   * The oracle `pair_class` says every conflicting cross-thread pair is
     * both-atomic*, *HB-ordered*, *HB-ordered the other way*, or *a race* — the
     "defined or UB" dichotomy for UB-5.
@@ -48,11 +54,19 @@ inductive AccessKind where
   deriving DecidableEq, Repr
 
 /-- A synchronization label: `rel k` is a release, `acq k` an acquire with the
-    same token `k` (this is the `atom`/lock edge of R6). -/
+    same token `k` (this is the `atom`/lock edge of R6).  S3-2 (A3): the
+    spawn/join boundary edges - `spawn_to` (the parent's last event before
+    the spawn) pairs with `spawn_from` (the child's first event), `join_to`
+    (the child's last event before the join returns) pairs with `join_from`
+    (the parent's first event after the join). -/
 inductive Sync where
   | none
   | rel (tok : Nat)
   | acq (tok : Nat)
+  | spawn_to (tok : Nat)
+  | spawn_from (tok : Nat)
+  | join_to (tok : Nat)
+  | join_from (tok : Nat)
   deriving DecidableEq, Repr
 
 structure Event where
@@ -80,6 +94,8 @@ def programBefore (a b : Event) : Bool :=
 def syncEdge (a b : Event) : Bool :=
   match a.sync, b.sync with
   | Sync.rel k, Sync.acq k' => k == k'
+  | Sync.spawn_to k, Sync.spawn_from k' => k == k'
+  | Sync.join_to k, Sync.join_from k' => k == k'
   | _, _ => false
 
 /-- One step of happens-before: program order or a release→acquire edge. -/
@@ -384,6 +400,57 @@ theorem no_race_single_thread {m : Machine} (h : ∀ e, e ∈ m.events → e.tid
               have hne := conflict_tid_ne hconf
               exact hne (by rw [h a hmem, h b rest3.1])
 
+/-! ## 5b. S3-2: the spawn/join edges (A3) and the typed-fragment guarantee -/
+
+/-- One hb edge (in either direction) kills the race pair. -/
+theorem racePair_false_of_hb {es : List Event} {a b : Event}
+    (hc : conflict a b = true) (hpair : atomicPair a b = false)
+    (h : hb es a b = true ∨ hb es b a = true) : racePair es a b = false := by
+  unfold racePair
+  cases h with
+  | inl h1 =>
+      rw [hc, hpair, h1]
+      simp
+  | inr h2 =>
+      rw [hc, hpair, h2]
+      simp
+
+/-- **H-LS-3 (S3-2, event-level terminal state)**: the typed-fragment guarantee -
+    every conflicting cross-thread pair is both-atomic or HB-ordered (in either
+    direction, including the so/jo spawn/join edges of A3) ⇒ no race.  This is
+    the T2 commitment (`semantics.md` §4.2: `F_thr` 内无 `race`) mechanized at
+    the event level; the Iris-level proof remains open (the S3-2 ruling). -/
+theorem no_race_if_ordered {m : Machine}
+    (h : ∀ a b, a ∈ m.events → b ∈ m.events → conflict a b = true →
+      atomicPair a b = true ∨ hb m.events a b = true ∨ hb m.events b a = true) :
+    ¬ Race m := by
+  intro hr
+  cases hr with
+  | intro a rest =>
+      cases rest with
+      | intro hmem rest2 =>
+          cases rest2 with
+          | intro b rest3 =>
+              have hc := racePair_conflict rest3.2
+              have hna := racePair_not_atomic rest3.2
+              have hord := h a b hmem rest3.1 hc
+              cases hord with
+              | inl hp =>
+                  rw [hp] at hna
+                  cases hna
+              | inr hord' =>
+                  cases hord' with
+                  | inl h1 =>
+                      have hfr := racePair_false_of_hb hc hna (Or.inl h1)
+                      have hr : racePair m.events a b = true := rest3.2
+                      rw [hfr] at hr
+                      cases hr
+                  | inr h2 =>
+                      have hfr := racePair_false_of_hb hc hna (Or.inr h2)
+                      have hr : racePair m.events a b = true := rest3.2
+                      rw [hfr] at hr
+                      cases hr
+
 /-! ## 6. Concrete instances (`spec/conformance` R6/R8 shapes) -/
 
 def tev (tid pos loc : Nat) (kind : AccessKind) (atomic : Bool) (sync : Sync) : Event :=
@@ -446,6 +513,27 @@ theorem disjoint_no_race : raceB mDisjoint = false := by decide
 theorem both_read_no_race : raceB mBothRead = false := by decide
 
 theorem single_owner_no_race : raceB mSingleOwner = false := by decide
+
+/-- S3-2 T2 shape: the parent spawns a child that writes loc 0 (plain); the
+    parent reads it after join - the jo edge orders the pair, the so edge
+    orders the parent's pre-spawn write vs. the child's write ⇒ no race. -/
+def mSpawnJoin : Machine :=
+  { events := [ tev 0 0 0 AccessKind.write false (Sync.spawn_to 3),
+                tev 1 0 0 AccessKind.write false (Sync.spawn_from 3),
+                tev 1 1 0 AccessKind.read false (Sync.join_to 3),
+                tev 0 1 0 AccessKind.read false (Sync.join_from 3) ] }
+
+theorem spawn_join_no_race : raceB mSpawnJoin = false := by decide
+
+/-- S3-2 counterexample: the parent observes the child's plain write WITHOUT
+    a join - no so/jo edge orders the pair ⇒ race (the join is the
+    synchronization the safe subset requires). -/
+def mSpawnRace : Machine :=
+  { events := [ tev 0 0 0 AccessKind.write false (Sync.spawn_to 4),
+                tev 1 0 0 AccessKind.write false (Sync.spawn_from 4),
+                tev 0 1 0 AccessKind.read false Sync.none ] }
+
+theorem spawn_race_witness : raceB mSpawnRace = true := by decide
 
 theorem race_implies_race_event : RaceEvent mRace UBCode.race :=
   RaceEvent.race ((raceB_iff_race mRace).mp race_witness)

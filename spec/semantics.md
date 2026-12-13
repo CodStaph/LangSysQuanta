@@ -1251,6 +1251,13 @@ CAP_SPAWN（kernel）      d' fresh      mode(v)=iso ⇒ D(l):=d'
 `val` 跨域还要求 `thread ⊑ ρ(target)`（见 R8）：目标区域至少是线程级，否则目标可能先于目标域释放。
 `transfer` 是 `spawn`/`iso` 的参数传递特例。
 
+> **S3-2 冻结（2026-12-13）**：S15 的可执行操作语义按**参考模型**定稿——spawn 的一步
+> 求值把任务体跑到完成（run-to-completion：任务在 spawn 点同步执行到底，结果驻留句柄，
+> `join` 收集），与解释器（S1-5）与后端 codegen（S3-1 `ls_spawn_store`）同构；真交错
+> 不在参考模型内，交错由 §4.3 的 `hb` 约束（真并发面的可观测行为由 QEMU 差分面承担）。
+> A3 的 `so`/`jo` 边已随 S3-2 机械化（`lean/LSys/Threads.lean` 的
+> `Sync.spawn_to/spawn_from`、`Sync.join_to/join_from`）。
+
 #### S16 · Atomic
 
 ```text
@@ -1348,6 +1355,12 @@ borrow mut p as x { abort(k) }   → abort(k)
 `hb` 是严格偏序；`race(a₁,a₂)` 按 A4 定义。安全子集的承诺是
 「`F_thr` 片段内无 `race`」（T2），不是「所有程序无 race」。
 中断域 `Irq(k)` 与 DMA 域不在 T2 内，登记为 `H-LS-16`。
+
+> **S3-2 落地（2026-12-13）**：H-LS-3 的事件级终态已机械化——`lean/LSys/Threads.lean`
+> 的 `no_race_if_ordered`（每个冲突跨线程对要么双原子、要么被 `hb` 排序——含 A3 的
+> `so`/`jo` spawn/join 边）⇒ 无 race；`mSpawnJoin`/`mSpawnRace` 双实例 decide 核验
+> （join 同步 ⇒ 无 race；无 join 的观察 ⇒ race 反例）。Iris 级完整证明仍开（S3-2 裁定：
+> 事件级先行）。
 
 ### 4.3 Provenance（RTT v1，Q5 已关闭）
 
@@ -1471,7 +1484,7 @@ M2 全部规则给出纸面证明（S10/S11 条件、S12 仅 uniq）；M2 Preser
 | **T4b** MMIO | `F0 + Mmio/Hw` | UB-11、UB-6/7 的代码生成 | 后端/volatile 模型或明确信任；typed-volatile 与 `HonorsVolatile` 信任已机械化（`lean/LSys/Mmio.lean`） |
 | **T4c** FFI | `F0 + Ffi` | UB-15 | ABI/nounwind + `H-LS-5` 假设；退出分类与 `HonorsNounwind` 信任已机械化（`lean/LSys/Ffi.lean`） |
 | **T4d** 栈 | `F0 + 递归` | UB-13 | 静态栈上界（`H-LS-29`）/profile；运行时 depth 预算已机械化（`lean/LSys/Stack.lean`） |
-| **T4e** 信任/并发 | `Trusted`、线程、`Irq`、`Dma` | UB-5、H-LS-16 | T2 + Iris；`H-LS-3`/`H-LS-16`；事件/交错 race 判定已机械化（`lean/LSys/Threads.lean`），Iris 级定理仍开 |
+| **T4e** 信任/并发 | `Trusted`、线程、`Irq`、`Dma` | UB-5、H-LS-16 | T2 + Iris；`H-LS-3`/`H-LS-16`；事件/交错 race 判定＋spawn/join `hb` 边已机械化（`lean/LSys/Threads.lean`，S3-2：线程域 `no_race_if_ordered` 事件级终态），Iris 级定理仍开 |
 
 `F0` 的权威定义见 [`f0.md`](f0.md)（单线程；无 spawn/Irq/Dma/shared/atom/cell/static、
 无 unsafe/rawptr/Ffi/Asm、无递归、无 Mmio/Hw、无 comptime、无泛型单态化/区域多态/
