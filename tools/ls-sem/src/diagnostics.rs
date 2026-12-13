@@ -48,6 +48,25 @@ pub enum FixIt {
 }
 
 impl FixIt {
+    /// S4-6: the patch's span (the repair pipeline's edit location).
+    pub fn span(&self) -> Span {
+        match self {
+            FixIt::AddAnnotation { span, .. } => *span,
+            FixIt::AddMut { span, .. } => *span,
+            FixIt::CopyValue { span, .. } => *span,
+            FixIt::PromoteToHeap { span, .. } => *span,
+            FixIt::NarrowRegion { span, .. } => *span,
+            FixIt::AddRequires { span, .. } => *span,
+            FixIt::AddDefer { span, .. } => *span,
+            FixIt::UseRecover { span, .. } => *span,
+            FixIt::FixName { span, .. } => *span,
+            FixIt::AddDecl { span, .. } => *span,
+            FixIt::RemoveOp { span, .. } => *span,
+            FixIt::AddMatchArm { span, .. } => *span,
+            FixIt::WrapUnsafe { span, .. } => *span,
+        }
+    }
+
     /// LS-P17: validate that this fix-it never suggests unsafe/cap/ffi.
     pub fn validate(&self) -> Result<(), String> {
         match self {

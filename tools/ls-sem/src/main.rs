@@ -310,6 +310,7 @@ fn main() -> ExitCode {
             };
             let mut options = CheckOptions::default();
             let mut format = "text".to_string();
+            let mut fixits = false;
             let mut i = 2;
             while i < args.len() {
                 if args[i] == "--arena-budget" {
@@ -345,6 +346,13 @@ fn main() -> ExitCode {
                         }
                     }
                     i += 2;
+                } else if args[i] == "--fixits" {
+                    // S4-6: export the machine-applicable structured patches
+                    // (the repair pipeline's input face - byte offsets +
+                    // the patch op; the prose fix-it text stays in the
+                    // diagnostic line for humans)
+                    fixits = true;
+                    i += 1;
                 } else {
                     eprintln!("ls-sem check: unknown option {:?}", args[i]);
                     return ExitCode::from(2);
@@ -431,6 +439,45 @@ fn main() -> ExitCode {
                 println!(
                     "fixit: diagnostics={total} with-fixit={with_fixit} machine-applicable={machine}"
                 );
+                // S4-6: the machine-applicable patches export (the repair
+                // pipeline's input). One line per patch: byte offsets + the
+                // op + params. Only validate()-accepted patches (the
+                // machine-applicable face; WrapUnsafe is refused).
+                if fixits {
+                    for d in &report.diagnostics {
+                        let structured = ls_sem::diagnostics::StructuredDiagnostic::from_diagnostic(d);
+                        if let Some(patch) = structured.fixit {
+                            if let Ok(()) = patch.validate() {
+                                let span = patch.span();
+                                let (op, params) = match patch {
+                                    ls_sem::diagnostics::FixIt::AddAnnotation { ty, .. } =>
+                                        ("add_annotation", format!(":{ty}")),
+                                    ls_sem::diagnostics::FixIt::AddMut { .. } =>
+                                        ("add_mut", String::new()),
+                                    ls_sem::diagnostics::FixIt::AddRequires { clause, .. } =>
+                                        ("add_requires", clause.clone()),
+                                    ls_sem::diagnostics::FixIt::RemoveOp { what, .. } =>
+                                        ("remove", what.clone()),
+                                    ls_sem::diagnostics::FixIt::AddMatchArm { names, .. } =>
+                                        ("add_match_arm", names.clone()),
+                                    ls_sem::diagnostics::FixIt::AddDecl { name, .. } =>
+                                        ("add_decl", name.clone()),
+                                    _ => continue,  // not deterministically
+                                                     // applicable from the patch
+                                                     // alone
+                                };
+                                println!(
+                                    "patch: code={} start={} end={} op={} params={}",
+                                    d.code,
+                                    span.start,
+                                    span.end,
+                                    op,
+                                    params
+                                );
+                            }
+                        }
+                    }
+                }
             }
             println!(
                 "ls-sem check: {} function(s), {} region(s), arena {}/{} bytes (high water {}, rejections {}, reclamations {})",

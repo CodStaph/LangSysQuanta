@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""fixit-corpus: S4-6 (12 plan) - the AI repair closed-loop corpus guard.
+
+Three faces:
+
+  1. the pipeline makes progress: each broken corpus source goes through
+     the loop (generate -> fix -> re-check); a machine-applicable patch
+     must be applied (progress, not a silent no-op);
+  2. the repaired program checks clean (or a residual verdict - never a
+     hang or a crash);
+  3. the contract oracle: the repaired program's behavior contract is
+     verified (preservation or strengthening - never a broken contract).
+
+Usage: python tools/fixit-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import runpy
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORPUS = sorted((ROOT / "tests" / "fixit").glob("*.ls"))
+fp = runpy.run_path(str(ROOT / "tools" / "fixit-pipeline"),
+                   run_name="not_main")
+cg = runpy.run_path(str(ROOT / "tools" / "contract-gen"),
+                   run_name="not_main")
+
+
+def main() -> int:
+    fails = 0
+    if not CORPUS:
+        print("fixit-corpus: FAIL - no broken corpus sources")
+        return 1
+
+    for src_path in CORPUS:
+        name = src_path.name
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work.ls"
+            fixed = Path(tmp) / "fixed.ls"
+            src = src_path.read_text(encoding="utf-8")
+            work.write_text(src, encoding="utf-8")
+
+            # face 1+2: the loop (progress + clean-or-verdict). A source
+            # with no deterministic patch is the honest model-residual
+            # face (documented, not a silent no-op)
+            rep = fp["run_pipeline"](src_path, rounds=4)
+            if rep["applied"] < 1 and not rep["clean"] \
+                    and rep["residual"] is None:
+                print(f"fixit-corpus: FAIL - {name}: no progress and no "
+                      f"verdict (applied={rep['applied']}, "
+                      f"rounds={rep['rounds']})")
+                fails += 1
+                continue
+            if rep["applied"] < 1 and not rep["clean"]:
+                print(f"fixit-corpus: residual {name}: no deterministic "
+                      f"patch (the model's face) - documented; the contract "
+                      f"face is N/A (no runnable state to preserve)")
+                continue
+            # write the final source for the contract face
+            final = src
+            for _ in range(4):
+                fixed.write_text(final, encoding="utf-8")
+                rc, patches, _ = fp["check"](fixed, fixits=True)
+                if rc == 0 or not patches:
+                    break
+                final, _ = fp["apply_patches"](final, patches)
+
+            # face 3: the contract oracle
+            ok, note = cg["verify"](work, fixed)
+            if not ok:
+                print(f"fixit-corpus: FAIL - {name}: contract {note}")
+                fails += 1
+            else:
+                print(f"fixit-corpus: ok {name}: applied={rep['applied']} "
+                      f"clean={rep['clean']} contract={note}")
+
+    if fails:
+        print(f"fixit-corpus: FAIL ({fails} face(s))")
+        return 1
+    print(f"fixit-corpus: PASS ({len(CORPUS)} source(s), all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

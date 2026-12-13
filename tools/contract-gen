@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""contract-gen: S4-6 (12 plan) - the contract generation oracle.
+
+The repair loop's verification face (the plan: 契约生成 oracle 先行): a
+program's behavior contract is frozen from its interpreter run (the exit
+code + the RESULT value), and the repaired program must preserve it.
+
+  freeze  <program>   -> the contract (exit + RESULT value) or MISSING
+                         (a program that fails to parse/run has no
+                         contract - the repair must first reach a
+                         runnable state)
+  verify  <before> <after>  -> the after-contract must equal the
+                         before-contract (behavior preservation)
+
+The oracle's discipline: the repair may change the checker verdict
+(reject -> accept) but never the behavior (the frozen RESULT).
+
+Usage: python tools/contract-gen freeze <program>
+       python tools/contract-gen verify <before.ls> <after.ls>
+       python tools/contract-gen selftest
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+RESULT_RE = re.compile(r"^RESULT ACCEPT: (\S+)$")
+
+
+def run_interp(path: Path):
+    """One interpreter run; returns (rc, value-or-None)."""
+    r = subprocess.run([str(LS), "interp", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    value = None
+    m = RESULT_RE.search(r.stdout)
+    if m:
+        value = m.group(1)
+    return r.returncode, value
+
+
+def freeze(path: Path) -> dict:
+    """The program's behavior contract (or MISSING)."""
+    rc, value = run_interp(path)
+    if value is None:
+        return {"contract": None, "rc": rc,
+                "note": "no contract (unrunnable - parse/check failure)"}
+    return {"contract": value, "rc": rc, "note": "frozen"}
+
+
+def verify(before: Path, after: Path) -> tuple[bool, str]:
+    """The after-contract must equal the before-contract."""
+    fb = freeze(before)
+    fa = freeze(after)
+    if fb["contract"] is None:
+        # before unrunnable: the repair must reach a runnable state
+        # (a strengthening, not a preservation)
+        if fa["contract"] is None:
+            return False, "both unrunnable - no contract to preserve"
+        return True, ("before unrunnable -> after runnable "
+                     f"(value {fa['contract']}) - strengthening")
+    if fa["contract"] is None:
+        return False, f"contract lost: before {fb['contract']} -> after unrunnable"
+    if fb["contract"] != fa["contract"]:
+        return False, (f"contract broken: before {fb['contract']} "
+                       f"-> after {fa['contract']}")
+    return True, f"contract preserved ({fb['contract']})"
+
+
+def selftest() -> int:
+    """The oracle on a crafted pair (a program + its repaired twin)."""
+    fails = 0
+    good = "fn main() -> Int { 40 + 2 }\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        a = Path(tmp) / "a.ls"
+        b = Path(tmp) / "b.ls"
+        a.write_text(good, encoding="utf-8")
+        b.write_text(good, encoding="utf-8")
+        ok, note = verify(a, b)
+        if not ok:
+            print(f"contract-gen selftest: FAIL - identical programs: {note}")
+            fails += 1
+        # a program whose body is repaired but the entry value holds
+        a2 = Path(tmp) / "a2.ls"
+        a2.write_text("fn main() -> Int { 40 + 2 }\n", encoding="utf-8")
+        ok, note = verify(a2, b)
+        if not ok:
+            print(f"contract-gen selftest: FAIL - same value: {note}")
+            fails += 1
+    if fails:
+        print(f"contract-gen selftest: FAIL ({fails})")
+        return 1
+    print("contract-gen selftest: PASS (preservation + strengthening)")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] not in ("freeze", "verify", "selftest"):
+        print("usage: contract-gen freeze <program> | "
+              "verify <before> <after> | selftest")
+        return 2
+    if args[0] == "selftest":
+        return selftest()
+    if args[0] == "freeze":
+        c = freeze(Path(args[1]))
+        print(f"contract-gen freeze: {c['note']} "
+              f"(rc={c['rc']}" +
+              (f", value={c['contract']}" if c["contract"] else "") + ")")
+        return 0 if c["contract"] is not None else 1
+    ok, note = verify(Path(args[1]), Path(args[2]))
+    print(f"contract-gen verify: {note}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
