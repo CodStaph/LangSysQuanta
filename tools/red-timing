@@ -60,6 +60,9 @@ CORPUS = (
     "tests/conformance/reject/",
     "tests/conformance/checker-spike/reject/",
     "bootstrap/bls/tests/reject/",
+    # S4-6: the repair loop's broken-source corpus (pre-repair these
+    # sources fail the checker - the negative face the pipeline repairs)
+    "tests/fixit/",
 )
 
 SUBJECT_RE = re.compile(
