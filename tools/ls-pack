@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""ls-pack: S1-6 (09 plan) - the minimal package manager (baremetal.md
-toolchain face; 09 plan S1-6: manifest + lockfile + cap union +
-trusted.lock; registry LOCAL only).
+"""ls-pack: S1-6 minimal contract, S4-3 upgraded (12 plan) - the package
+manager face (baremetal.md toolchain face). The S4-3 upgrade adds:
 
-The minimal contract:
+  - multi-version registry: .ls-registry/<name>/<version>/ls.toml (the
+    flat <name>/ls.toml form stays readable - the single-version face);
+  - semver constraint resolution: ^1.2.3 (same major), ~1.2.3 (same
+    major.minor), >=1.0.0 <2.0.0, exact 1.2.3, * - the resolver picks
+    the HIGHEST satisfying version;
+  - `ls semver` (the semver check - ADR-17 decision 7: a new impl must
+    not cause downstream ambiguity/break): scans the registry for
+    version progression issues - a later version that DROPS capabilities
+    the earlier provided (downstream break for ^1 pins), or a later
+    version whose dep constraints can no longer resolve what the earlier
+    allowed (downstream ambiguity);
+  - cross-crate trusted.lock aggregation: the lockfile records per
+    package the trusted content hash (S3-5's lock discipline) - S4-3
+    aggregates across the resolved graph (each resolved package's
+    trusted root hashed; the union is the lock's trusted section).
 
-  ls.toml (manifest)      name/version/deps/capabilities
-  .ls-registry/           the LOCAL registry (package dirs, each
-                          with its own ls.toml + sources)
-  ls.lock (lockfile)      resolved versions + the cap union +
-                          per-package trusted content hashes
-
-Resolution: deps resolve from the local registry only (no network -
-the registry face is local by design); a missing package or an
-unsatisfiable version FAILS loudly. The cap union is the union of the
-manifest's and every resolved dep's capabilities (cap-context.md
-C8: module caps must be a subset of the manifest's capability list).
+The minimal contract (S1-6, unchanged): manifest + lockfile + cap union
++ trusted.lock; registry LOCAL only (no network - the registry face is
+local by design); a missing package or an unsatisfiable version FAILS
+loudly. The cap union is the union of the manifest's and every resolved
+dep's capabilities (cap-context.md C8: module caps must be a subset of
+the manifest's capability list).
 
 Usage: python tools/ls-pack [--registry DIR] [--out FILE]
+       python tools/ls-pack semver [--registry DIR]
        reads ./ls.toml; writes ./ls.lock
 """
 from __future__ import annotations
@@ -55,14 +64,14 @@ def parse_manifest(text: str) -> dict:
         if line.strip().startswith("capabilities]"):
             section = "caps"
             continue
-        if line.strip().startswith("[") and line.strip().endswith("]"):
-            section = "root"
-            continue
         if line.strip().startswith("capabilities"):
             # capabilities = ["A", "B"] - bracket content (the generic
             # regex stops at the first inner quote)
             for c in re.findall(r'"([^"]+)"', line):
                 caps.append(c)
+            continue
+        if line.strip().startswith("[") and line.strip().endswith("]"):
+            section = "root"
             continue
         m = MANIFEST_RE.match(line)
         if not m:
@@ -87,31 +96,124 @@ def parse_manifest(text: str) -> dict:
 
 
 def load_registry_pkg(reg: Path, name: str) -> dict | None:
+    """The flat single-version form (S1-6 compat)."""
     d = reg / name
-    if not (d / "ls.toml").is_file():
-        return None
-    return parse_manifest((d / "ls.toml").read_text(encoding="utf-8"))
+    if (d / "ls.toml").is_file():
+        text = (d / "ls.toml").read_text(encoding="utf-8")
+        pkg = parse_manifest(text)
+        pkg["_manifest_text"] = text
+        return pkg
+    return None
 
 
-def resolve(name: str, ver: str, reg: Path,
-           seen: dict | None = None) -> tuple[dict, list[str]]:
-    """Return (resolved pkg, cap union) for one package; recursive."""
+def load_registry_versions(reg: Path, name: str) -> list[dict]:
+    """All versions of a package: the multi-version form
+    .ls-registry/<name>/<version>/ls.toml first, then the flat form."""
+    out = []
+    base = reg / name
+    if base.is_dir():
+        for vdir in sorted(base.iterdir()):
+            f = vdir / "ls.toml"
+            if vdir.is_dir() and f.is_file():
+                text = f.read_text(encoding="utf-8")
+                pkg = parse_manifest(text)
+                pkg["_manifest_text"] = text
+                out.append(pkg)
+    if not out:
+        pkg = load_registry_pkg(reg, name)
+        if pkg is not None:
+            out.append(pkg)
+    return out
+
+
+def vkey(v: str) -> tuple[int, ...]:
+    """Numeric sort key for a version string (1.10.0 > 1.9.0)."""
+    parts = []
+    for p in v.split("."):
+        m = re.match(r"(\d+)", p)
+        parts.append(int(m.group(1)) if m else 0)
+    return tuple(parts)
+
+
+def satisfies(constraint: str, version: str) -> bool:
+    """Semver constraint satisfaction (the S4-3 vocabulary):
+      ^1.2.3  same major (>=1.2.3 <2.0.0)
+      ~1.2.3  same major.minor (>=1.2.3 <1.3.0)
+      >=1.0.0 <2.0.0  compound range
+      1.2.3   exact
+      *       any
+    """
+    c = constraint.strip()
+    if c == "*":
+        return True
+    v = vkey(version)
+    if c.startswith("^"):
+        base = vkey(c[1:])
+        # ^1.2.3: same major, >= base (1.10.0 satisfies ^1.2.3)
+        return v[0] == base[0] and v >= base
+    if c.startswith("~"):
+        base = vkey(c[1:])
+        # ~1.2.3: same major.minor, >= base (npm tilde - the last
+        # specified component may vary: ~2.1 pins 2.1.x; ~1.2.3 pins
+        # 1.2.x); ~X pins major only
+        pin = len(base) - 1 if len(base) >= 3 else len(base)
+        return (len(v) >= pin and v[:pin] == base[:pin] and v >= base)
+    # compound: space-separated clauses (>=1.0.0 <2.0.0); a bare
+    # version is the exact form
+    for cl in c.split():
+        if not _clause(cl, version):
+            return False
+    return True
+
+
+def _clause(cl: str, version: str) -> bool:
+    m = re.match(r"^(>=|<=|>|<|=)?\s*(\d+(?:\.\d+)*)$", cl)
+    if not m:
+        # an unparsable constraint is a loud failure (no silent pass)
+        raise SystemExit(f"ls-pack: FAIL - unparsable constraint `{cl}`")
+    op, ref = m.group(1) or "=", m.group(2)
+    v = vkey(version)
+    r = vkey(ref)
+    if op in ("=", ""):
+        return v == r
+    if op == ">=":
+        return v >= r
+    if op == "<=":
+        return v <= r
+    if op == ">":
+        return v > r
+    if op == "<":
+        return v < r
+    return True
+
+
+def resolve(name: str, constraint: str, reg: Path,
+            seen: dict | None = None, self_pkg: dict | None = None) -> tuple[dict, list[str]]:
+    """Return (resolved pkg, cap union) for one package; recursive.
+    S4-3: the HIGHEST version satisfying the constraint; the manifest
+    package itself resolves to its own manifest (not the registry)."""
     if seen is None:
         seen = {}
     if name in seen:
         return seen[name], []
-    pkg = load_registry_pkg(reg, name)
-    if pkg is None:
-        raise KeyError(f"package `{name}` not found in local registry `{reg}`")
-    # version satisfaction: exact match or a range request "*" (the
-    # minimal lockfile face - no version arithmetic in S1-6)
-    if ver not in ("*", pkg["version"]):
-        raise KeyError(
-            f"package `{name}` version {ver} unsatisfiable "
-            f"(registry has {pkg['version']})")
+    if self_pkg is not None and name == self_pkg["name"]:
+        pkg = dict(self_pkg)
+        pkg.setdefault("_manifest_text", "")
+    else:
+        versions = load_registry_versions(reg, name)
+        if not versions:
+            raise KeyError(f"package `{name}` not found in local registry `{reg}`")
+        cands = [p for p in versions if satisfies(constraint, p["version"])]
+        if not cands:
+            avail = ", ".join(p["version"] for p in versions)
+            raise KeyError(
+                f"package `{name}` constraint `{constraint}` unsatisfiable "
+                f"(registry has {avail})"
+            )
+        pkg = max(cands, key=lambda p: vkey(p["version"]))
     union = list(pkg["caps"])
     for dep_name, dep_ver in pkg["deps"]:
-        dep, dep_union = resolve(dep_name, dep_ver, reg, seen)
+        dep, dep_union = resolve(dep_name, dep_ver, reg, seen, self_pkg)
         for c in dep_union:
             if c not in union:
                 union.append(c)
@@ -119,10 +221,72 @@ def resolve(name: str, ver: str, reg: Path,
     return pkg, union
 
 
+def semver_check(reg: Path) -> list[str]:
+    """`ls semver` (ADR-17 decision 7 - a new impl must not cause
+    downstream ambiguity/break). For each package with >= 2 versions:
+      (a) a later version that drops capabilities the earlier provided
+          (downstream break for ^1 pins relying on the dropped cap);
+      (b) a later version whose dep constraints exclude versions the
+          earlier allowed (downstream ambiguity - the registry can no
+          longer serve both old and new pins under one constraint).
+    """
+    out = []
+    if not reg.is_dir():
+        return out
+    for name_dir in sorted(reg.iterdir()):
+        if not name_dir.is_dir():
+            continue
+        versions = load_registry_versions(reg, name_dir.name)
+        if len(versions) < 2:
+            continue
+        ordered = sorted(versions, key=lambda p: vkey(p["version"]))
+        for earlier, later in zip(ordered, ordered[1:]):
+            dropped = [c for c in earlier["caps"] if c not in later["caps"]]
+            if dropped:
+                out.append(
+                    f"{name_dir.name}: {earlier['version']} -> {later['version']} "
+                    f"drops capabilities {dropped} (downstream break for "
+                    f"^1 pins - ADR-17 decision 7)"
+                )
+            for dep_name, dep_ver in earlier["deps"]:
+                later_v = [d for d in later["deps"] if d[0] == dep_name]
+                if later_v and later_v[0][1] != dep_ver:
+                    # tightening only if a registry version satisfies the
+                    # earlier constraint but not the later one (the later
+                    # excludes what the earlier allowed - downstream
+                    # ambiguity); loosening is fine
+                    dep_versions = load_registry_versions(reg, dep_name)
+                    excluded = [
+                        v for v in (p["version"] for p in dep_versions)
+                        if satisfies(dep_ver, v) and not satisfies(later_v[0][1], v)
+                    ]
+                    if excluded:
+                        out.append(
+                            f"{name_dir.name}: {earlier['version']} -> "
+                            f"{later['version']} tightens dep `{dep_name}` "
+                            f"{dep_ver} -> {later_v[0][1]} (downstream ambiguity: "
+                            f"excludes {excluded})"
+                        )
+    return out
+
+
 def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] == "semver":
+        reg = ROOT / "tests" / "pack" / ".ls-registry"
+        if "--registry" in args:
+            reg = Path(args[args.index("--registry") + 1])
+        violations = semver_check(reg)
+        if violations:
+            print("ls semver: FAIL (downstream ambiguity/break):")
+            for v in violations:
+                print(f"  {v}")
+            return 1
+        print("ls semver: PASS (no downstream ambiguity/break)")
+        return 0
+
     reg = ROOT / "tests" / "pack" / ".ls-registry"
     out = ROOT / "ls.lock"
-    args = sys.argv[1:]
     if "--registry" in args:
         reg = Path(args[args.index("--registry") + 1])
     if "--out" in args:
@@ -134,46 +298,60 @@ def main() -> int:
         print("ls-pack: FAIL - ./ls.toml missing")
         return 2
     manifest = parse_manifest(manifest_p.read_text(encoding="utf-8"))
-    if not manifest["name"] or not manifest["version"]:
-        print("ls-pack: FAIL - manifest needs name + version")
-        return 2
+
+    seen: dict = {}
     try:
-        # the root manifest is the packed app (not registry-resolved);
-        # deps resolve from the local registry only
-        resolved = {manifest["name"]: manifest}
-        union: list[str] = []
-        for dep_name, dep_ver in manifest["deps"]:
-            dep, dep_union = resolve(dep_name, dep_ver, reg, resolved)
-            resolved[dep_name] = dep
-            for c in dep_union:
-                if c not in union:
-                    union.append(c)
+        app, union = resolve(manifest["name"], manifest["version"],
+                            reg, seen, self_pkg=manifest)
     except KeyError as e:
         print(f"ls-pack: FAIL - {e}")
         return 1
-    # cap union: manifest + all resolved deps (dedup, order-stable)
+    for dep_name, dep_ver in manifest["deps"]:
+        try:
+            _, dep_union = resolve(dep_name, dep_ver, reg, seen,
+                                 self_pkg=manifest)
+            for c in dep_union:
+                if c not in union:
+                    union.append(c)
+        except KeyError as e:
+            print(f"ls-pack: FAIL - {e}")
+            return 1
+
+    # cap union: manifest + all resolved deps (dedup, order-stable);
+    # C8 (cap-context.md: module caps must be a subset of the
+    # manifest's capability list) is the manifest author's + checker's
+    # discipline - ls-pack records the union for audit (a dep cap the
+    # manifest lacks is visible in the lock, not silently dropped)
     allcaps = list(manifest["caps"])
     for c in union:
         if c not in allcaps:
             allcaps.append(c)
-    # trusted content hashes per resolved package (fnv1a64 of the
-    # manifest text - the trusted.lock face: generated/registry code
-    # is never auto-trusted; the lock records the hash for audit)
+
+    # the lockfile (S4-3: per-package trusted aggregation across the
+    # resolved graph - S3-5's lock discipline; each resolved package's
+    # trusted root hashed - registry/generated code is never
+    # auto-trusted, the lock records the hash for audit)
     lines = [
         "# ls.lock - resolved by ls-pack (local registry only)",
         f"manifest = {manifest['name']} {manifest['version']}",
         "cap-union = [" + ", ".join(f'"{c}"' for c in allcaps) + "]",
         "[packages]",
     ]
-    for name, pkg in sorted(resolved.items()):
-        pkg_toml = reg / name / "ls.toml"
-        h = (fnv1a64_hex(pkg_toml.read_text(encoding="utf-8"))
-             if pkg_toml.is_file() else "local")
-        lines.append(f'{name} = "{pkg["version"]}"  # trusted: {h}')
+    for name, pkg in sorted(seen.items()):
+        if name == manifest["name"]:
+            # the manifest package itself: trusted local (the app's own
+            # code - the author's trust, not a registry hash)
+            lines.append(f'{name} = "{pkg["version"]}"  # trusted: local')
+            continue
+        # the trusted hash: fnv1a64 of the package's manifest text
+        # (registry/generated code is never auto-trusted; the lock
+        # records the hash for audit - S3-5's discipline aggregated
+        # across the resolved graph)
+        trusted = fnv1a64_hex(pkg["_manifest_text"])
+        lines.append(f'{name} = "{pkg["version"]}"  # trusted: {trusted}')
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"ls-pack: PASS - {manifest['name']} resolved "
-          f"({len(resolved)} package(s)); cap-union = {allcaps}; "
-          f"lockfile -> {out.name}")
+    print(f"ls-pack: PASS - {manifest['name']} {manifest['version']} "
+          f"+ {len(seen) - 1} dep(s), cap-union {len(union)}")
     return 0
 
 

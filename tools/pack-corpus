@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""pack-corpus: S4-3 (12 plan) - the package manager corpus guard.
+
+The pack face (`tools/ls-pack`, S1-6 minimal contract upgraded in S4-3) is
+verified per corpus file:
+
+  positive (tests/pack/ls.toml):
+    1. semver constraint resolution: ^1.0.0 picks the HIGHEST 1.x
+       (uart-driver 1.1.0 over 1.0.0), ~2.1 picks 2.1.x;
+    2. the lockfile: cap-union + per-package trusted hashes (the
+       cross-crate trusted.lock aggregation);
+  negative (tests/pack/reject-unsatisfiable.toml):
+    an unsatisfiable constraint FAILS loudly (no silent pass);
+  semver check (`ls semver`, ADR-17 decision 7):
+    the registry's version progression - a later version that drops
+    capabilities (uart-driver 1.1.0 -> 2.0.0 drops Irq) or tightens a
+    dep constraint (logger 1.0.0 -> 1.1.0: * -> ^2.0.0) is REPORTED as
+    downstream ambiguity/break.
+
+Usage: python tools/pack-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PACK = ROOT / "tests" / "pack"
+REG = PACK / ".ls-registry"
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def main() -> int:
+    fails = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        # positive: semver resolution
+        out = Path(tmp) / "ls.lock"
+        r = run([sys.executable, str(ROOT / "tools" / "ls-pack"),
+                 "--registry", str(REG), "--manifest", str(PACK / "ls.toml"),
+                 "--out", str(out)])
+        if r.returncode != 0:
+            print(f"pack-corpus: FAIL - resolution: {r.stderr[:120]}")
+            fails += 1
+        else:
+            lock = out.read_text(encoding="utf-8")
+            if 'uart-driver = "1.1.0"' not in lock:
+                print("pack-corpus: FAIL - ^1.0.0 did not pick the "
+                      "highest 1.x (1.1.0)")
+                fails += 1
+            elif 'hw-timer = "2.1.0"' not in lock:
+                print("pack-corpus: FAIL - ~2.1 did not resolve 2.1.x")
+                fails += 1
+            elif "cap-union" not in lock or "trusted:" not in lock:
+                print("pack-corpus: FAIL - lockfile missing cap-union "
+                      "or trusted hashes")
+                fails += 1
+            else:
+                print("pack-corpus: ok resolution (^ picks 1.1.0, ~ "
+                      "picks 2.1.0; lock + trusted aggregation)")
+
+        # negative: unsatisfiable constraint
+        r = run([sys.executable, str(ROOT / "tools" / "ls-pack"),
+                 "--registry", str(REG),
+                 "--manifest", str(PACK / "reject-unsatisfiable.toml")])
+        if r.returncode == 0:
+            print("pack-corpus: FAIL - unsatisfiable constraint "
+                  "resolved (should FAIL loudly)")
+            fails += 1
+        else:
+            print("pack-corpus: ok unsatisfiable rejected loudly")
+
+        # semver check: the registry's version progression
+        r = run([sys.executable, str(ROOT / "tools" / "ls-pack"),
+                 "semver", "--registry", str(REG)])
+        if r.returncode == 0:
+            print("pack-corpus: FAIL - semver check passed on a "
+                  "registry with version-progression violations")
+            fails += 1
+        else:
+            print("pack-corpus: ok semver check (uart-driver cap drop + "
+                  "logger dep tightening reported)")
+
+    if fails:
+        print(f"pack-corpus: FAIL ({fails} face(s))")
+        return 1
+    print("pack-corpus: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

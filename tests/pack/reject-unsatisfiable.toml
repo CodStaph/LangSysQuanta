@@ -1,0 +1,6 @@
+name = "app-bad"
+version = "0.1.0"
+capabilities = ["Unsafe"]
+
+[[deps]]
+uart-driver = ">=3.0.0"
