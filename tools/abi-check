@@ -47,7 +47,7 @@ TYPE_MAP = {
 STRUCT_RE = re.compile(
     r"(?:typedef\s+)?struct\s*([A-Za-z_][A-Za-z0-9_]*)?\s*\{([^}]*)\}", re.S)
 FIELD_RE = re.compile(
-    r"([A-Za-z_][\w\s]*?)\s+([A-Za-z_][\w]*)(?:\[(\d+)\])?\s*;")
+    r"([A-Za-z_][\w\s]*?\*?)\s*([A-Za-z_][\w]*)(?:\[(\d+)\])?\s*;")
 
 
 def parse_c_header(text: str) -> dict[str, list[tuple[str, str]]]:
@@ -70,11 +70,13 @@ def parse_c_header(text: str) -> dict[str, list[tuple[str, str]]]:
         for fm in FIELD_RE.finditer(body):
             ty = fm.group(1).strip()
             fname = fm.group(2)
-            # pointer types: T* -> rawptr[T]
+            # pointer types: T* -> rawptr[T] (struct/enum keyword drops)
             if ty.endswith("*"):
                 inner = ty[:-1].strip()
+                inner = re.sub(r"^(?:struct|enum)\s+", "", inner)
                 ty = f"rawptr[{TYPE_MAP.get(inner, inner)}]"
             else:
+                ty = re.sub(r"^(?:struct|enum)\s+", "", ty)
                 ty = TYPE_MAP.get(ty, ty)
             fields.append((fname, ty))
         out[name] = fields
