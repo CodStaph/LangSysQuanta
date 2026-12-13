@@ -2,7 +2,7 @@
 
 > 证据格式（AGENTS.md 原则 2/8）：命令 + 输出关键行 + commit。测量日期 2026-12-13，
 > 来源命令：`python tools/hil-skeleton`（S2-6 交付物）＋ PowerShell 直查补充实测。
-> commit：（G5-07 绑定 sha——回填于补录提交，本文件首次入库提交即证据主体提交）。
+> commit：`2fabbb9`（G5-07 证据绑定：本文件随 S2-6 fix(hil) 提交首次入库，sha 回填于本补录提交）。
 
 ## 一、背景
 
@@ -68,4 +68,4 @@ ENV-BOUND 裁决口径）目前只活在 `tools/hil-skeleton` 与 `10-S2` 计划
 
 ## 五、commit
 
-本批提交：`S2-6 fix(hil): board face hardware auto-probe - measured ENV-BOUND verdict`。
+证据主体提交：`2fabbb9`（`S2-6 fix(hil): board face hardware auto-probe - measured ENV-BOUND verdict`）。
