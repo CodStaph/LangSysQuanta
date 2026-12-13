@@ -18,6 +18,8 @@
 # manager face (12 plan S4-3).
 # Seventeen gates since S4-4 (2026-12-14): dbg-corpus (17) - the LSP +
 # debugger face (12 plan S4-4).
+# Eighteen gates since S4-5 (2026-12-14): bench-corpus (18) - the
+# systems benchmark corpus (12 plan S4-5).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -42,3 +44,4 @@ python tools/backend-verify
 python tools/hosted-check
 python tools/pack-corpus
 python tools/dbg-corpus
+python tools/bench-corpus
