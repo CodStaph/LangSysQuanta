@@ -32,6 +32,8 @@
 # unsafe audit tool (12 plan S4-10).
 # Twenty-four gates since S4-11 (2026-12-14): bilingual-check (24) - the
 # bilingual terminology consistency (12 plan S4-11).
+# Twenty-five gates since S4-14 (2026-12-14): contract-prop (25) - the
+# contract property tests (12 plan S4-14).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -63,3 +65,4 @@ python tools/semgen-corpus
 python tools/build-system
 python tools/unsafe-audit selftest
 python tools/bilingual-check
+python tools/contract-prop selftest

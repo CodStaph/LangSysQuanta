@@ -74,6 +74,9 @@ CORPUS = (
     # S4-10: the unsafe audit corpus (the negative face - an unsafe
     # source the audit must verdict UNSAFE-SURFACE)
     "tests/unsafe-audit/",
+    # S4-14: the contract property corpus (the property tests' sources -
+    # interp-runnable contracts + the safe-subset corpus)
+    "tests/contract-prop/",
 )
 
 SUBJECT_RE = re.compile(
