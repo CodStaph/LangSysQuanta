@@ -193,6 +193,15 @@ fn build_struct_map(fprog: &Program) -> StructMap {
 }
 
 /// Emit one expression as a C expression (the skeleton's vocabulary).
+/// S4-8: a match arm's body as a C expression (an Expr body emits its
+/// expression; a Block body emits its tail - a value-less block is 0).
+fn arm_body_c(arm: &frontend::MatchArm, structs: &StructMap) -> String {
+    match &arm.body {
+        frontend::MatchArmBody::Expr(e) => emit_expr(e, structs),
+        frontend::MatchArmBody::Block(b) => emit_block_tail(b, structs),
+    }
+}
+
 fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
     use Expr::*;
     match expr {
@@ -213,6 +222,17 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                 frontend::BinOp::Eq => "==",
                 frontend::BinOp::Lt => "<",
                 frontend::BinOp::Gt => ">",
+                frontend::BinOp::And => "&&",
+                frontend::BinOp::Or => "||",
+                frontend::BinOp::Ne => "!=",
+                frontend::BinOp::Le => "<=",
+                frontend::BinOp::Ge => ">=",
+                frontend::BinOp::Rem => "%",
+                frontend::BinOp::Shl => "<<",
+                frontend::BinOp::Shr => ">>",
+                frontend::BinOp::BitAnd => "&",
+                frontend::BinOp::BitOr => "|",
+                frontend::BinOp::BitXor => "^",
                 _ => "?",
             };
             format!(
@@ -435,6 +455,50 @@ fn emit_expr(expr: &Expr, structs: &StructMap) -> String {
                 t,
                 e.unwrap_or_else(|| "0".into())
             )
+        }
+        Match {
+            scrutinee,
+            arms,
+            ..
+        } => {
+            // S4-8: match arm selection - a nested ternary chain over
+            // the scrutinee (literal patterns compare; the wildcard
+            // arm is the final else). Variant patterns (struct
+            // discriminants) stay a documented limitation.
+            let scr = emit_expr(scrutinee, structs);
+            let mut chain = String::new();
+            let mut lit_arms = 0;
+            let mut closed = false;
+            for arm in arms {
+                match &arm.pattern {
+                    frontend::Pattern::Wildcard => {
+                        // the final else: the wildcard body
+                        chain.push_str(&arm_body_c(arm, structs));
+                        closed = true;
+                    }
+                    frontend::Pattern::Lit(lit) => {
+                        let cmp = match lit {
+                            frontend::Literal::Int(v) => v.to_string(),
+                            frontend::Literal::Bool(b) => {
+                                if *b { "1" } else { "0" }.to_string()
+                            }
+                            _ => continue, // non-comparable lit
+                        };
+                        chain.push_str(&format!(
+                            "({} == {}) ? {} : ",
+                            scr, cmp, arm_body_c(arm, structs)
+                        ));
+                        lit_arms += 1;
+                    }
+                    _ => continue, // variant/paren: documented limit
+                }
+            }
+            // a chain with no lit arm and no wildcard is a malformed
+            // match (the checker rejects it) - emit 0
+            if lit_arms == 0 && !closed {
+                return "0".to_string();
+            }
+            chain
         }
         _ => "0".to_string(), // the skeleton: unsupported forms emit a
                               // placeholder (registered for S2-2)

@@ -650,6 +650,15 @@ impl Interpreter {
                 right,
                 ..
             } => {
+                // S4-8: constant folding - both-literal arithmetic
+                // folds at eval time (the language's wrapping Int
+                // semantics; no runtime evaluation for literals).
+                if let (Expr::Lit(frontend::Literal::Int(lv)),
+                        Expr::Lit(frontend::Literal::Int(rv))) =
+                    (left.as_ref(), right.as_ref())
+                {
+                    return Self::fold_int(*bin_op, *lv, *rv);
+                }
                 let lv = match self.eval_expr(left) {
                     InterpResult::Value(v) => v,
                     other => return other,
@@ -1419,6 +1428,47 @@ impl Interpreter {
             Expr::Try(e, _) => self.eval_expr(e), // F0: no Result, just unwrap
             _ => InterpResult::Trap(format!("unsupported expression in F0 interpreter")),
         }
+    }
+
+    /// S4-8: constant folding - both-literal Int arithmetic with the
+    /// language's wrapping semantics (checked_* traps on overflow are
+    /// the checked face; the plain Int ops wrap).
+    fn fold_int(op: crate::frontend::BinOp, lv: i64, rv: i64) -> InterpResult {
+        use crate::frontend::BinOp::*;
+        let v = match op {
+            Add => lv.wrapping_add(rv),
+            Sub => lv.wrapping_sub(rv),
+            Mul => lv.wrapping_mul(rv),
+            Div => {
+                if rv == 0 {
+                    return InterpResult::Trap("division by zero".into());
+                }
+                lv / rv
+            }
+            Rem => {
+                if rv == 0 {
+                    return InterpResult::Trap("division by zero".into());
+                }
+                lv % rv
+            }
+            Eq => return InterpResult::Value(Value::Bool(lv == rv)),
+            Ne => return InterpResult::Value(Value::Bool(lv != rv)),
+            Lt => return InterpResult::Value(Value::Bool(lv < rv)),
+            Le => return InterpResult::Value(Value::Bool(lv <= rv)),
+            Gt => return InterpResult::Value(Value::Bool(lv > rv)),
+            Ge => return InterpResult::Value(Value::Bool(lv >= rv)),
+            Shl => lv.wrapping_shl(rv as u32),
+            Shr => lv.wrapping_shr(rv as u32),
+            BitAnd => lv & rv,
+            BitOr => lv | rv,
+            BitXor => lv ^ rv,
+            And | Or => {
+                return InterpResult::Trap(
+                    "logical ops on Int literals not foldable".into(),
+                )
+            }
+        };
+        InterpResult::Value(Value::Int(v))
     }
 
     /// Evaluate a binary operation.

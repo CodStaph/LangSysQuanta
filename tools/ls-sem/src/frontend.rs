@@ -2459,7 +2459,9 @@ impl<'a> Parser<'a> {
     // --- patterns ---
 
     fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
-        if self.at_punct("_") {
+        if self.at_punct("_") || self.at_ident("_") {
+            // S4-8: `_` lexes as an identifier (not a punct) - the
+            // wildcard arm must catch both forms
             self.bump();
             return Ok(Pattern::Wildcard);
         }
