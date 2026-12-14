@@ -72,6 +72,10 @@ SCOPE = [
     # eval-run runner + eval-corpus gate read it - the freeze point
     # class as gs1-bench.md).
     "spec/eval-protocol.md",
+    # 2026-12-14 S4-11: the bilingual terminology glossary (frozen -
+    # the bilingual-check gate reads it; the spec-prose/tool-comment
+    # consistency face).
+    "spec/bilingual-glossary.md",
     "spec/langSysQuanta.ebnf",
     "spec/langSysQuanta.gbnf",
     "spec/bls.md",

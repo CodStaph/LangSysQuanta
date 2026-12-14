@@ -30,6 +30,8 @@
 # build system + CI matrix (12 plan S4-9).
 # Twenty-three gates since S4-10 (2026-12-14): unsafe-audit (23) - the
 # unsafe audit tool (12 plan S4-10).
+# Twenty-four gates since S4-11 (2026-12-14): bilingual-check (24) - the
+# bilingual terminology consistency (12 plan S4-11).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -60,3 +62,4 @@ python tools/eval-corpus
 python tools/semgen-corpus
 python tools/build-system
 python tools/unsafe-audit selftest
+python tools/bilingual-check
