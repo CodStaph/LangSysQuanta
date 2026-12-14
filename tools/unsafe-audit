@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""unsafe-audit: S4-10 (12 plan) - the G-S2 verdict toolchain.
+
+unsafe-surface counts the kinds; the AUDIT produces the verdict (G-S2's
+judgment face):
+
+  audit <file>       the per-file verdict:
+                       SAFE-SUBSET  0 unsafe kinds (the safe subset's
+                                   target - G-S2's zero)
+                       UNSAFE-SURFACE  kinds > 0 (the list)
+                       SAFE-API-ONLY  blocks but 0 kinds (the safe API -
+                                     Mmio/DmaToken outside unsafe)
+  audit-corpus <dir> the corpus verdict: every file's verdict + the
+                       aggregate (N safe / M unsafe)
+  audit-l17           the LS-P17 face: unsafe OUTSIDE unsafe blocks
+                       (machine-applied fixes must never add unsafe)
+
+Usage: python tools/unsafe-audit <file> | audit-corpus <dir> | audit-l17
+       python tools/unsafe-audit selftest
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SURFACE = ROOT / "tools" / "unsafe-surface"
+
+VERDICT_RE = re.compile(
+    r"^(\S+)\s+(\d+)\s+(\d+)\s+(.*)$")
+
+
+def surface_file(path_str: str) -> dict | None:
+    """unsafe-surface's per-file line (kinds + categories)."""
+    r = subprocess.run([sys.executable, str(SURFACE), "--file", path_str],
+                      capture_output=True, text=True, timeout=60)
+    for line in r.stdout.splitlines():
+        m = VERDICT_RE.match(line.strip())
+        if m and m.group(1) == path_str:
+            return {"blocks": int(m.group(2)),
+                    "kinds": int(m.group(3)),
+                    "categories": m.group(4).strip()}
+    return None
+
+
+def audit_file(path: Path) -> dict:
+    """The per-file G-S2 verdict."""
+    # unsafe-surface prints the path ROOT-relative - audit the
+    # ROOT-relative form (the outside-ROOT case falls back to the raw
+    # string, which cannot match - UNKNOWN, documented)
+    try:
+        resolved = path.resolve()
+        info = surface_file(resolved.relative_to(ROOT.resolve()).as_posix())
+    except (ValueError, OSError):
+        info = surface_file(path.as_posix())
+    if info is None:
+        return {"file": path.name, "verdict": "UNKNOWN"}
+    if info["kinds"] == 0:
+        if info["blocks"] == 0:
+            verdict = "SAFE-SUBSET"      # no unsafe face at all
+        else:
+            verdict = "SAFE-API-ONLY"    # blocks, zero kinds (the safe API)
+    else:
+        verdict = "UNSAFE-SURFACE"
+    return {"file": path.name, "verdict": verdict, **info}
+
+
+def audit_corpus(directory: Path) -> dict:
+    """The corpus verdict (every file + the aggregate)."""
+    files = sorted(directory.glob("*.ls"))
+    verdicts = {}
+    for f in files:
+        verdicts[f.name] = audit_file(f)
+    safe = sum(1 for v in verdicts.values()
+               if v["verdict"] in ("SAFE-SUBSET", "SAFE-API-ONLY"))
+    unsafe = sum(1 for v in verdicts.values() if v["verdict"] == "UNSAFE-SURFACE")
+    return {"directory": directory.name, "files": verdicts,
+            "safe": safe, "unsafe": unsafe,
+            "total": len(verdicts)}
+
+
+def audit_l17(paths: list[Path]) -> list[dict]:
+    """The LS-P17 face: `unsafe` OUTSIDE `unsafe { }` blocks (the
+    machine-applied-fix-never-adds-unsafe contract)."""
+    findings = []
+    for p in paths:
+        src = p.read_text(encoding="utf-8", errors="replace")
+        # strip the unsafe blocks (their content is allowed)
+        stripped = re.sub(r"unsafe\s*\{[^}]*\}", "", src)
+        if re.search(r"\bunsafe\b", stripped):
+            findings.append({"file": p.name,
+                             "note": "`unsafe` outside an `unsafe { }` "
+                                    "block (LS-P17 face)"})
+    return findings
+
+
+def selftest() -> int:
+    """The audit on a crafted safe source (0 kinds)."""
+    fails = 0
+    # unsafe-surface --file requires the path inside ROOT - the crafted
+    # source lives under tests/ briefly (cleaned up)
+    safe = ROOT / "tests" / ".selftest-safe.ls"
+    safe.write_text("fn main() -> Int { 42 }\n", encoding="utf-8")
+    try:
+        v = audit_file(safe)
+        if v["verdict"] != "SAFE-SUBSET":
+            print(f"unsafe-audit selftest: FAIL - safe source: "
+                  f"{v['verdict']}")
+            fails += 1
+        # the negative face: a crafted unsafe source (UNSAFE-SURFACE)
+        neg = ROOT / "tests" / ".selftest-unsafe.ls"
+        neg.write_text("fn f(c: &Cell) -> Int {\n"
+                      "    unsafe { *(c as *const Int) }\n"
+                      "}\n", encoding="utf-8")
+        try:
+            vn = audit_file(neg)
+            if vn["verdict"] != "UNSAFE-SURFACE":
+                print(f"unsafe-audit selftest: FAIL - unsafe source: "
+                      f"{vn['verdict']}")
+                fails += 1
+        finally:
+            neg.unlink(missing_ok=True)
+        # the corpus face (tests/semgen - the safe subset's corpus)
+        rep = audit_corpus(ROOT / "tests" / "semgen")
+        if rep["unsafe"] != 0:
+            print(f"unsafe-audit selftest: FAIL - semgen corpus unsafe: "
+                  f"{rep['unsafe']}")
+            fails += 1
+        # the L17 face on the corpus (no unsafe outside blocks)
+        l17 = audit_l17(list((ROOT / "tests" / "semgen").glob("*.ls")))
+        if l17:
+            print(f"unsafe-audit selftest: FAIL - L17 findings: "
+                  f"{[f['file'] for f in l17]}")
+            fails += 1
+        # the committed negative corpus (tests/unsafe-audit - the audit's
+        # discrimination face: the sample must be UNSAFE-SURFACE)
+        neg_corpus = ROOT / "tests" / "unsafe-audit"
+        if neg_corpus.is_dir():
+            rep = audit_corpus(neg_corpus)
+            if rep["unsafe"] != 1 or rep["total"] != 1:
+                print(f"unsafe-audit selftest: FAIL - negative corpus: "
+                      f"{rep}")
+                fails += 1
+    finally:
+        safe.unlink(missing_ok=True)
+    if fails:
+        print(f"unsafe-audit selftest: FAIL ({fails})")
+        return 1
+    print("unsafe-audit selftest: PASS (safe verdict + corpus clean "
+          "+ L17 clean)")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] not in ("audit", "audit-corpus", "audit-l17",
+                                  "selftest"):
+        print("usage: unsafe-audit <file> | audit-corpus <dir> | "
+              "audit-l17 <files...> | selftest")
+        return 2
+    if args[0] == "selftest":
+        return selftest()
+    if args[0] == "audit":
+        v = audit_file(Path(args[1]))
+        print(f"unsafe-audit: {v['file']}: {v['verdict']} "
+              f"(blocks={v.get('blocks')}, kinds={v.get('kinds')}, "
+              f"cats={v.get('categories', '-')})")
+        return 0 if v["verdict"] != "UNSAFE-SURFACE" else 1
+    if args[0] == "audit-corpus":
+        rep = audit_corpus(Path(args[1]))
+        for name, v in rep["files"].items():
+            print(f"unsafe-audit: {name}: {v['verdict']} "
+                  f"(kinds={v.get('kinds', '-')})")
+        print(f"unsafe-audit: corpus {rep['directory']}: "
+              f"{rep['safe']} safe / {rep['unsafe']} unsafe "
+              f"/ {rep['total']} total")
+        return 0 if rep["unsafe"] == 0 else 1
+    findings = audit_l17([Path(a) for a in args[1:]])
+    if findings:
+        for f in findings:
+            print(f"unsafe-audit: L17 {f['file']}: {f['note']}")
+        print(f"unsafe-audit: L17 FAIL ({len(findings)} finding(s))")
+        return 1
+    print("unsafe-audit: L17 PASS (no unsafe outside unsafe blocks)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
