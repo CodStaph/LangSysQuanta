@@ -67,6 +67,10 @@ CORPUS = (
     # sources - the semgen-corpus gate's face; positive-face corpus, the
     # tuple covers the general corpus class)
     "tests/semgen/",
+    # S4-9: the fuzz corpus (the libFuzzer harness's input face - the
+    # harness source itself is the corpus; the negative face is the
+    # crash-finding contract under random input)
+    "tests/fuzz/",
 )
 
 SUBJECT_RE = re.compile(

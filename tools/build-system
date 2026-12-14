@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""build-system: S4-9 (12 plan) - the build system guard.
+
+The build system's faces:
+
+  1. build.zig exists (the zig build specification - the C artifacts
+     via zig cc = clang; the Rust toolchain via its cargo manifest)
+  2. ci-matrix.toml valid + every platform x step cell owned (or a
+     documented gap - libFuzzer is Linux CI)
+  3. the fuzz harness compiles (clang -fsyntax-only on dev hosts;
+     -fsanitize=fuzzer on Linux CI)
+
+Usage: python tools/build-system     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD_ZIG = ROOT / "build.zig"
+CONFIG = ROOT / "ci-matrix.toml"
+FUZZ = ROOT / "tests" / "fuzz" / "csv-fuzz.c"
+
+
+def main() -> int:
+    fails = 0
+
+    # face 1: build.zig (the zig build specification)
+    if not BUILD_ZIG.is_file():
+        print("build-system: FAIL - build.zig missing (the zig build)")
+        fails += 1
+    else:
+        text = BUILD_ZIG.read_text(encoding="utf-8")
+        for step in ("zig build", "tools/check-docs.sh",
+                    "tests/fuzz/csv-fuzz.c"):
+            if step not in text:
+                print(f"build-system: FAIL - build.zig step {step} "
+                      f"undefined")
+                fails += 1
+        if fails == 0:
+            print("build-system: ok build.zig (the zig build steps)")
+
+    # face 2: the CI matrix (valid TOML + every cell owned)
+    if not CONFIG.is_file():
+        print("build-system: FAIL - ci-matrix.toml missing")
+        fails += 1
+    else:
+        try:
+            with CONFIG.open("rb") as fh:
+                cfg = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as e:
+            print(f"build-system: FAIL - ci-matrix.toml invalid: {e}")
+            fails += 1
+            cfg = None
+        if cfg is not None:
+            r = subprocess.run([sys.executable, str(ROOT / "tools" /
+                              "ci-matrix"), "check"],
+                              capture_output=True, text=True, timeout=60)
+            if r.returncode != 0 or "PASS" not in r.stdout:
+                print(f"build-system: FAIL - ci-matrix check: "
+                      f"{r.stdout[:120]}")
+                fails += 1
+            else:
+                print("build-system: ok ci-matrix (every cell owned "
+                      "or documented)")
+
+    # face 3: the fuzz harness compiles
+    if not FUZZ.is_file():
+        print("build-system: FAIL - tests/fuzz/csv-fuzz.c missing")
+        fails += 1
+    elif shutil.which("clang"):
+        r = subprocess.run(["clang", "-O2", "-fsyntax-only", str(FUZZ)],
+                          capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            print(f"build-system: FAIL - csv-fuzz.c: {r.stderr[:100]}")
+            fails += 1
+        else:
+            print("build-system: ok csv-fuzz.c (clang -fsyntax-only; "
+                  "-fsanitize=fuzzer on Linux CI)")
+
+    if fails:
+        print(f"build-system: FAIL ({fails} face(s))")
+        return 1
+    print("build-system: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -26,6 +26,8 @@
 # evaluation protocol (12 plan S4-7).
 # Twenty-one gates since S4-8 (2026-12-14): semgen-corpus (21) - the
 # semantic layer generalization (12 plan S4-8).
+# Twenty-two gates since S4-9 (2026-12-14): build-system (22) - the
+# build system + CI matrix (12 plan S4-9).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -54,3 +56,4 @@ python tools/bench-corpus
 python tools/fixit-corpus
 python tools/eval-corpus
 python tools/semgen-corpus
+python tools/build-system
