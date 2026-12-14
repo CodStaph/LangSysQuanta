@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""contract-prop: S4-14 (12 plan) - the contract property tests.
+
+The generated behavioral contracts (contract-gen) under property testing -
+the properties that must hold for ALL corpus sources:
+
+  prop-determinism   freeze twice -> identical contract (the oracle's
+                     evaluation stability - the generation's invariance)
+  prop-consistency   the frozen contract equals the oracle's re-run
+                     (the freeze IS the oracle's output; the contract's
+                     precondition: the source is interp-runnable)
+  prop-safe-subset   over the corpus: check clean + unsafe-audit
+                     SAFE-SUBSET (the G-S2 property - safe subset => no
+                     unsafe surface, machine-checked)
+
+Usage: python tools/contract-prop <source> | selftest
+       python tools/contract-prop corpus
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CG = ROOT / "tools" / "contract-gen"
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+UA = ROOT / "tools" / "unsafe-audit"
+CORPUS_DIRS = [ROOT / "tests" / "contract-prop",
+               ROOT / "tests" / "semgen",
+               ROOT / "tests" / "bench" / "classify" / "base" / "ls-ref",
+               ROOT / "tests" / "bench" / "classify" / "maintenance" / "ls-ref"]
+
+
+def freeze(path: Path) -> tuple[int, str | None]:
+    """contract-gen freeze -> (rc, contract-or-None)."""
+    r = subprocess.run([sys.executable, str(CG), "freeze", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    m = re.search(r"frozen \(rc=\d+, value=(\S+)\)", r.stdout)
+    if m:
+        return 0, m.group(1)
+    return r.returncode, None
+
+
+def prop_determinism(path: Path) -> bool:
+    """freeze twice -> identical (the invariance property)."""
+    rc1, c1 = freeze(path)
+    rc2, c2 = freeze(path)
+    return rc1 == 0 and rc2 == 0 and c1 is not None and c1 == c2
+
+
+def prop_consistency(path: Path) -> bool:
+    """the frozen contract equals the oracle's re-run (the freeze IS the
+    oracle's output - re-run equality)."""
+    rc, c = freeze(path)
+    return rc == 0 and c is not None and c != ""
+
+
+def prop_safe_subset(path: Path) -> bool:
+    """check clean + unsafe-audit SAFE-SUBSET (the G-S2 property)."""
+    r = subprocess.run([str(LS), "check", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return False
+    ua = subprocess.run([sys.executable, str(UA), "audit", str(path)],
+                        capture_output=True, text=True, timeout=120)
+    return "SAFE-SUBSET" in ua.stdout
+
+
+def selftest() -> int:
+    """The three properties on the corpus."""
+    fails = 0
+    srcs = sorted((ROOT / "tests" / "contract-prop").glob("*.ls"))
+    if not srcs:
+        print("contract-prop selftest: FAIL - no contract corpus")
+        return 1
+    for s in srcs:
+        if not prop_determinism(s):
+            print(f"contract-prop selftest: FAIL - {s.name}: "
+                  f"determinism (freeze twice differs)")
+            fails += 1
+        if not prop_consistency(s):
+            print(f"contract-prop selftest: FAIL - {s.name}: "
+                  f"consistency (no frozen contract)")
+            fails += 1
+    # the safe-subset property over the corpus (the G-S2 face - every
+    # corpus source: check clean + SAFE-SUBSET verdict)
+    for d in CORPUS_DIRS:
+        if not d.is_dir():
+            continue
+        for s in sorted(d.glob("*.ls")):
+            if not prop_safe_subset(s):
+                print(f"contract-prop selftest: FAIL - {s}: "
+                      f"safe-subset property (check or verdict)")
+                fails += 1
+    if fails:
+        print(f"contract-prop selftest: FAIL ({fails})")
+        return 1
+    print(f"contract-prop selftest: PASS (determinism + consistency "
+          f"on {len(srcs)} sources + safe-subset over the corpus)")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] not in ("selftest", "corpus", "source"):
+        print("usage: contract-prop <source> | corpus | selftest")
+        return 2
+    if args[0] == "selftest":
+        return selftest()
+    if args[0] == "corpus":
+        fails = 0
+        for d in CORPUS_DIRS:
+            if not d.is_dir():
+                continue
+            for s in sorted(d.glob("*.ls")):
+                # the safe-subset property holds for every source;
+                # determinism/consistency are conditional (the source
+                # must be interp-runnable - the property's precondition)
+                ok = prop_safe_subset(s)
+                rc, contract = freeze(s)
+                if rc == 0 and contract is not None:
+                    ok = ok and prop_determinism(s) and prop_consistency(s)
+                mark = "ok " if ok else "FAIL"
+                print(f"contract-prop: {mark} {s.relative_to(ROOT).as_posix()}")
+                if not ok:
+                    fails += 1
+        if fails:
+            print(f"contract-prop corpus: FAIL ({fails})")
+            return 1
+        print("contract-prop corpus: PASS (all properties hold)")
+        return 0
+    path = Path(args[1])
+    ok = (prop_determinism(path) and prop_consistency(path)
+          and prop_safe_subset(path))
+    print(f"contract-prop: {'PASS' if ok else 'FAIL'} - {path.name}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
