@@ -63,6 +63,10 @@ CORPUS = (
     # S4-6: the repair loop's broken-source corpus (pre-repair these
     # sources fail the checker - the negative face the pipeline repairs)
     "tests/fixit/",
+    # S4-8: the semantic generalization corpus (match/const-fold/generic
+    # sources - the semgen-corpus gate's face; positive-face corpus, the
+    # tuple covers the general corpus class)
+    "tests/semgen/",
 )
 
 SUBJECT_RE = re.compile(
