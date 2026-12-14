@@ -71,6 +71,9 @@ CORPUS = (
     # harness source itself is the corpus; the negative face is the
     # crash-finding contract under random input)
     "tests/fuzz/",
+    # S4-10: the unsafe audit corpus (the negative face - an unsafe
+    # source the audit must verdict UNSAFE-SURFACE)
+    "tests/unsafe-audit/",
 )
 
 SUBJECT_RE = re.compile(

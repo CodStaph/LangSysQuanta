@@ -28,6 +28,8 @@
 # semantic layer generalization (12 plan S4-8).
 # Twenty-two gates since S4-9 (2026-12-14): build-system (22) - the
 # build system + CI matrix (12 plan S4-9).
+# Twenty-three gates since S4-10 (2026-12-14): unsafe-audit (23) - the
+# unsafe audit tool (12 plan S4-10).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -57,3 +59,4 @@ python tools/fixit-corpus
 python tools/eval-corpus
 python tools/semgen-corpus
 python tools/build-system
+python tools/unsafe-audit selftest
