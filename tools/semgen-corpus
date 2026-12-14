@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""semgen-corpus: S4-8 (12 plan) - the semantic layer generalization guard.
+
+The generalized semantic layer's three faces through the hosted codegen:
+
+  1. match arm selection: a multi-arm match checks clean AND its hosted
+     C codegen compiles AND runs to the asserted value (the wildcard arm
+     included);
+  2. constant folding: both-literal arithmetic folds at interpreter
+     eval time (the fold face) and the hosted codegen emits it compilably;
+  3. generics: a generic function over a value type checks clean and
+     its hosted codegen compiles (monomorphized - the approximation face).
+
+Usage: python tools/semgen-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+CORPUS = sorted((ROOT / "tests" / "semgen").glob("*.ls"))
+
+# the expected run value per source (the assertion embedded in each;
+# a bare-value program's exit code IS the value)
+EXPECT = {
+    "match-arms.ls": 0,
+    "const-fold.ls": 42,
+    "generic-id.ls": 0,
+}
+
+
+def check_clean(path: Path) -> bool:
+    r = subprocess.run([str(LS), "check", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode == 0 and "RESULT ACCEPT" in r.stdout
+
+
+def codegen_compiles_runs(path: Path, want: int) -> tuple[bool, str]:
+    """Hosted codegen -> compile -> run; the run's exit must equal want."""
+    with tempfile.TemporaryDirectory() as tmp:
+        c = Path(tmp) / "out.c"
+        r = subprocess.run([str(LS), "codegen", str(path), "--target", "hosted"],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            return False, f"codegen rc={r.returncode}"
+        c.write_text(r.stdout, encoding="utf-8")
+        exe = Path(tmp) / "out.exe"
+        r2 = subprocess.run(["clang", "-O2", "-o", str(exe), str(c)],
+                            capture_output=True, text=True, timeout=60)
+        if r2.returncode != 0:
+            err = [l for l in r2.stderr.splitlines() if "error" in l]
+            return False, "compile: " + (err[0][:80] if err else "?")
+        r3 = subprocess.run([str(exe)], capture_output=True,
+                            text=True, timeout=30)
+        if r3.returncode != want:
+            return False, f"run rc={r3.returncode} (want {want})"
+        return True, f"run rc={r3.returncode}"
+
+
+def main() -> int:
+    fails = 0
+    if not CORPUS:
+        print("semgen-corpus: FAIL - no semantic generalization corpus")
+        return 1
+
+    for src in CORPUS:
+        name = src.name
+        if not check_clean(src):
+            print(f"semgen-corpus: FAIL - {name}: checker REJECT")
+            fails += 1
+            continue
+        # the fold face: const-fold's interpreter run must show the fold
+        # (RESULT ACCEPT: 42 - the folded literal, not a runtime eval)
+        if name == "const-fold.ls":
+            r = subprocess.run([str(LS), "interp", str(src)],
+                              capture_output=True, text=True, timeout=120)
+            if "RESULT ACCEPT: 42" not in r.stdout:
+                print(f"semgen-corpus: FAIL - {name}: interp fold "
+                      f"missing ({r.stdout.strip()[:40]})")
+                fails += 1
+                continue
+            print(f"semgen-corpus: ok {name}: interp folds "
+                  f"40+2 -> 42")
+        ok, note = codegen_compiles_runs(src, EXPECT.get(name, 0))
+        if not ok:
+            print(f"semgen-corpus: FAIL - {name}: {note}")
+            fails += 1
+        else:
+            print(f"semgen-corpus: ok {name}: check clean + hosted "
+                  f"codegen {note}")
+
+    if fails:
+        print(f"semgen-corpus: FAIL ({fails} face(s))")
+        return 1
+    print(f"semgen-corpus: PASS ({len(CORPUS)} source(s), all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -24,6 +24,8 @@
 # repair closed loop (12 plan S4-6).
 # Twenty gates since S4-7 (2026-12-14): eval-corpus (20) - the four-arm
 # evaluation protocol (12 plan S4-7).
+# Twenty-one gates since S4-8 (2026-12-14): semgen-corpus (21) - the
+# semantic layer generalization (12 plan S4-8).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -51,3 +53,4 @@ python tools/dbg-corpus
 python tools/bench-corpus
 python tools/fixit-corpus
 python tools/eval-corpus
+python tools/semgen-corpus
