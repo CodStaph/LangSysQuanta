@@ -51,7 +51,7 @@
 ## 六、S4 遗留（移交后续批）
 
 1. **四臂实测**（DoD 1 的未达面）——**部分闭合（S4-13）**：`classify` 任务四臂实测全过（run 文件 `results/eval-classify-2026-12-14.json`）；其余任务的 L-Sys 臂随 codegen 词汇扩展（parser 的 CSV 语义是 codegen 缺口）；
-2. **契约属性测试**（S4-8 偏差面）——契约 oracle 的属性测试扩展；
+2. **契约属性测试**（S4-8 偏差面）——**已闭合（S4-14）**：`tools/contract-prop` 三属性（determinism/consistency/safe-subset）＋语料 7 源全过；
 3. **CoreLang 定理核验**（S4-10 偏差面——Lean 路径可行性验证）；
 4. **`#[orphan]` 注册表**（S4-11 偏差面——LS-24 触发判据测量）；
 5. **真板运行**（S3 移交 4——板卡时点）；
