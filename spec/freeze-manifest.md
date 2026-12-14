@@ -24,6 +24,7 @@ c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-conte
 65d76c80ff03e8133fe0ae464effdb6549cd2eae31f8094032175166e7f2a375  spec/static-gap-boundary.md
 51fc7a1f9933420394a1eec0aae7bd07b52f94a651aed574d08de49e70bd2c3b  spec/diagnostic-schema.md
 2ed09bbdfd1f649e4a9014e96eedb68d49046d6fe59e0e0dc937e469917a4d41  spec/elaboration.md
+8eef37c5ac2a64af1290fff3c209e71dfc7594ed68121667d7f6f7c9c86da981  spec/eval-protocol.md
 56a87ab43b0e10e3690c209b255b7877302b6619ee48b8ef9779856ca9dde9dc  spec/langSysQuanta.ebnf
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
@@ -33,7 +34,7 @@ c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conforma
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
 f963e8ed8ba8271dce3758993022719498a4514116069b5d9e39cdc508042056  tools/diag-extract
-14bfb3394911d1585e51ea2760a6112ee1327f50f1b1b0535247ed01eb28800f  tools/freeze-hash
+51c81c11a0fc2b3ae539fe053d48eef4350dafdf16330eedf83bd19ad2fdb470  tools/freeze-hash
 d13560c0e2da2842855d280698a88c8774ae238add567067d4d336b609d25a4c  tools/req-registry
 2cf84fae4211c042f516df77b24a6fdc8aaa7d197f4ec11f7b485cb142be4624  tools/dag-check
 a9f2a472c15ca3e7468778f11c9829d5cbdfa960fe1a8904fb37d5d971612811  tools/metrics
@@ -86,6 +87,7 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | `tools/fixit-corpus`（check-docs 十九门）＋`tests/fixit/` 语料＋12-S4
 | 计划 S4-6 行已完成注记＋变更记录 0.8.0；SCOPE 计数不变（39），指纹随行
 | 重生成（ls-sem 行＋check-docs 行＋12-S4 行） |
+| 2026-12-14 S4-7：SCOPE 39→40——新增 `spec/eval-protocol.md`（四臂评测协议冻结——eval-run runner＋eval-corpus gate 读取面）＋`tools/eval-run`（四臂 runner）＋`tools/eval-corpus`（check-docs 二十门）＋12-S4 计划 S4-7 行已完成注记＋变更记录 0.9.0；指纹随行重生成（eval-protocol 行＋eval-run 行＋eval-corpus 行＋check-docs 行＋12-S4 行） |
 | 变更记录追加 | 2026-11-28 GS1-0：SCOPE 新增 `spec/gs1-bench.md`（G-S1/S2 三层证据链协议：L1 静态墙/L2 形式层/L3 运行时＋UB 矩阵 15 行四裁定 D-GS1-1..4）、`tools/unsafe-surface`（unsafe 原语种类计数器，类目表 v1）、`tests/gs1/README.md`（Rust 参照登记；slab.rs 参照编译验证过，31→34；任务号 GS1-0）；UB 矩阵断言折叠进 corpus-coverage 第二表，门禁数不变；2026-11-28 文档同步：`spec/langSysQuanta.ebnf` 文件头状态行由「草稿（v2.3，2026-10-31）」更正为「冻结候选」（v2.3 于 2026-11-24 `f6c7a60` 重冻结入清单；注释行变更，119 产生式零变化），`freeze-hash --write` 重生成指纹；`spec/README.md` 状态表同步刷新（不在 SCOPE，无指纹影响） |
 | 变更记录追加 | 2026-11-28 锚点门：`tools/dag-check` 由 05 单文件 DAG 校验扩展为 04/05/06 计划层 DAG＋锚点差集三查（完成行证据锚存在／未开始行不得已有报告／任务形报告必须在册；存量 9 项豁免基线内嵌于脚本、只减不增；Change Log 行与删除线条目天然豁免）；§1 范围行 00–05 → 00–06；承载 AGENTS v1.5 核心原则 10 与 06 0.1.2 收官前置核对；SCOPE 计数不变（34），指纹重生成（dag-check 行） |
 | 变更记录追加 | 2026-11-28 A–F 补洞轮（AGENTS v1.6）：SCOPE 34→37——新增 `tools/trailer-check`（A/B：L2 提交 trailer 引用有效性门——Task-Id∈任务全集〔计划表∪REQ 登记表∪「任务号」登记面〕、Spec-Ref/Spec-Id 路径存在＋§锚点可解析；P0/P1/P2-SDD 三条历史豁免内嵌只减不增；接入 commit-msg hook，fail-closed）；`tools/surface-coverage`（C：check-docs 第十一门——全量 tracked `.ls`（273）⊆ 冻结 EBNF 可接受面；dossiers 组沿用 run.py 测试性规范化；4 项真实形缺口入只减不增分诊基线：fn 头 `requires` 契约子句×2、泛型逗号列表、尾表达式/mode 返回——ls-sem 判定面超前于 EBNF v2.3，待 SP1/EBNF 演进消化）；`tools/hollow-audit`（F2：Spec-Ref 空洞引用批审 harness，warn 级，产物入 results/）；`tools/metrics` 增 F1 双指标（Spec-Ref 引用多样性／语料↔diff 耦合度，近 50 code 轨提交）；`tools/freeze-hash` 头模板 §1 同步 00–05→00–06（防下次 --write 静默回滚，本轮已核）；`tools/dag-check`/`tools/metrics` 指纹随行重生成；`tools/session-gate`（D/E：会话收尾门＋周巡检，`--patrol` 快照入 local-only `patrol/`，gitignore 已加）刻意不入 SCOPE（纯 wrapper，无独立判定逻辑—所调用的十一门均已各自在册） |
