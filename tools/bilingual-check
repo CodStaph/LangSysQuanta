@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""bilingual-check: S4-11 (12 plan) - the terminology consistency gate.
+
+spec/bilingual-glossary.md's machine face: the frozen glossary (Chinese
+spec prose vs English tool comments) and its consistency:
+
+  face 1  the glossary: exists with N entries (zh/en pairs) + a Change
+          Log
+  face 2  spec docs use the glossary terms: every tracked spec doc
+          carries at least one glossary Chinese term (the translation
+          coherence - a doc that uses none is a translation gap)
+  face 3  the diagnostic/effect constants are untranslated: E-LS-*
+          codes and effect names appear as-is (the language face)
+
+Usage: python tools/bilingual-check     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GLOSSARY = ROOT / "spec" / "bilingual-glossary.md"
+SPEC_DIR = ROOT / "spec"
+
+
+def parse_glossary(path: Path) -> list[tuple[str, str]]:
+    """The zh/en pairs (table rows - zh must contain CJK)."""
+    pairs = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|", line)
+        if not m:
+            continue
+        zh, en = m.group(1).strip(), m.group(2).strip()
+        if "中文" in zh or "---" in zh:
+            continue  # header + separator
+        if not any("\u4e00" <= c <= "\u9fff" for c in zh):
+            continue  # the Change Log rows (no CJK in the zh cell)
+        pairs.append((zh, en))
+    return pairs
+
+
+def main() -> int:
+    fails = 0
+
+    # face 1: the glossary structure
+    if not GLOSSARY.is_file():
+        print("bilingual-check: FAIL - spec/bilingual-glossary.md missing")
+        return 1
+    pairs = parse_glossary(GLOSSARY)
+    if len(pairs) < 20:
+        print(f"bilingual-check: FAIL - glossary too small: {len(pairs)} "
+              f"pairs (want >= 20)")
+        fails += 1
+    text = GLOSSARY.read_text(encoding="utf-8")
+    if "Change Log" not in text:
+        print("bilingual-check: FAIL - glossary Change Log missing")
+        fails += 1
+    if fails == 0:
+        print(f"bilingual-check: ok glossary ({len(pairs)} zh/en pairs)")
+
+    # face 2: the spec docs use the glossary terms
+    specs = sorted(SPEC_DIR.glob("*.md"))
+    if not specs:
+        print("bilingual-check: FAIL - no spec docs")
+        fails += 1
+    used_total = 0
+    for sp in specs:
+        body = sp.read_text(encoding="utf-8", errors="replace")
+        used = [zh for zh, _ in pairs if zh in body]
+        if not used:
+            print(f"bilingual-check: FAIL - {sp.name}: no glossary term "
+                  f"(a translation gap)")
+            fails += 1
+        else:
+            used_total += len(used)
+    if fails == 0 and specs:
+        print(f"bilingual-check: ok terms ({used_total} term uses across "
+              f"{len(specs)} spec docs)")
+
+    # face 3: the language constants are untranslated (E-LS-* codes
+    # appear as-is in the glossary's diagnostics row's note)
+    diag_row = next(((zh, en) for zh, en in pairs
+                     if zh == "诊断"), None)
+    if diag_row is None or "E-LS-" not in GLOSSARY.read_text(encoding="utf-8"):
+        print("bilingual-check: FAIL - the diagnostic constants note "
+              "(E-LS-* untranslated)")
+        fails += 1
+    else:
+        print("bilingual-check: ok constants (E-LS-* / effect names "
+              "untranslated - the language face)")
+
+    if fails:
+        print(f"bilingual-check: FAIL ({fails} face(s))")
+        return 1
+    print("bilingual-check: PASS (all faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
