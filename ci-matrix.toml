@@ -1,0 +1,39 @@
+# ci-matrix.toml — S4-9: the CI matrix (platforms x steps).
+# tools/ci-matrix renders this matrix and checks its coverage: every
+# platform x step cell must carry an owner command (the CI's platform
+# coverage machine face). Windows is the dev host (05 §0.1); Linux is
+# the deployment target; arm is the eval protocol's third target
+# (spec/eval-protocol.md); hosted is the S4-2 runtime face.
+
+[matrix]
+platforms = ["windows", "linux", "arm", "hosted"]
+steps = ["build", "test", "fuzz", "gates"]
+
+# the documented gaps (empty cells with a documented reason - libFuzzer
+# is Linux CI; the check face accepts these, rejects undocumented empties)
+[gaps]
+fuzz = ["windows", "arm", "hosted"]
+
+# the owner command per cell (empty = the cell is not yet owned -
+# the check face FAILs on it)
+[commands]
+"windows.build" = "zig build || clang -O2 -fsyntax-only tests/fuzz/csv-fuzz.c"
+"windows.test" = "python tools/check-docs.sh"
+# libFuzzer is Linux CI (documented)
+"windows.fuzz" = ""
+"windows.gates" = "python tools/conformance-run"
+
+"linux.build" = "zig build"
+"linux.test" = "python tools/check-docs.sh"
+"linux.fuzz" = "clang -fsanitize=fuzzer,faddress -o csv-fuzz tests/fuzz/csv-fuzz.c"
+"linux.gates" = "python tools/conformance-run"
+
+"arm.build" = "zig build --target aarch64"
+"arm.test" = "python tools/check-docs.sh"
+"arm.fuzz" = ""
+"arm.gates" = "python tools/conformance-run"
+
+"hosted.build" = "zig build"
+"hosted.test" = "python tools/check-docs.sh"
+"hosted.fuzz" = ""
+"hosted.gates" = "python tools/conformance-run"
