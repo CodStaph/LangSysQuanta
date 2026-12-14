@@ -23,7 +23,7 @@ commit：b185db83e4be9c54a2eaeb2d8a6c69ae35c4de58（packet 生成时 HEAD）
   |---|---|
   | 生效日期 | 2026-11-28 |
   | 修订权限 | 仓库所有者；修订走评审留痕（SDD-Plus §11.3） |
-  | 上位 | [`SDD-Plus开发规范.md`](SDD-Plus开发规范.md) §3.3（五章结构强制） |
+  | 上位 | [`SDD-Plus开发规范.md`](../SDD-Plus开发规范.md) §3.3（五章结构强制） |
   
   ---
   
@@ -53,7 +53,7 @@ commit：b185db83e4be9c54a2eaeb2d8a6c69ae35c4de58（packet 生成时 HEAD）
   > 00 §8.1（15 条 UB 清单——唯一权威 oracle）、00 §8.2（`Safe(P)` 闭包定义，D24）、
   > 00 §8.3（unsafe 审计：CI 统计**原语种类**）、00 §9（S0′/S0″/S1/S2 试金石交付线）、
   > 00 §10.1（系统基准集与 Rust 对照实现要求）、00 §12（`LS-01/LS-04/LS-07/LS-15/LS-16`）；
-  > [`spec/ub.md`](ub.md)（15 条清单展开）、[`spec/test-matrix.md`](test-matrix.md)（双例规则，TM-0）。
+  > [`spec/ub.md`](../spec/ub.md)（15 条清单展开）、[`spec/test-matrix.md`](../spec/test-matrix.md)（双例规则，TM-0）。
   > **工具**：[`tools/unsafe-surface`](../tools/unsafe-surface)（类目计数器）；
   > [`tools/corpus-coverage`](../tools/corpus-coverage)（UB 矩阵断言，第二张表）。
   > **状态**：`冻结（裁定点，2026-11-28；四项裁定见 §2）`。修订走本文档 Change Log（只增不减）。
@@ -67,6 +67,7 @@ commit：b185db83e4be9c54a2eaeb2d8a6c69ae35c4de58（packet 生成时 HEAD）
   ```
   L1 静态墙    UB 触发形态进不了安全子集
                （检查器拒绝；负例套件全拒，00 §1.1 G-S1 判据）
+  ```
   ```
 
 ## c843f86 S4-9 fix(gate): wire build-system as check-docs gate 22 + CI corpus tuple
