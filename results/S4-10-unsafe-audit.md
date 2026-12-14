@@ -34,9 +34,10 @@
 
 ### 5. 负例语料（`tests/unsafe-audit/`）
 
-`unsafe-sample.ls`（`unsafe { *(c as *const Int) }`——判
-UNSAFE-SURFACE，deref-read）——审计的鉴别面（红-timing 的 corpus 元组
-收录——G4-07 组合成立）。
+`unsafe-sample.ls`（`fn read_raw(p: rawptr[U8]) -> U8 { unsafe { *p } }`
+——判 UNSAFE-SURFACE，deref-read）——审计的鉴别面（红-timing 的 corpus
+元组收录——G4-07 组合成立；初稿用 `&Cell`/`as *const Int` 超出冻结
+EBNF——surface-coverage 捕获，改写为 conformance 语料的合法形）。
 
 ## 二、门禁（`tools/unsafe-audit selftest`，check-docs 二十三门）
 
