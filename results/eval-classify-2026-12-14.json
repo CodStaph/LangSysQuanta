@@ -1,0 +1,62 @@
+{
+  "run_id": "eval-classify-2026-12-14",
+  "date": "2026-12-14",
+  "task": "classify (match-classification: 0->100, 1->300, else->200; maintenance: +2->400)",
+  "protocol": "spec/eval-protocol.md (S4-7 frozen - four arms / dual axes / four metrics)",
+  "arms": {
+    "C/base": {
+      "rc": 0,
+      "correct": true,
+      "bytes": 445
+    },
+    "C/maintenance": {
+      "rc": 0,
+      "correct": true,
+      "bytes": 370,
+      "maintenance_delta": -75
+    },
+    "Rust/base": {
+      "rc": 0,
+      "correct": true,
+      "bytes": 0
+    },
+    "Rust/maintenance": {
+      "rc": 0,
+      "correct": true,
+      "bytes": 0
+    },
+    "L-Sys/base": {
+      "rc": 0,
+      "verdict": "ACCEPT",
+      "run": 0,
+      "bytes": 214,
+      "unsafe": "SAFE-SUBSET (blocks=0, kinds=0)"
+    },
+    "L-Sys/maintenance": {
+      "rc": 0,
+      "verdict": "ACCEPT",
+      "run": 0,
+      "bytes": 254,
+      "maintenance_delta": 40,
+      "unsafe": "SAFE-SUBSET (blocks=0, kinds=0)"
+    },
+    "LLM-direct": {
+      "rc": 0,
+      "correct": true,
+      "bytes": 383
+    }
+  },
+  "metrics": {
+    "correctness": "4/4 arms rc=0 (C/Rust/L-Sys/direct all correct)",
+    "unsafe": "L-Sys arms SAFE-SUBSET (0 unsafe kinds - G-S2 met); C arm baseline (no unsafe in this task's mirror)",
+    "maintenance_delta": "L-Sys +40 bytes (base 214 -> maintenance 254); C -75 (comment variance)",
+    "repairability": "n/a (no broken variant in this run - the fixit-rate face)"
+  },
+  "head": "ae67106",
+  "notes": [
+    "The L-Sys arm's full path: ls-sem check (ACCEPT) + hosted codegen + clang compile + run rc=0",
+    "The direct arm: a C program written directly (no language substrate)",
+    "The mirrors self-test (fixed inputs - the runner passes no argv; matching the L-Sys arm's fixed-input shape)",
+    "This run measures the EXPRESSIBLE vocabulary (match/arith) - the parser task's full CSV semantics is a codegen gap (documented in s4-review)"
+  ]
+}

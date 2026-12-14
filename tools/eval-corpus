@@ -7,6 +7,9 @@ The protocol freeze (spec/eval-protocol.md) + its runner faces:
           arms + the metrics + the thresholds (the freeze's structure)
   face 2  the runner: tools/eval-run selftest PASS (the C/Rust arms
           runnable now; the harness-supplied arms documented absent)
+  face 3  the run face: a committed results/eval-*.json run file carries
+          the four arms + the L-Sys unsafe verdict (SAFE-SUBSET - G-S2)
+          + the maintenance delta
 
 Usage: python tools/eval-corpus     (exit 1 on any face FAIL)
 """
@@ -61,10 +64,34 @@ def main() -> int:
         print("eval-corpus: ok runner (C/Rust arms correct + "
               "harness arms absent-documented)")
 
+    # face 3: the committed run file (the four-arm measurement's machine
+    # face - the run carries the arms + the unsafe verdict)
+    runs = sorted((ROOT / "results").glob("eval-*.json"))
+    if not runs:
+        print("eval-corpus: FAIL - no committed results/eval-*.json run")
+        fails += 1
+    else:
+        import json
+        rep = json.loads(runs[-1].read_text(encoding="utf-8"))
+        arms = rep.get("arms", {})
+        for arm in ("C/base", "Rust/base", "L-Sys/base", "LLM-direct"):
+            if arm not in arms:
+                print(f"eval-corpus: FAIL - run {runs[-1].name}: arm "
+                      f"{arm} missing")
+                fails += 1
+        ls = arms.get("L-Sys/base", {})
+        if "SAFE-SUBSET" not in str(ls.get("unsafe", "")):
+            print("eval-corpus: FAIL - the L-Sys arm's unsafe verdict is "
+                  "not SAFE-SUBSET (G-S2)")
+            fails += 1
+        if fails == 0:
+            print(f"eval-corpus: ok run face ({runs[-1].name}: four "
+                  f"arms + the L-Sys SAFE-SUBSET verdict)")
+
     if fails:
         print(f"eval-corpus: FAIL ({fails} face(s))")
         return 1
-    print("eval-corpus: PASS (both faces)")
+    print("eval-corpus: PASS (three faces)")
     return 0
 
 

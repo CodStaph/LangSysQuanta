@@ -38,6 +38,10 @@ CATEGORIES = {
     "simple-driver": "interrupt",
     "parser": "csv-parser",
     "http": "http-server",
+    # S4-13: the four-arm measurement task (match-classification - the
+    # L-Sys arm's expressible vocabulary; the L-Sys/direct arms supplied
+    # via --ls / --direct)
+    "classify": "classify",
 }
 MAINT = {
     "allocator": "slab-growth",
@@ -47,6 +51,7 @@ MAINT = {
     "simple-driver": "interrupt-dma",
     "parser": "csv-parser-escape",
     "http": "http-keepalive",
+    "classify": "classify-growth",
 }
 
 
@@ -85,6 +90,36 @@ def ls_check(path: Path) -> tuple[int, str]:
     return r.returncode, verdict
 
 
+def ls_run_full(path: Path) -> dict:
+    """The full L-Sys arm (S4-13): check + hosted codegen + compile +
+    run - the arm's behavior face (the codegen's expressible vocabulary)."""
+    r = subprocess.run([str(LS), "check", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    verdict = "ACCEPT" if r.returncode == 0 else "REJECT"
+    if verdict != "ACCEPT":
+        return {"rc": r.returncode, "verdict": verdict, "run": None}
+    with tempfile.TemporaryDirectory() as tmp:
+        c = Path(tmp) / "out.c"
+        r2 = subprocess.run([str(LS), "codegen", str(path), "--target",
+                            "hosted"], capture_output=True, text=True,
+                           timeout=120)
+        if r2.returncode != 0:
+            return {"rc": r2.returncode, "verdict": "CODEGEN-FAIL",
+                    "run": None}
+        c.write_text(r2.stdout, encoding="utf-8")
+        exe = Path(tmp) / "out.exe"
+        r3 = subprocess.run(["clang", "-O2", "-o", str(exe), str(c)],
+                           capture_output=True, text=True, timeout=60)
+        if r3.returncode != 0:
+            err = [l for l in r3.stderr.splitlines() if "error" in l]
+            return {"rc": r3.returncode, "verdict": "COMPILE-FAIL",
+                    "run": None, "note": (err[0][:60] if err else "?")}
+        r4 = subprocess.run([str(exe)], capture_output=True,
+                           text=True, timeout=30)
+        return {"rc": r4.returncode, "verdict": "ACCEPT",
+                "run": r4.returncode}
+
+
 def run_category(cat: str, ls_path: Path | None,
                  direct_path: Path | None) -> dict:
     """The four arms on one category; returns the per-arm report."""
@@ -114,9 +149,7 @@ def run_category(cat: str, ls_path: Path | None,
 
     # the L-Sys arm (harness-supplied; absent = documented)
     if ls_path is not None and ls_path.is_file():
-        rc, verdict = ls_check(ls_path)
-        rep["arms"]["L-Sys"] = {"rc": rc, "verdict": verdict,
-                                "correct": verdict == "ACCEPT"}
+        rep["arms"]["L-Sys"] = ls_run_full(ls_path)
     else:
         rep["arms"]["L-Sys"] = {"rc": None, "verdict": "ABSENT",
                                 "note": "harness-supplied path absent"}
@@ -127,10 +160,14 @@ def run_category(cat: str, ls_path: Path | None,
             rc, verdict = ls_check(direct_path)
             rep["arms"]["LLM-direct"] = {"rc": rc, "verdict": verdict}
         else:
-            rc, out = (compile_run_c(direct_path)
-                       if direct_path.suffix == ".c" else
-                       compile_run_rs(direct_path))
-            rep["arms"]["LLM-direct"] = {"rc": rc, "correct": rc == 0}
+            # a direct C/Rust program: compile + run (the direct arm's
+            # behavior face)
+            if direct_path.suffix == ".c":
+                rc, out = compile_run_c(direct_path)
+                rep["arms"]["LLM-direct"] = {"rc": rc, "correct": rc == 0}
+            else:
+                rc, out = compile_run_rs(direct_path)
+                rep["arms"]["LLM-direct"] = {"rc": rc, "correct": rc == 0}
     else:
         rep["arms"]["LLM-direct"] = {"rc": None,
                                       "note": "harness-supplied path absent"}
