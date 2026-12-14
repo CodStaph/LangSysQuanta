@@ -20,17 +20,20 @@ static int parse_row(const char *line, char fields[][MAX_LEN]) {
         int o = 0;
         if (*p == '"') {
             p++;
-            while (*p && *p != '"') {
+            for (;;) {
+                if (!*p) break;
+                if (*p == '"') {
+                    if (p[1] == '"') {  /* "" escape: one literal quote */
+                        if (o < MAX_LEN - 1) out[o++] = '"';
+                        p += 2;
+                        continue;
+                    }
+                    break;  /* the closing quote */
+                }
                 if (o < MAX_LEN - 1) out[o++] = *p;
                 p++;
             }
-            if (*p == '"') {
-                p++;
-                if (*p == '"') {  /* "" escape */
-                    if (o < MAX_LEN - 1) out[o++] = '"';
-                    p++;
-                }
-            }
+            if (*p == '"') p++;  /* consume the closing quote */
         } else {
             while (*p && *p != ',' && *p != '\n') {
                 if (o < MAX_LEN - 1) out[o++] = *p;

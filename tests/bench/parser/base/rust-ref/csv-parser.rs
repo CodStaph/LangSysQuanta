@@ -37,7 +37,7 @@ fn main() {
         std::process::exit(2);
     }
     let fields = parse_row("a,,c");
-    if fields.len() != 3 || fields[1].is_empty() {
+    if fields.len() != 3 || !fields[1].is_empty() {
         std::process::exit(3);
     }
 }

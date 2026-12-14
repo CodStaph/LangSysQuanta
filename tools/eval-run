@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""eval-run: S4-7 (12 plan) - the four-arm evaluation runner.
+
+spec/eval-protocol.md's runner contract: one category, four arms:
+
+  C         tests/bench/<cat>/base/c-ref            (the y-axis baseline)
+  Rust      tests/bench/<cat>/base/rust-ref
+  L-Sys     a model-generated L-Sys program        (harness-supplied)
+  LLM-direct a model-generated C/Rust program      (harness-supplied)
+
+C/Rust arms runnable now (compile + run + the mirror's assertions);
+L-Sys/LLM arms supplied by path (--ls PATH --direct PATH) - absent =
+documented, never a silent skip. Metrics per arm: correctness (exit 0 +
+the mirror's assertions), unsafe (L-Sys: unsafe-surface kinds; C/Rust:
+the reference baseline), maintenance delta (the variant's mirrors).
+
+Usage: python tools/eval-run <category> [--ls PATH] [--direct PATH]
+       python tools/eval-run selftest
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BENCH = ROOT / "tests" / "bench"
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+
+# the frozen categories (S4-5's corpus)
+CATEGORIES = {
+    "allocator": "slab",
+    "ring-buffer": "ring-buffer",
+    "lock-free-queue": "lockfree",
+    "scheduler": "scheduler",
+    "simple-driver": "interrupt",
+    "parser": "csv-parser",
+    "http": "http-server",
+}
+MAINT = {
+    "allocator": "slab-growth",
+    "ring-buffer": "ring-buffer-timeout",
+    "lock-free-queue": "lockfree-mpmc",
+    "scheduler": "scheduler-priority",
+    "simple-driver": "interrupt-dma",
+    "parser": "csv-parser-escape",
+    "http": "http-keepalive",
+}
+
+
+def compile_run_c(path: Path) -> tuple[int, str]:
+    """The C arm: compile + run; returns (rc, output)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "arm.exe"
+        r = subprocess.run(["clang", "-O2", "-o", str(exe), str(path)],
+                          capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            return r.returncode, r.stderr[:200]
+        r2 = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=30)
+        return r2.returncode, r2.stdout[:200]
+
+
+def compile_run_rs(path: Path) -> tuple[int, str]:
+    """The Rust arm: compile + run; returns (rc, output)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "arm.exe"
+        r = subprocess.run(
+            ["rustc", "--edition", "2021", "-o", str(exe), str(path)],
+            capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            return r.returncode, r.stderr[:200]
+        r2 = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=30)
+        return r2.returncode, r2.stdout[:200]
+
+
+def ls_check(path: Path) -> tuple[int, str]:
+    """The L-Sys arm: checker verdict (accept = the safe subset)."""
+    r = subprocess.run([str(LS), "check", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    verdict = "ACCEPT" if r.returncode == 0 else "REJECT"
+    return r.returncode, verdict
+
+
+def run_category(cat: str, ls_path: Path | None,
+                 direct_path: Path | None) -> dict:
+    """The four arms on one category; returns the per-arm report."""
+    base = CATEGORIES[cat]
+    maint = MAINT[cat]
+    rep = {"category": cat, "arms": {}}
+
+    # the C arm (base + maintenance mirrors)
+    c_base = next(iter((BENCH / cat / "base" / "c-ref").glob("*.c")), None)
+    if c_base:
+        rc, out = compile_run_c(c_base)
+        rep["arms"]["C/base"] = {"rc": rc, "correct": rc == 0}
+    c_maint = next(iter((BENCH / cat / "maintenance" / "c-ref").glob("*.c")), None)
+    if c_maint:
+        rc, out = compile_run_c(c_maint)
+        rep["arms"]["C/maintenance"] = {"rc": rc, "correct": rc == 0}
+
+    # the Rust arm
+    rs_base = next(iter((BENCH / cat / "base" / "rust-ref").glob("*.rs")), None)
+    if rs_base:
+        rc, out = compile_run_rs(rs_base)
+        rep["arms"]["Rust/base"] = {"rc": rc, "correct": rc == 0}
+    rs_maint = next(iter((BENCH / cat / "maintenance" / "rust-ref").glob("*.rs")), None)
+    if rs_maint:
+        rc, out = compile_run_rs(rs_maint)
+        rep["arms"]["Rust/maintenance"] = {"rc": rc, "correct": rc == 0}
+
+    # the L-Sys arm (harness-supplied; absent = documented)
+    if ls_path is not None and ls_path.is_file():
+        rc, verdict = ls_check(ls_path)
+        rep["arms"]["L-Sys"] = {"rc": rc, "verdict": verdict,
+                                "correct": verdict == "ACCEPT"}
+    else:
+        rep["arms"]["L-Sys"] = {"rc": None, "verdict": "ABSENT",
+                                "note": "harness-supplied path absent"}
+
+    # the LLM-direct arm (harness-supplied; absent = documented)
+    if direct_path is not None and direct_path.is_file():
+        if direct_path.suffix == ".ls":
+            rc, verdict = ls_check(direct_path)
+            rep["arms"]["LLM-direct"] = {"rc": rc, "verdict": verdict}
+        else:
+            rc, out = (compile_run_c(direct_path)
+                       if direct_path.suffix == ".c" else
+                       compile_run_rs(direct_path))
+            rep["arms"]["LLM-direct"] = {"rc": rc, "correct": rc == 0}
+    else:
+        rep["arms"]["LLM-direct"] = {"rc": None,
+                                      "note": "harness-supplied path absent"}
+    return rep
+
+
+def selftest() -> int:
+    """The runner on the parser category (C/Rust arms runnable now)."""
+    fails = 0
+    rep = run_category("parser", None, None)
+    for arm, m in rep["arms"].items():
+        if arm.startswith(("C/", "Rust/")):
+            if not m.get("correct"):
+                print(f"eval-run selftest: FAIL - {arm}: rc={m.get('rc')}")
+                fails += 1
+    # the harness-supplied arms are documented absent (not silent)
+    if rep["arms"]["L-Sys"]["verdict"] != "ABSENT":
+        print("eval-run selftest: FAIL - L-Sys absent not documented")
+        fails += 1
+    for arm, m in rep["arms"].items():
+        print(f"eval-run selftest: {arm}: {m}")
+    if fails:
+        print(f"eval-run selftest: FAIL ({fails})")
+        return 1
+    print("eval-run selftest: PASS (C/Rust arms correct + absent documented)")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] == "selftest":
+        return selftest()
+    if not args:
+        print("usage: eval-run <category> [--ls PATH] [--direct PATH]")
+        return 2
+    cat = args[0]
+    if cat not in CATEGORIES:
+        print(f"eval-run: unknown category {cat!r} "
+              f"(frozen: {', '.join(sorted(CATEGORIES))})")
+        return 2
+    ls_path = None
+    direct_path = None
+    if "--ls" in args:
+        ls_path = Path(args[args.index("--ls") + 1])
+    if "--direct" in args:
+        direct_path = Path(args[args.index("--direct") + 1])
+    rep = run_category(cat, ls_path, direct_path)
+    print(f"eval-run: {cat}:")
+    for arm, m in rep["arms"].items():
+        print(f"  {arm}: {m}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

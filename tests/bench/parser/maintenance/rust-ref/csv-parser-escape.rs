@@ -14,21 +14,28 @@ fn parse_row(line: &str) -> Vec<String> {
         let mut s = String::new();
         if bytes[i] == b'"' {
             i += 1;
-            while i < bytes.len() && bytes[i] != b'"' {
+            loop {
+                if i >= bytes.len() {
+                    break;
+                }
+                if bytes[i] == b'"' {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                        // "" escape: a literal quote; keep reading
+                        if s.len() < MAX_LEN {
+                            s.push('"');
+                        }
+                        i += 2;
+                        continue;
+                    }
+                    break;  // the closing quote
+                }
                 if s.len() < MAX_LEN {
                     s.push(bytes[i] as char);
                 }
                 i += 1;
             }
-            if i < bytes.len() {
-                i += 1;  // closing quote
-                if i < bytes.len() && bytes[i] == b'"' {
-                    // "" escape: a literal quote
-                    if s.len() < MAX_LEN {
-                        s.push('"');
-                    }
-                    i += 1;
-                }
+            if i < bytes.len() && bytes[i] == b'"' {
+                i += 1;  // consume the closing quote
             }
         } else {
             while i < bytes.len()

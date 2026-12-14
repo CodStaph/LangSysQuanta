@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""eval-corpus: S4-7 (12 plan) - the four-arm evaluation protocol guard.
+
+The protocol freeze (spec/eval-protocol.md) + its runner faces:
+
+  face 1  the frozen protocol: spec/eval-protocol.md exists with the four
+          arms + the metrics + the thresholds (the freeze's structure)
+  face 2  the runner: tools/eval-run selftest PASS (the C/Rust arms
+          runnable now; the harness-supplied arms documented absent)
+
+Usage: python tools/eval-corpus     (exit 1 on any face FAIL)
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROTOCOL = ROOT / "spec" / "eval-protocol.md"
+RUNNER = ROOT / "tools" / "eval-run"
+
+
+def main() -> int:
+    fails = 0
+
+    # face 1: the frozen protocol structure
+    if not PROTOCOL.is_file():
+        print("eval-corpus: FAIL - spec/eval-protocol.md missing "
+              "(the frozen protocol)")
+        fails += 1
+    else:
+        text = PROTOCOL.read_text(encoding="utf-8")
+        for arm in ("C", "Rust", "L-Sys", "LLM-direct"):
+            if arm not in text:
+                print(f"eval-corpus: FAIL - protocol arm {arm} undefined")
+                fails += 1
+        for metric in ("correctness", "unsafe", "maintenance delta",
+                       "repairability"):
+            if metric not in text:
+                print(f"eval-corpus: FAIL - protocol metric {metric} "
+                      f"undefined")
+                fails += 1
+        for thr in ("50%", "0 种类", "1.0"):
+            if thr not in text:
+                print(f"eval-corpus: FAIL - protocol threshold {thr} "
+                      f"not frozen")
+                fails += 1
+        if fails == 0:
+            print("eval-corpus: ok protocol (four arms / four metrics / "
+                  "thresholds frozen)")
+
+    # face 2: the runner (the C/Rust arms runnable now)
+    r = subprocess.run([sys.executable, str(RUNNER), "selftest"],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or "PASS" not in r.stdout:
+        print(f"eval-corpus: FAIL - eval-run selftest: "
+              f"{r.stdout[:200]}")
+        fails += 1
+    else:
+        print("eval-corpus: ok runner (C/Rust arms correct + "
+              "harness arms absent-documented)")
+
+    if fails:
+        print(f"eval-corpus: FAIL ({fails} face(s))")
+        return 1
+    print("eval-corpus: PASS (both faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
