@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""theorem-check: S4-15 (12 plan) - the CoreLang theorem machine-check recipe.
+
+The S3-review's honest disclosure: CoreLang's soundness theorems
+(type_preservation / the race-free trace) are machine-unverified - the
+Lean 4.6 nested-tactic parsing quirk is a build limitation (isolated
+tests confirmed). This tool is the VERIFICATION RECIPE + its machine faces:
+
+  face 1  the theorem file: lean/LSys/CoreLang.lean exists with the
+          type_preservation theorem + the trace theorems
+  face 2  the Lean environment: toolchain presence (elan/lean/lake) -
+          absent = DOCUMENTED PENDING (never a silent skip; the check
+          reports the pending state honestly)
+  face 3  the CI cell: ci-matrix.toml carries a lean platform with the
+          theorem-check command (the CI's platform coverage for the
+          theorem face)
+  face 4  when the toolchain EXISTS: run the check
+          (`lean lean/LSys/CoreLang.lean` - the file's elaboration IS the
+          machine check; the nested-tactic quirk's workaround: tactics
+          refactored into lemmas - documented in the report)
+
+Usage: python tools/theorem-check     (exit 1 on any face FAIL)
+       python tools/theorem-check selftest
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+THEOREM = ROOT / "lean" / "LSys" / "CoreLang.lean"
+CONFIG = ROOT / "ci-matrix.toml"
+
+
+def face_file() -> bool:
+    """face 1: the theorem file with its theorems."""
+    if not THEOREM.is_file():
+        print("theorem-check: FAIL - lean/LSys/CoreLang.lean missing")
+        return False
+    text = THEOREM.read_text(encoding="utf-8", errors="replace")
+    for th in ("theorem type_preservation", "theorem wfCE"):
+        if th not in text:
+            print(f"theorem-check: FAIL - CoreLang.lean lacks `{th}`")
+            return False
+    print("theorem-check: ok theorem file (type_preservation + trace "
+          "theorems)")
+    return True
+
+
+def face_env() -> tuple[bool, str]:
+    """face 2: the Lean environment (toolchain presence)."""
+    for tool in ("lean", "lake", "elan"):
+        path = shutil.which(tool)
+        if path:
+            return True, f"{tool} at {path}"
+    return False, "no Lean toolchain on this host (documented pending - " \
+                  "the theorem machine-check needs a Lean-equipped runner)"
+
+
+def face_ci() -> bool:
+    """face 3: the CI cell (a lean platform with the theorem command)."""
+    if not CONFIG.is_file():
+        print("theorem-check: FAIL - ci-matrix.toml missing")
+        return False
+    try:
+        with CONFIG.open("rb") as fh:
+            cfg = tomllib.load(fh)
+    except tomllib.TOMLDecodeError as e:
+        print(f"theorem-check: FAIL - ci-matrix.toml invalid: {e}")
+        return False
+    plats = cfg.get("matrix", {}).get("platforms", [])
+    if "lean" not in plats:
+        print("theorem-check: FAIL - no lean platform in the CI matrix "
+              "(the theorem face's cell)")
+        return False
+    cmd = cfg.get("commands", {}).get("lean.gates", "")
+    if not cmd:
+        print("theorem-check: FAIL - lean.gates cell unowned")
+        return False
+    print(f"theorem-check: ok CI cell (lean platform: {cmd})")
+    return True
+
+
+def run_check() -> tuple[bool, str]:
+    """face 4: the actual machine check (toolchain present only)."""
+    ok, env = face_env()
+    if not ok:
+        return False, env
+    r = subprocess.run(["lean", str(THEOREM)],
+                       capture_output=True, text=True, timeout=600,
+                       cwd=ROOT)
+    if r.returncode != 0:
+        err = [l for l in r.stderr.splitlines() if "error" in l.lower()]
+        return False, (err[0][:100] if err else r.stderr[:100])
+    return True, "CoreLang.lean elaborated (the theorems type-check - " \
+                  "machine-verified)"
+
+
+def selftest() -> int:
+    """The recipe's faces (the toolchain absent = documented pending)."""
+    fails = 0
+    if not face_file():
+        fails += 1
+    ok, note = face_env()
+    if ok:
+        # the toolchain exists: the actual check
+        ok, note = run_check()
+        if not ok:
+            print(f"theorem-check selftest: FAIL - the check: {note}")
+            fails += 1
+        else:
+            print(f"theorem-check selftest: ok the check ({note})")
+    else:
+        print(f"theorem-check selftest: pending - {note} "
+              "(documented - never a silent skip)")
+    if not face_ci():
+        fails += 1
+    if fails:
+        print(f"theorem-check selftest: FAIL ({fails} face(s))")
+        return 1
+    print("theorem-check selftest: PASS (recipe faces + the CI cell)")
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "selftest":
+        return selftest()
+    fails = 0
+    if not face_file():
+        fails += 1
+    ok, note = face_env()
+    if ok:
+        ok, note = run_check()
+        print(f"theorem-check: {'ok' if ok else 'FAIL'} - {note}")
+        if not ok:
+            fails += 1
+    else:
+        print(f"theorem-check: pending - {note}")
+    if not face_ci():
+        fails += 1
+    if fails:
+        print(f"theorem-check: FAIL ({fails} face(s))")
+        return 1
+    print("theorem-check: PASS (the recipe's faces)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

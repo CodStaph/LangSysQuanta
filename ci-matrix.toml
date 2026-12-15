@@ -6,13 +6,13 @@
 # (spec/eval-protocol.md); hosted is the S4-2 runtime face.
 
 [matrix]
-platforms = ["windows", "linux", "arm", "hosted"]
+platforms = ["windows", "linux", "arm", "hosted", "lean"]
 steps = ["build", "test", "fuzz", "gates"]
 
 # the documented gaps (empty cells with a documented reason - libFuzzer
 # is Linux CI; the check face accepts these, rejects undocumented empties)
 [gaps]
-fuzz = ["windows", "arm", "hosted"]
+fuzz = ["windows", "arm", "hosted", "lean"]
 
 # the owner command per cell (empty = the cell is not yet owned -
 # the check face FAILs on it)
@@ -37,3 +37,11 @@ fuzz = ["windows", "arm", "hosted"]
 "hosted.test" = "python tools/check-docs.sh"
 "hosted.fuzz" = ""
 "hosted.gates" = "python tools/conformance-run"
+
+# S4-15: the Lean platform (the CoreLang theorem machine-check's cell -
+# a Lean-equipped runner; the nested-tactic quirk's workaround is the
+# tactic-to-lemma refactoring documented in results/S4-15)
+"lean.build" = "lake build"
+"lean.test" = "python tools/theorem-check"
+"lean.fuzz" = ""
+"lean.gates" = "python tools/theorem-check"
