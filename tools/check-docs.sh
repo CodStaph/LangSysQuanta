@@ -40,6 +40,8 @@
 # LS-24 / #[orphan] trigger gate (12 plan S4-16).
 # Twenty-eight gates since S4-17 (2026-12-14): hil-check (28) - the
 # real-board preparation face (12 plan S4-17).
+# Twenty-nine gates since S4-18 (2026-12-14): fixit-rate (29) - the DoD4
+# machine-applicable measure (face A >= 0.5; the vocabulary extension).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -75,3 +77,4 @@ python tools/contract-prop selftest
 python tools/theorem-check selftest
 python tools/orphan-gate selftest
 python tools/hil-check selftest
+python tools/fixit-rate
