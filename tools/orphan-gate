@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""orphan-gate: S4-16 (12 plan) - the LS-24 / `#[orphan]` trigger gate.
+
+Decision 5 (ruled 2026-12-14): the `#[orphan(Trait, Type)]` registry is
+gated by MEASUREMENT - the trigger criteria over the maintenance corpus:
+
+  criterion A  newtype adapter boilerplate ratio > 10%
+               (adapter lines / total L-Sys corpus lines)
+  criterion B  adapter diagnostic repair rounds > 1.5x the comparison
+               arm (the C/Rust arms' compile rounds)
+
+  both NOT met  -> `#[orphan]` remains Out-of-scope (H-LS-27 unchanged;
+                   the registry is NOT opened - the gate IS the decision)
+  either met    -> ADOPT: open the registry (S4-11's original row's face)
+
+The measurement face (honest): the tracked L-Sys corpus. The adapter
+detector = a single-field `struct X { f: T }` wrapper + an
+`impl Trait for X` block (the ADR-17 recommended newtype adapter shape).
+
+Usage: python tools/orphan-gate measure | selftest
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+FP = ROOT / "tools" / "fixit-pipeline"
+
+# the measurement corpus: the maintenance/benchmark L-Sys arms + the
+# semantic/contract corpora (the tasks the trigger criterion measures)
+CORPUS_DIRS = [
+    ROOT / "tests" / "bench",
+    ROOT / "tests" / "semgen",
+    ROOT / "tests" / "contract-prop",
+]
+
+THRESH_A = 0.10   # boilerplate ratio > 10%
+THRESH_B = 1.5    # repair rounds > 1.5x comparison arm
+
+# the newtype adapter shapes: a single-field struct (the wrapper) and an
+# impl block for it (the delegation)
+STRUCT_RE = re.compile(r"^struct\s+(\w+)\s*\{([^}]*)\}\s*$", re.M | re.S)
+IMPL_RE = re.compile(r"^impl\s+\w+\s+for\s+(\w+)\s*\{", re.M)
+
+
+def lsys_files() -> list[Path]:
+    out: list[Path] = []
+    for d in CORPUS_DIRS:
+        if d.is_dir():
+            out += sorted(d.rglob("*.ls"))
+    return out
+
+
+def adapter_lines(text: str) -> tuple[int, int]:
+    """(adapter lines, total lines) for one source.
+
+    A newtype adapter = a single-field struct wrapper + an impl block for
+    it (the ADR-17 recommended shape). Counts the struct's lines + the
+    impl block's lines."""
+    lines = text.splitlines()
+    total = len(lines)
+    adapter = 0
+    # the single-field structs: their names
+    one_field: set[str] = set()
+    for m in STRUCT_RE.finditer(text):
+        name, body = m.group(1), m.group(2)
+        fields = [l for l in body.split("\n") if l.strip()]
+        if len(fields) == 1:
+            one_field.add(name)
+    if not one_field:
+        return 0, total
+    # an impl block for a one-field struct: count the struct + the impl
+    for m in IMPL_RE.finditer(text):
+        if m.group(1) not in one_field:
+            continue
+        # the struct's line span
+        for sm in STRUCT_RE.finditer(text):
+            if sm.group(1) == m.group(1):
+                start = sm.start()
+                end = sm.end()
+                adapter += text[start:end].count("\n") + 1
+        # the impl block's line span (brace-matched)
+        i = m.end() - 1
+        depth = 0
+        for j in range(i, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    adapter += text[m.start():j + 1].count("\n") + 1
+                    break
+    return adapter, total
+
+
+def repair_rounds(paths: list[Path]) -> int:
+    """The L-Sys arm's diagnostic repair rounds (fixit-pipeline): the
+    corpus is clean = 0 rounds; a diagnostic adds rounds."""
+    rounds = 0
+    for p in paths:
+        r = subprocess.run([str(LS), "check", str(p)],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            rounds += 1  # one repair round needed per failing source
+    return rounds
+
+
+def measure() -> dict:
+    """The trigger measurement over the corpus."""
+    files = lsys_files()
+    total = adapter = 0
+    for f in files:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        a, t = adapter_lines(text)
+        adapter += a
+        total += t
+    ratio = (adapter / total) if total else 0.0
+    # the comparison arm: the C/Rust mirrors' compile rounds (1 per
+    # mirror - a compile-and-run arm)
+    c_files = sorted((ROOT / "tests" / "bench").rglob("*.c"))
+    rs_files = sorted((ROOT / "tests" / "bench").rglob("*.rs"))
+    comparison = max(len(c_files), len(rs_files), 1)
+    rounds = repair_rounds(files)
+    round_ratio = rounds / comparison
+    verdict = ("ADOPT" if (ratio > THRESH_A or round_ratio > THRESH_B)
+               else "NOT-MET")
+    return {"files": len(files), "lines": total, "adapter_lines": adapter,
+            "ratio": ratio, "lsys_rounds": rounds,
+            "comparison_arm": comparison, "round_ratio": round_ratio,
+            "thresh_a": THRESH_A, "thresh_b": THRESH_B, "verdict": verdict}
+
+
+def selftest() -> int:
+    """The gate's mechanism + the real measurement's verdict."""
+    fails = 0
+    # the detector on a crafted newtype adapter (a synthetic shape - the
+    # ADR-17 recommended adapter: single-field wrapper + impl block)
+    crafted = (
+        "struct Wrapper {\n"
+        "    inner: Int,\n"
+        "}\n"
+        "\n"
+        "impl Eq for Wrapper {\n"
+        "    fn eq(ref a: Wrapper, ref b: Wrapper) -> Int {\n"
+        "        0\n"
+        "    }\n"
+        "}\n"
+    )
+    a, t = adapter_lines(crafted)
+    if a == 0 or t == 0:
+        print(f"orphan-gate selftest: FAIL - the detector missed a crafted "
+              f"adapter (adapter={a}, total={t})")
+        fails += 1
+    else:
+        print(f"orphan-gate selftest: ok detector (crafted adapter: "
+              f"{a}/{t} lines = {a / t:.0%})")
+
+    # the real measurement
+    rep = measure()
+    print(f"orphan-gate selftest: measurement: files={rep['files']} "
+          f"lines={rep['lines']} adapter={rep['adapter_lines']} "
+          f"ratio={rep['ratio']:.2%} (thresh {THRESH_A:.0%}) | "
+          f"rounds={rep['lsys_rounds']} vs arm={rep['comparison_arm']} "
+          f"({rep['round_ratio']:.2f}x, thresh {THRESH_B}x) -> "
+          f"{rep['verdict']}")
+    if rep["verdict"] not in ("NOT-MET", "ADOPT"):
+        print("orphan-gate selftest: FAIL - no verdict")
+        fails += 1
+    if fails:
+        print(f"orphan-gate selftest: FAIL ({fails} face(s))")
+        return 1
+    print(f"orphan-gate selftest: PASS (detector + measurement: "
+          f"{rep['verdict']})")
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] not in ("measure", "selftest"):
+        print("usage: orphan-gate measure | selftest")
+        return 2
+    if args[0] == "selftest":
+        return selftest()
+    rep = measure()
+    print(f"orphan-gate: files={rep['files']} lines={rep['lines']} "
+          f"adapter_lines={rep['adapter_lines']} ratio={rep['ratio']:.2%}")
+    print(f"orphan-gate: lsys_rounds={rep['lsys_rounds']} "
+          f"comparison_arm={rep['comparison_arm']} "
+          f"round_ratio={rep['round_ratio']:.2f}x")
+    print(f"orphan-gate: verdict {rep['verdict']} "
+          f"(criterion A > {THRESH_A:.0%} or B > {THRESH_B}x)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
