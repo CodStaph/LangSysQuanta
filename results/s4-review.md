@@ -55,6 +55,6 @@
 3. **CoreLang 定理核验**（S4-10 偏差面——Lean 路径可行性验证）——**可行性已验（S4-15）**：路径在 Lean 装备宿主可行（.olean 证明既往构建）；本机工具链缺席是阻塞（定理机器未核验——诚实披露延续）；`tools/theorem-check`配方＋CI lean 格入库——Lean 装备 runner 执行即核验；
 4. **`#[orphan]` 注册表**（S4-11 偏差面——LS-24 触发判据测量）——**判据已测（S4-16）**：`tools/orphan-gate` 实测 NOT-MET（样板 0.00% < 10%、修复轮数 0.00× < 1.5×）⇒ `#[orphan]` 维持 Out-of-scope（H-LS-27 登记不变）；注册表不开口（闸即决策）；闸门工具留门链可重测；
 5. **真板运行**（S3 移交 4——板卡时点）——**准备面已机检（S4-17）**：ENV-BOUND 复测（2026-12-14——缺烧写工具/板/串口）；板产物面（T2/T3 交叉编译 ELF 对象机核）＋QEMU 替身面＋HIL 契约在册（`tools/hil-check`）——真板运行本体仍硬件绑定（H-LS 待议）；
-6. **fixit-rate 的解析词汇扩展**（DoD4 的 0.238 测量缺口——prose fix-it 面）。
+6. **fixit-rate 的解析词汇扩展**（DoD4 的 0.238 测量缺口——prose fix-it 面）——**已闭合（S4-18）**：`FixIt::AddDrop` 变体（22 条 E-LS-DROP 升 machine-applicable）→ face A 15/63 = 0.238 → **37/63 = 0.587 ≥ 0.5**（`fixit-rate` PASS）；`fixit-rate` 升 check-docs 第 29 门；26 条中文通用提示诚实不计。
 
 RESULT=PASS（S4 批交付 11/12——DoD 3 达、2 部分达、1/4 未达/偏差；枪毙 0 触发；移交 3/5 销账）
