@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""hil-check: S4-17 (12 plan) - the real-board preparation face (HIL).
+
+The leftover (S4 review 遗留 5): the real-board run is hardware-bound
+(the 2026-12-13 probe: ENV-BOUND; re-measured 2026-12-14). This gate
+renders the honest state and machine-checks what CAN be checked without
+the board:
+
+  face 1  the hardware probe: hil-skeleton's board_verdict -> BOARD-PRESENT
+          or ENV-BOUND (the exact missing list); ENV-BOUND = DOCUMENTED
+          PENDING (the real-board validation awaits hardware - H-LS)
+  face 2  the board artifacts: what a board would run - the MCU targets
+          T2 (thumbv7em-none-eabihf, ARM) and T3 (riscv32-unknown-elf,
+          -march=rv32imac) cross-compile to ELF objects with the right
+          e_machine (0x28 ARM / 0xf3 RISC-V) via clang's cross target
+  face 3  the QEMU substitution (the software stand-in: run + verdict)
+  face 4  the contract: spec/baremetal.md 6 carries the HIL contract
+          (the four-step flow + the verdict calibers)
+
+Usage: python tools/hil-check | selftest
+"""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+QEMU = ROOT / "tools" / "qemu-run"
+SPEC = ROOT / "spec" / "baremetal.md"
+KERNEL = ROOT / "tests" / "codegen" / "kernel.ls"
+
+
+def _load_hil():
+    loader = importlib.machinery.SourceFileLoader(
+        "hil", str(ROOT / "tools" / "hil-skeleton"))
+    spec = importlib.util.spec_from_loader("hil", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def face_probe() -> tuple[bool, str]:
+    """face 1: the hardware probe (the honest verdict)."""
+    hil = _load_hil()
+    status, missing = hil.board_verdict()
+    if status == "BOARD-PRESENT":
+        return True, ("BOARD-PRESENT (the flash contract applies - "
+                      "flashing needs the owner's go-ahead)")
+    return True, ("ENV-BOUND (documented pending - the real-board "
+                  "validation awaits hardware; missing: "
+                  + "; ".join(missing) + ")")
+
+
+def face_artifacts() -> bool:
+    """face 2: the board artifacts cross-compile to the board targets."""
+    with tempfile.TemporaryDirectory() as tmp:
+        c = Path(tmp) / "board.c"
+        r = subprocess.run([str(LS), "codegen", str(KERNEL), "--target",
+                            "arm"], capture_output=True, text=True,
+                           timeout=120)
+        if r.returncode != 0:
+            print(f"hil-check: FAIL - the arm codegen refused "
+                  f"({r.returncode})")
+            return False
+        c.write_text(r.stdout, encoding="utf-8")
+        targets = [
+            ("T2 thumbv7em", ["-target", "thumbv7em-none-eabihf"], "2800",
+             "ARM"),
+            ("T3 riscv32", ["-target", "riscv32-unknown-elf",
+                            "-march=rv32imac", "-mabi=ilp32"], "f300",
+             "RISC-V"),
+        ]
+        for label, flags, emach, arch in targets:
+            obj = Path(tmp) / "board.o"
+            r = subprocess.run(["clang", *flags, "-c", "-o", str(obj),
+                                str(c)], capture_output=True, text=True,
+                               timeout=60)
+            if r.returncode != 0 or not obj.is_file():
+                print(f"hil-check: FAIL - {label} cross-compile: "
+                      f"{r.stderr[:120]}")
+                return False
+            head = obj.read_bytes()[:20]
+            if head[:4] != b"\x7fELF" or head[18:20].hex() != emach:
+                print(f"hil-check: FAIL - {label}: not a {arch} ELF "
+                      f"object (e_machine={head[18:20].hex()})")
+                return False
+            print(f"hil-check: ok {label} artifact (ELF {arch}, "
+                  f"e_machine 0x{emach})")
+    return True
+
+
+def face_qemu() -> bool:
+    """face 3: the QEMU substitution (the software stand-in)."""
+    if not QEMU.is_file():
+        print("hil-check: FAIL - tools/qemu-run missing")
+        return False
+    r = subprocess.run(["python", str(QEMU)], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace",
+                       timeout=240)
+    if r.returncode != 0 or "PASS" not in r.stdout:
+        print(f"hil-check: FAIL - the QEMU substitution: "
+              f"{r.stdout.strip()[:120]}")
+        return False
+    print("hil-check: ok QEMU substitution (PASS - run + verdict)")
+    return True
+
+
+def face_contract() -> bool:
+    """face 4: the HIL contract in spec/baremetal.md 6."""
+    if not SPEC.is_file():
+        print("hil-check: FAIL - spec/baremetal.md missing")
+        return False
+    text = SPEC.read_text(encoding="utf-8")
+    for needle in ("真板 HIL 契约", "四步流程", "BOARD-PRESENT",
+                   "ENV-BOUND", "板到位路径"):
+        if needle not in text:
+            print(f"hil-check: FAIL - the contract lacks `{needle}`")
+            return False
+    print("hil-check: ok HIL contract (spec/baremetal.md 6)")
+    return True
+
+
+def selftest() -> int:
+    """The preparation faces (the real-board run itself is board-bound)."""
+    fails = 0
+    ok, note = face_probe()
+    print(f"hil-check selftest: {note}")
+    if not ok:
+        fails += 1
+    if not face_artifacts():
+        fails += 1
+    if not face_qemu():
+        fails += 1
+    if not face_contract():
+        fails += 1
+    if fails:
+        print(f"hil-check selftest: FAIL ({fails} face(s))")
+        return 1
+    print("hil-check selftest: PASS (preparation faces; the real-board "
+          "run = hardware-bound)")
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "selftest":
+        return selftest()
+    fails = 0
+    ok, note = face_probe()
+    print(f"hil-check: {note}")
+    if not ok:
+        fails += 1
+    if not face_artifacts():
+        fails += 1
+    if not face_qemu():
+        fails += 1
+    if not face_contract():
+        fails += 1
+    if fails:
+        print(f"hil-check: FAIL ({fails} face(s))")
+        return 1
+    print("hil-check: PASS (preparation faces; the real-board run = "
+          "hardware-bound)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
