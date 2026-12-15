@@ -37,7 +37,7 @@ f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/0
 f963e8ed8ba8271dce3758993022719498a4514116069b5d9e39cdc508042056  tools/diag-extract
 2f3c88eea8228e8cac1ed8004e69c9263b74f1a5498218f2726ddab94985ef7c  tools/freeze-hash
 d13560c0e2da2842855d280698a88c8774ae238add567067d4d336b609d25a4c  tools/req-registry
-2cf84fae4211c042f516df77b24a6fdc8aaa7d197f4ec11f7b485cb142be4624  tools/dag-check
+b61f964209dd9a0babd61f24e0b7f411a88f017eaebe245e8c5a51c4543dd7e9  tools/dag-check
 a9f2a472c15ca3e7468778f11c9829d5cbdfa960fe1a8904fb37d5d971612811  tools/metrics
 18b542f628d96f679ab4172d0afcaae7eeca2075333d4575d0ac25bcc690fead  tools/sec-audit
 17b5514b21134e0087227d4af85a44946ce74cf060c3b2301e2c18fd00c2505c  tools/g0-scan
@@ -52,7 +52,7 @@ f5466e1144eb7eceb7b33d5c7a3780fb8f6ad34bb5036270ca3d0b54fae9426a  tools/corpus-c
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
 4bb11d8d201dac0d6f2996438a7a732e1edf92380642952dc14ff4fb8ff0ecc7  tests/gs1/README.md
-500f09ac8918d976e9968f334d57a2d5b0a6d362da723d168e3a1183e59b510f  tools/trailer-check
+99d5a24253c8e4581ab04303fca61f498ab5e1e8b06b3309e6a1f40bd3bea8ea  tools/trailer-check
 198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
 ```
@@ -125,6 +125,8 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | 变更记录追加 | 2026-12-11 SD7 F3 目标占位＋gs1 参照臂补齐（**任务号 SD7**，08 §1；实现提交 `d8048d9`＋fix `c4b213c`；批次报告 [`../results/SD7-target-placeholder.md`](../results/SD7-target-placeholder.md)——任务号经 REQ-registry REQ-307 承接任务列在册）：`x86_64-windows` 进 target 矩阵（检查器/spec 占位——LLP64 数据模型 long 32-bit 断言；CLI 四目标；未知 triple exit 2 负例面；产物后端留 S2，为 S1 bindgen/调用约定检查预铺）；`spec/toolchain.md` target 矩阵 T1→T4；gs1 Rust 参照臂补齐（D-GS1-3）：`19-ring-buffer.rs`（环形缓冲）＋`20-interrupt.rs`（中断＋UB-7 镜像）——逐件标注 L-Sys 审计原语锚点，`rustc --crate-type lib` 可编译；`tools/unsafe-surface` 128 文件 zero unknown categories；`tests/gs1/README.md` 试金石面五枚全齐——**spec/toolchain.md 与 tests/gs1/README.md SCOPE 条目指纹随行重生成** |
 | 变更记录追加 | 2026-12-11 SD9 调度器试金石（**任务号 SD9**，08 §1 后续面；实现提交 `ccf3026`；批次报告 [`../results/SD9-scheduler-pilot.md`](../results/SD9-scheduler-pilot.md)——任务号经 REQ-registry REQ-307 承接任务列＋「任务号」标记在册）：单线程协作式 round-robin 调度试点（任务表＋就绪环＋`while` 主循环派发链）；解释器控制流缺口两处修复（`while` 块尾求值——此前循环体静默不跑；`if/else` 分支——此前 else-if 链静默落空，差分 agree 84→88）；语料 `dossiers/scheduler/` 试点对＋conformance 负例 `E-LS-MOVE-scheduler-dispatch-after-move.ls`＋Rust 参照 `rust-ref/21-scheduler.rs`（#21 试金石，零 unsafe——**六面试金石全齐**）；`tests/conformance/README.md` 计数随行（reject 48→49）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 | 变更记录追加 | 2026-12-11 SD4 P-B 无锁队列试点（**任务号 SD4**，08 §1；实现提交 `ba3fffa`；批次报告 [`../results/SD4-lockfree-pilot.md`](../results/SD4-lockfree-pilot.md)——任务号经 REQ-registry REQ-004 承接任务列在册）：解释器原子面（`Value::Atomic` 共享可变单元格＋RMW 返旧值＋`Atomic.new` 双引擎）＋赋值表达式 soundness 实修（此前静默吞 store）＋SPSC 环 FIFO 校验返回 0；语料 `dossiers/lockfree/` 试点对＋conformance 负例 `E-LS-RACE-lockfree-plain-access.ls`＋Rust 参照 `rust-ref/lockfree.rs`（#17 试金石，unsafe-surface 种类 0）；差分零分歧（agree 70→74） |
+| 变更记录追加 | 2026-12-16 S5-1：SCOPE 计数不变（41）——`tools/trailer-check` 与 `tools/dag-check` 的 `PLANS` 列表接入 `13-S5-执行计划.md`（S5 任务宇宙——S5-1..S5-12，与 S1/S2/S3/S4 计划同任务宇宙类；计划文档本体仍留工作区读取）；两工具指纹随行重生成；`lean/LSys/CoreLang.lean` 定理全量接线与 `lean/check.sh` CoreLang 模块入库（非冻结类，实现面）；`results/S5-1-theorem-core.md` 为核验报告（不入冻结清单） |
+
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
 > tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。

@@ -52,6 +52,9 @@ PLANS = [
     # 2026-12-14 S4: the S4 execution plan (live task table - S4-1..S4-12;
     # same task-universe class as the S3 plan).
     ROOT / "12-S4-执行计划.md",
+    # 2026-12-16 S5: the S5 execution plan (live task table - S5-1..S5-12;
+    # same task-universe class as the S1/S2/S3/S4 plans).
+    ROOT / "13-S5-执行计划.md",
 ]
 REGISTRY_FILES = [
     ROOT / "spec" / "REQ-registry.md",
