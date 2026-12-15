@@ -18,6 +18,7 @@ import LSys.Mmio
 import LSys.Ffi
 import LSys.Provenance
 import LSys.Threads
+import LSys.CoreLang
 import LSys.EffHCK
 import LSys.WTKHEnv
 import LSys.FreeVars
@@ -339,3 +340,10 @@ import LSys.UBCode
 #print axioms LSys.not_match_step_naive
 #print axioms LSys.MatchV.letVar
 #print axioms LSys.MatchV.borrowVar
+#print axioms CoreLang.type_preservation
+#print axioms CoreLang.modeConsistent_step
+#print axioms CoreLang.lockOK_step
+#print axioms CoreLang.traceInv_step
+#print axioms CoreLang.syncLocReads_step
+#print axioms CoreLang.posOK_step
+#print axioms CoreLang.inv_preserved

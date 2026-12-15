@@ -35,7 +35,7 @@ fi
 
 mkdir -p .temp
 # Build the L3 modules in dependency order.
-for m in Term UBCode StepEval State Effect LamEff Runtime EvalConf Env EnvExt EffHPath EffHC EffHCounterexample EvalEff EffHMeasure EffHCK LamStep StepC Adequacy WTK Progress Block TypedStep Holders Unified Preservation PreservationCounterexample WTPreservation Coherent WTPlugCounterexample WTyH WTyHCtx WTyHStar LetHandle PlaceWF StepBridge WTKH EffHCK RedexK WTKHEnv WTKHPreservation Stack Mmio Ffi Provenance Threads FreeVars EffHCEnv CoherentH CoherentK Path T4a T4aSafe; do
+for m in Term UBCode StepEval State Effect LamEff Runtime EvalConf Env EnvExt EffHPath EffHC EffHCounterexample EvalEff EffHMeasure EffHCK LamStep StepC Adequacy WTK Progress Block TypedStep Holders Unified Preservation PreservationCounterexample WTPreservation Coherent WTPlugCounterexample WTyH WTyHCtx WTyHStar LetHandle PlaceWF StepBridge WTKH EffHCK RedexK WTKHEnv WTKHPreservation Stack Mmio Ffi Provenance Threads CoreLang FreeVars EffHCEnv CoherentH CoherentK Path T4a T4aSafe; do
   LEAN_PATH=lean "$LEAN" -o "lean/LSys/$m.olean" "lean/LSys/$m.lean"
 done
 LEAN_PATH=lean "$LEAN" lean/verify_axioms.lean | tee .temp/lean-axioms.txt
@@ -45,4 +45,4 @@ if grep -q 'sorryAx' .temp/lean-axioms.txt; then
   exit 1
 fi
 
-echo "PASS lean: L3 + T4a foundation (steps 1-6; no sorry, no sorryAx)"
+echo "PASS lean: L3 + T4a foundation + CoreLang (no sorry, no sorryAx)"
