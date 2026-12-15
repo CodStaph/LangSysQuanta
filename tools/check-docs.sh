@@ -36,6 +36,8 @@
 # contract property tests (12 plan S4-14).
 # Twenty-six gates since S4-15 (2026-12-14): theorem-check (26) - the
 # CoreLang theorem machine-check recipe (12 plan S4-15).
+# Twenty-seven gates since S4-16 (2026-12-14): orphan-gate (27) - the
+# LS-24 / #[orphan] trigger gate (12 plan S4-16).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -69,3 +71,4 @@ python tools/unsafe-audit selftest
 python tools/bilingual-check
 python tools/contract-prop selftest
 python tools/theorem-check selftest
+python tools/orphan-gate selftest
