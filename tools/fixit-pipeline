@@ -62,11 +62,13 @@ def check(path: Path, fixits: bool):
 def apply_patches(src: str, patches: list[dict]) -> tuple[str, int]:
     """Apply the deterministic patches (descending offsets so earlier
     edits don't shift later spans). Returns (new src, applied count)."""
-    # one edit per span (dedup by span - a diagnostic may repeat)
+    # one edit per patch identity: (span, op, params) - identical patches
+    # dedup (a diagnostic may repeat); different names on the same span
+    # (two E-LS-DROP diagnostics on one function body) both apply
     seen = set()
     edits = []
     for p in patches:
-        key = (p["start"], p["end"])
+        key = (p["start"], p["end"], p["op"], p["params"])
         if key in seen:
             continue
         seen.add(key)
@@ -98,6 +100,48 @@ def apply_patches(src: str, patches: list[dict]) -> tuple[str, int]:
             name = p["params"] or "f"
             decl = f"fn {name}() -> Int {{ 0 }}\n"
             out = decl + out
+            applied += 1
+        elif op == "add_drop":
+            # S4-18: the kernel-profile implicit drop - insert
+            # `drop <name>;` before the function body's tail expression
+            # (or before the closing brace when the body has no tail).
+            # The patch span is the block span; the closing brace must
+            # be the first non-whitespace on its line (a single-line body
+            # stays residual). Inserting AFTER a tail expression would
+            # change the body's value (the tail stops being the tail) -
+            # the drop goes before it.
+            name = p["params"] or ""
+            if not name:
+                continue
+            close = out.rfind("}", 0, min(e, len(out)))
+            if close < 0:
+                continue
+            close_line_start = out.rfind("\n", 0, close) + 1
+            if out[close_line_start:close].strip():
+                continue  # the brace shares its line - residual
+            # the previous non-blank line
+            prev_end = close_line_start
+            prev_start = -1
+            while prev_end > 0:
+                ps = out.rfind("\n", 0, prev_end - 1) + 1
+                if out[ps:prev_end].strip():
+                    prev_start = ps
+                    break
+                prev_end = ps
+            if prev_start < 0:
+                continue  # an empty body
+            prev_line = out[prev_start:prev_end]
+            # a single-line tail expression (no `;`, no braces) -
+            # insert before it; otherwise insert before the closing brace
+            is_tail = (";" not in prev_line
+                       and "{" not in prev_line
+                       and "}" not in prev_line)
+            insert_at = prev_start if is_tail else close_line_start
+            line_indent = re.match(
+                r"\s*", out[prev_start if is_tail else close_line_start:]
+            ).group(0)
+            out = (out[:insert_at] + f"{line_indent}drop {name};\n"
+                   + out[insert_at:])
             applied += 1
         # add_match_arm: the arm body is not derivable - residual
     return out, applied

@@ -38,6 +38,10 @@ pub enum FixIt {
     AddDecl { name: String, span: Span },
     /// Suggest removing an operator / a declaration (e.g. a stray `?`).
     RemoveOp { what: String, span: Span },
+    /// S4-18: the kernel-profile implicit drop's structured fix - insert
+    /// `drop <name>;` before the end of the function (the fix-it text is
+    /// "add `drop <name>;` before the end of the function").
+    AddDrop { name: String, span: Span },
     /// SD2 (REQ-020): suggest adding the missing match arm(s).
     AddMatchArm { names: String, span: Span },
     /// SD2 (REQ-039): the structured form of an unsafe-wrapping fix (the
@@ -62,6 +66,7 @@ impl FixIt {
             FixIt::FixName { span, .. } => *span,
             FixIt::AddDecl { span, .. } => *span,
             FixIt::RemoveOp { span, .. } => *span,
+            FixIt::AddDrop { span, .. } => *span,
             FixIt::AddMatchArm { span, .. } => *span,
             FixIt::WrapUnsafe { span, .. } => *span,
         }
@@ -81,6 +86,7 @@ impl FixIt {
             FixIt::FixName { .. } => Ok(()),
             FixIt::AddDecl { .. } => Ok(()),
             FixIt::RemoveOp { .. } => Ok(()),
+            FixIt::AddDrop { .. } => Ok(()),
             FixIt::AddMatchArm { .. } => Ok(()),
             // LS-P17: a machine-applied fix must never introduce `unsafe`.
             // First variant whose validate() REJECTS — the refusal is
@@ -108,6 +114,9 @@ impl FixIt {
             FixIt::FixName { old, .. } => format!("fix the name `{}`", old),
             FixIt::AddDecl { name, .. } => format!("declare `{}` before use", name),
             FixIt::RemoveOp { what, .. } => format!("remove {}", what),
+            FixIt::AddDrop { name, .. } => {
+                format!("add `drop {};` before the end of the function", name)
+            }
             FixIt::AddMatchArm { names, .. } => format!("add a match arm for: {}", names),
             FixIt::WrapUnsafe { .. } => "wrap the site in `unsafe { … }`".to_string(),
         }
@@ -200,6 +209,22 @@ fn parse_fixit_text(text: &str, span: Span) -> Option<FixIt> {
             None
         } else {
             Some(FixIt::FixName { old, span })
+        }
+    } else if t.contains("add `drop ") {
+        // S4-18: the kernel-profile implicit drop fix - "add `drop <name>;`
+        // before the end of the function". Extract the name between the
+        // backticks (the original text - preserve case).
+        let name = text
+            .split("`drop ")
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            None
+        } else {
+            Some(FixIt::AddDrop { name, span })
         }
     } else if t.contains("remove") {
         Some(FixIt::RemoveOp {
@@ -408,6 +433,10 @@ pub fn selftest() -> Result<(), String> {
     }
     if !probe("add type annotation `Int` or fix the initializer") {
         return Err("AddAnnotation pattern not parsed".into());
+    }
+    // S4-18: the kernel-profile implicit drop fix parses into AddDrop.
+    if !probe("add `drop r;` before the end of the function") {
+        return Err("AddDrop pattern not parsed".into());
     }
 
     // Diagnostic budget

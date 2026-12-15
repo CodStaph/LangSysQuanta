@@ -458,6 +458,8 @@ fn main() -> ExitCode {
                                         ("add_requires", clause.clone()),
                                     ls_sem::diagnostics::FixIt::RemoveOp { what, .. } =>
                                         ("remove", what.clone()),
+                                    ls_sem::diagnostics::FixIt::AddDrop { name, .. } =>
+                                        ("add_drop", name.clone()),
                                     ls_sem::diagnostics::FixIt::AddMatchArm { names, .. } =>
                                         ("add_match_arm", names.clone()),
                                     ls_sem::diagnostics::FixIt::AddDecl { name, .. } =>
