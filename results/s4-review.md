@@ -53,7 +53,7 @@
 1. **四臂实测**（DoD 1 的未达面）——**部分闭合（S4-13）**：`classify` 任务四臂实测全过（run 文件 `results/eval-classify-2026-12-14.json`）；其余任务的 L-Sys 臂随 codegen 词汇扩展（parser 的 CSV 语义是 codegen 缺口）；
 2. **契约属性测试**（S4-8 偏差面）——**已闭合（S4-14）**：`tools/contract-prop` 三属性（determinism/consistency/safe-subset）＋语料 7 源全过；
 3. **CoreLang 定理核验**（S4-10 偏差面——Lean 路径可行性验证）——**可行性已验（S4-15）**：路径在 Lean 装备宿主可行（.olean 证明既往构建）；本机工具链缺席是阻塞（定理机器未核验——诚实披露延续）；`tools/theorem-check`配方＋CI lean 格入库——Lean 装备 runner 执行即核验；
-4. **`#[orphan]` 注册表**（S4-11 偏差面——LS-24 触发判据测量）；
+4. **`#[orphan]` 注册表**（S4-11 偏差面——LS-24 触发判据测量）——**判据已测（S4-16）**：`tools/orphan-gate` 实测 NOT-MET（样板 0.00% < 10%、修复轮数 0.00× < 1.5×）⇒ `#[orphan]` 维持 Out-of-scope（H-LS-27 登记不变）；注册表不开口（闸即决策）；闸门工具留门链可重测；
 5. **真板运行**（S3 移交 4——板卡时点）；
 6. **fixit-rate 的解析词汇扩展**（DoD4 的 0.238 测量缺口——prose fix-it 面）。
 
