@@ -38,6 +38,8 @@
 # CoreLang theorem machine-check recipe (12 plan S4-15).
 # Twenty-seven gates since S4-16 (2026-12-14): orphan-gate (27) - the
 # LS-24 / #[orphan] trigger gate (12 plan S4-16).
+# Twenty-eight gates since S4-17 (2026-12-14): hil-check (28) - the
+# real-board preparation face (12 plan S4-17).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -72,3 +74,4 @@ python tools/bilingual-check
 python tools/contract-prop selftest
 python tools/theorem-check selftest
 python tools/orphan-gate selftest
+python tools/hil-check selftest
