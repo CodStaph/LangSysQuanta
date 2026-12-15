@@ -15,12 +15,12 @@ L1 规范冻结候选 = 下列文件的内容。**不包含**实现（`bootstrap
 <!-- freeze-hash:begin -->
 ```text
 a781e19bb2e81571e6eee4275656dddeaa261887d1a1c56deac39a2330575788  spec/f0.md
-25563be72322e51a79c691770e4d54bd9860cbc84c8aa27ecab56f7f8155a232  spec/semantics.md
+0cca736f0fa652d5f977fd4d42fd86548ae9c578fc1a524cc06bd7f11f1cdda7  spec/semantics.md
 283f8f50164a004ec533042026a0240d93bd160a0d19e5874af41ee723673560  spec/modes.md
 6a9024a1f392c1d0a3075501bb0b8f1a64310c6e37cd17ce1275a6047049925b  spec/effects.md
 c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-context.md
 5bc6f797d524a71dfca056d2438ed0403f127c2f0c6d3a61424bb20e461c62d8  spec/diagnostics.md
-8f06eb8497f888e6c9516ae41ca0fe9ad138b3b8b5e2c97e602d871f66c565f5  spec/feature-coverage.md
+6f7ccd5aee85ce64eea0ee99ba039fd397fa9a7c00300cdaaf5458242ed1e393  spec/feature-coverage.md
 65d76c80ff03e8133fe0ae464effdb6549cd2eae31f8094032175166e7f2a375  spec/static-gap-boundary.md
 51fc7a1f9933420394a1eec0aae7bd07b52f94a651aed574d08de49e70bd2c3b  spec/diagnostic-schema.md
 2ed09bbdfd1f649e4a9014e96eedb68d49046d6fe59e0e0dc937e469917a4d41  spec/elaboration.md
@@ -126,6 +126,8 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | 变更记录追加 | 2026-12-11 SD9 调度器试金石（**任务号 SD9**，08 §1 后续面；实现提交 `ccf3026`；批次报告 [`../results/SD9-scheduler-pilot.md`](../results/SD9-scheduler-pilot.md)——任务号经 REQ-registry REQ-307 承接任务列＋「任务号」标记在册）：单线程协作式 round-robin 调度试点（任务表＋就绪环＋`while` 主循环派发链）；解释器控制流缺口两处修复（`while` 块尾求值——此前循环体静默不跑；`if/else` 分支——此前 else-if 链静默落空，差分 agree 84→88）；语料 `dossiers/scheduler/` 试点对＋conformance 负例 `E-LS-MOVE-scheduler-dispatch-after-move.ls`＋Rust 参照 `rust-ref/21-scheduler.rs`（#21 试金石，零 unsafe——**六面试金石全齐**）；`tests/conformance/README.md` 计数随行（reject 48→49）——conformance-README SCOPE 条目指纹随行重生成（SCOPE 计数 37 不变） |
 | 变更记录追加 | 2026-12-11 SD4 P-B 无锁队列试点（**任务号 SD4**，08 §1；实现提交 `ba3fffa`；批次报告 [`../results/SD4-lockfree-pilot.md`](../results/SD4-lockfree-pilot.md)——任务号经 REQ-registry REQ-004 承接任务列在册）：解释器原子面（`Value::Atomic` 共享可变单元格＋RMW 返旧值＋`Atomic.new` 双引擎）＋赋值表达式 soundness 实修（此前静默吞 store）＋SPSC 环 FIFO 校验返回 0；语料 `dossiers/lockfree/` 试点对＋conformance 负例 `E-LS-RACE-lockfree-plain-access.ls`＋Rust 参照 `rust-ref/lockfree.rs`（#17 试金石，unsafe-surface 种类 0）；差分零分歧（agree 70→74） |
 | 变更记录追加 | 2026-12-16 S5-1：SCOPE 计数不变（41）——`tools/trailer-check` 与 `tools/dag-check` 的 `PLANS` 列表接入 `13-S5-执行计划.md`（S5 任务宇宙——S5-1..S5-12，与 S1/S2/S3/S4 计划同任务宇宙类；计划文档本体仍留工作区读取）；两工具指纹随行重生成；`lean/LSys/CoreLang.lean` 定理全量接线与 `lean/check.sh` CoreLang 模块入库（非冻结类，实现面）；`results/S5-1-theorem-core.md` 为核验报告（不入冻结清单） |
+
+| 变更记录追加 | 2026-12-16 S5-2：SCOPE 计数不变（41）——`spec/semantics.md`（§4.2 S5-2 落地注记；§5.2 缺口 H-LS-3 已闭合；§5.4 T4e 行；§8 H-LS-3 行）与 `spec/feature-coverage.md`（T4e 行证据＋§7 变更记录）登记线程域 `H-LS-3` Protocol→Enforced：`lean/LSys/CoreLang.lean` `traceInv` 改接 T4e `hb` oracle＋`Steps` 归纳修正＋`inv_no_race`/`steps_inv`/`well_typed_trace_race_free`/`raceB_false_of_inv`/`steps_raceB_false` 机器核验（0 sorry/0 sorryAx；公理 `[Classical.choice, propext, Quot.sound]`）；两冻结指纹随行重生成；报告 `results/S5-2-thread-theorem.md` 不入冻结清单 |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
