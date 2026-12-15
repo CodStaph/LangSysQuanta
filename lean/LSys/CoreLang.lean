@@ -29,6 +29,15 @@ refused to elaborate it):
   3. `withLock` never added the holder to `c.locks` (the lock tracking
      dynamics never engaged - guarded ops were unreachable).
 All three are fixed below; the fixes are marked [S5-1].
+
+S5-2 (thread-domain data-race freedom, H-LS-3 Protocol→Enforced): the
+emitted trace is now tied directly to the T4e oracle `hb` (instead of the
+ungrounded inductive `HB`), and the terminal theorem
+`well_typed_trace_race_free` composes `inv_preserved` with `Steps` and
+`Threads.no_race_if_ordered`: every well-typed execution (R6 atomic cells /
+R8 spawn-join boundaries) reaches only traces with `¬ Race` (UB-5 absent);
+`raceB_false_of_inv` / `steps_raceB_false` give the executable detector
+corollary.
 -/
 
 open LSys
@@ -224,7 +233,8 @@ def ok (c : Cfg) : Bool :=
 /-- The trace invariant: every conflicting pair is double-atomic or
     happens-before ordered. -/
 def traceInv (es : List Event) : Prop :=
-  ∀ a, a ∈ es → ∀ b, b ∈ es → conflict a b → atomicPair a b ∨ HB es a b ∨ HB es b a
+  ∀ a, a ∈ es → ∀ b, b ∈ es → conflict a b = true →
+    atomicPair a b = true ∨ hb es a b = true ∨ hb es b a = true
 
 /-- Mode consistency: every event's atomic flag matches its loc's cell
     mode (the mode never changes - the atomic/guarded split is static). -/
@@ -303,14 +313,15 @@ def inv (c : Cfg) : Prop :=
   ok c ∧ traceInv c.trace ∧ modeConsistent c.cells c.trace ∧
   lockOK c.cells c.trace c.locks ∧ syncLocReads c ∧ posOK c
 
-/-- The CoreLang race pair (Prop-level). -/
+/-- The CoreLang race pair (Prop-level, tied to the Threads.hb oracle). -/
 def racePairC (es : List Event) (a b : Event) : Prop :=
-  conflict a b ∧ ¬atomicPair a b ∧ ¬HB es a b ∧ ¬HB es b a
+  conflict a b = true ∧ atomicPair a b = false ∧
+  hb es a b = false ∧ hb es b a = false
 
 /-- Multi-step reduction. -/
 inductive Steps : Cfg → Cfg → Prop where
   | refl : Steps c c
-  | prep : stepFn c = some c' → Steps c c' → Steps c c''
+  | prep : stepFn c = some c' → Steps c' c'' → Steps c c''
 /-- A Bool equation from a negation (the BEq bridge, by Nat induction). -/
 theorem beq_false_of_ne {a b : Nat} (h : ¬(a = b)) : (a == b) = false := by
   induction a generalizing b with
@@ -2685,24 +2696,137 @@ theorem atomicPair_of_eq_or_true {a b : Event} (hatom : a.atomic = b.atomic)
     rw [ha, hb]
     rfl
 
+theorem hbStepC_eq_hbStep (a b : Event) : hbStepC a b = hbStep a b := rfl
+
+theorem hbStep_of_programBefore {a b : Event} (h : programBefore a b = true) :
+    hbStep a b = true := by
+  unfold hbStep
+  rw [h]
+  rfl
+
+theorem hbStep_of_syncEdge {a b : Event} (h : syncEdge a b = true) :
+    hbStep a b = true := by
+  unfold hbStep
+  rw [h]
+  simp
+
+theorem hbFuel_of_step_mem (fuel : Nat) (es : List Event) (a c b : Event)
+    (hstep : hbStep a c = true) (hc : c ∈ es)
+    (hrec : hbFuel fuel es c b = true) :
+    hbFuel (fuel + 1) es a b = true := by
+  unfold hbFuel
+  cases hsb : hbStep a b with
+  | true => rfl
+  | false =>
+    simp only [hsb, Bool.false_or]
+    apply any_eq_true.mpr
+    exact ⟨c, hc, by simp [hstep, hrec]⟩
+
+theorem hbFuel_le (f g : Nat) (es : List Event) (a b : Event)
+    (hfg : f ≤ g) (h : hbFuel f es a b = true) : hbFuel g es a b = true := by
+  induction f generalizing g a b with
+  | zero => simp [hbFuel] at h
+  | succ f ih =>
+    cases g with
+    | zero => cases hfg
+    | succ g =>
+      have hfg' : f ≤ g := Nat.le_of_succ_le_succ hfg
+      unfold hbFuel at h ⊢
+      cases hsb : hbStep a b with
+      | true => simp [hsb]
+      | false =>
+        simp only [hsb, Bool.false_or] at h ⊢
+        cases any_eq_true.mp h with
+        | intro c rest =>
+          cases rest with
+          | intro hmem hc =>
+            simp only [Bool.and_eq_true] at hc
+            have hrec := ih g c b hfg' hc.2
+            apply any_eq_true.mpr
+            exact ⟨c, hmem, by simp [hc.1, hrec]⟩
+
+theorem hbFuel_mono (f g : Nat) (es es' : List Event) (a b : Event)
+    (hsub : ∀ x, x ∈ es → x ∈ es')
+    (hfg : f ≤ g) (h : hbFuel f es a b = true) : hbFuel g es' a b = true := by
+  induction f generalizing g es es' a b with
+  | zero => simp [hbFuel] at h
+  | succ f ih =>
+    cases g with
+    | zero => cases hfg
+    | succ g =>
+      have hfg' : f ≤ g := Nat.le_of_succ_le_succ hfg
+      unfold hbFuel at h ⊢
+      cases hsb : hbStep a b with
+      | true => simp [hsb]
+      | false =>
+        simp only [hsb, Bool.false_or] at h ⊢
+        cases any_eq_true.mp h with
+        | intro c rest =>
+          cases rest with
+          | intro hmem hc =>
+            simp only [Bool.and_eq_true] at hc
+            have hrec := ih g es es' c b hsub hfg' hc.2
+            apply any_eq_true.mpr
+            exact ⟨c, hsub c hmem, by simp [hc.1, hrec]⟩
+
+theorem hb_mono_append (es extra : List Event) (a b : Event)
+    (h : hb es a b = true) : hb (es ++ extra) a b = true := by
+  unfold hb at h ⊢
+  rw [List.length_append]
+  apply hbFuel_mono (List.length es + 1)
+    (List.length es + List.length extra + 1) es (es ++ extra) a b
+  · intro x hx
+    exact mem_append_left hx
+  · exact Nat.add_le_add_right
+      (Nat.le_add_right (List.length es) (List.length extra)) 1
+  · exact h
+
+theorem length_ge_two_of_two_ne_mem {α : Type} {l : List α} {x y : α}
+    (hx : x ∈ l) (hy : y ∈ l) (hne : x ≠ y) : 2 ≤ l.length := by
+  cases l with
+  | nil => cases hx
+  | cons a rest =>
+    cases rest with
+    | nil =>
+      cases hx with
+      | head =>
+        cases hy with
+        | head => exact absurd rfl hne
+        | tail _ h => cases h
+      | tail _ h => cases h
+    | cons b rest2 =>
+      exact Nat.le_add_left 2 rest2.length
+
+theorem hb_of_three (es : List Event) (a x y b : Event)
+    (hax : hbStep a x = true) (hxy : hbStep x y = true) (hyb : hbStep y b = true)
+    (hx : x ∈ es) (hy : y ∈ es) (hlen : 3 ≤ es.length + 1) :
+    hb es a b = true := by
+  have h1 : hbFuel 1 es y b = true := by
+    unfold hbFuel
+    simp [hyb]
+  have h2 : hbFuel 2 es x b = true := hbFuel_of_step_mem 1 es x y b hxy hy h1
+  have h3 : hbFuel 3 es a b = true := hbFuel_of_step_mem 2 es a x b hax hx h2
+  unfold hb
+  exact hbFuel_le 3 (es.length + 1) es a b hlen h3
+
 theorem new_guarded_trace (cells : List (Loc × Nat × Bool × Option Loc))
     (locks : List (Loc × Nat)) (es : List Event) (e b : Event) (lk : Loc)
     (hpos : ∀ x, x ∈ es → x.pos < posOf es x.tid)
     (hepos : e.pos = posOf es e.tid)
-    (hb : b ∈ es)
+    (hb_old : b ∈ es)
     (hmode : modeConsistent cells (es ++ [e]))
     (hlock : lockOK cells (es ++ [e]) locks)
     (hguard : cellGuard cells e.loc = some lk)
     (he_atomic : e.atomic = false)
     (hconf : conflict e b = true) :
-    atomicPair e b = true ∨ HB (es ++ [e]) e b ∨ HB (es ++ [e]) b e := by
+    atomicPair e b = true ∨ hb (es ++ [e]) e b = true ∨ hb (es ++ [e]) b e = true := by
   have hc := hconf
   unfold conflict at hc
   simp [Bool.and_eq_true] at hc
   have hloc : e.loc = b.loc := hc.1.1
   have htidne : ¬(e.tid = b.tid) := hc.2
   have he_mem : e ∈ es ++ [e] := mem_append_right (l := es) (List.Mem.head ([] : List Event))
-  have hb_mem : b ∈ es ++ [e] := mem_append_left hb
+  have hb_mem : b ∈ es ++ [e] := mem_append_left hb_old
   have hmode_e := hmode e he_mem
   have hmode_b := hmode b hb_mem
   have hb_atomic : b.atomic = false := by
@@ -2775,11 +2899,26 @@ theorem new_guarded_trace (cells : List (Loc × Nat × Bool × Option Loc))
               have htidRel := hr.2.1
               have hsyncRel := hr.2.2.1
               have hpo_b_rel := hr.2.2.2
-              have hstep1 : hbStepC b rel_b = true := hbStepC_of_programBefore hpo_b_rel
-              have hstep2 : hbStepC rel_b acq_e = true :=
-                hbStepC_of_syncEdge (syncEdge_of_rel_acq rel_b acq_e lk hsyncRel hsyncAcq_e)
-              have hstep3 : hbStepC acq_e e = true := hbStepC_of_programBefore hpoAcq_e
-              exact Or.inr (Or.inr (HB.step hstep1 (HB.step hstep2 (HB.step hstep3 HB.refl))))
+              have hmemRelEs : rel_b ∈ es ++ [e] :=
+                (lockSyncs_mem_iff (es ++ [e]) lk rel_b).1 hmemRel |>.1
+              have hmemAcqEs : acq_e ∈ es ++ [e] :=
+                (lockSyncs_mem_iff (es ++ [e]) lk acq_e).1 hmemAcq_e |>.1
+              have hneSync : rel_b ≠ acq_e := by
+                intro heq
+                rw [heq] at hsyncRel
+                have hbad : Sync.rel lk = Sync.acq lk := by
+                  rw [← hsyncRel, hsyncAcq_e]
+                cases hbad
+              have hlen : 3 ≤ (es ++ [e]).length + 1 := by
+                have h2 : 2 ≤ (es ++ [e]).length :=
+                  length_ge_two_of_two_ne_mem hmemRelEs hmemAcqEs hneSync
+                exact Nat.succ_le_succ h2
+              have hstep1 : hbStep b rel_b = true := hbStep_of_programBefore hpo_b_rel
+              have hstep2 : hbStep rel_b acq_e = true :=
+                hbStep_of_syncEdge (syncEdge_of_rel_acq rel_b acq_e lk hsyncRel hsyncAcq_e)
+              have hstep3 : hbStep acq_e e = true := hbStep_of_programBefore hpoAcq_e
+              exact Or.inr (Or.inr (hb_of_three (es ++ [e]) b rel_b acq_e e
+                hstep1 hstep2 hstep3 hmemRelEs hmemAcqEs hlen))
           | inr hacq_b =>
             cases hacq_b with
             | intro acq_b' hbA =>
@@ -2810,8 +2949,8 @@ theorem traceInv_append_atomic (cells : List (Loc × Nat × Bool × Option Loc))
       | inl hp => exact Or.inl hp
       | inr hrest =>
         cases hrest with
-        | inl h => exact Or.inr (Or.inl (HB_mono es (es ++ [e]) a b h))
-        | inr h => exact Or.inr (Or.inr (HB_mono es (es ++ [e]) b a h))
+        | inl h => exact Or.inr (Or.inl (hb_mono_append es [e] a b h))
+        | inr h => exact Or.inr (Or.inr (hb_mono_append es [e] b a h))
     | inr hbNew =>
       have hbEq := mem_singleton_iff hbNew
       have hc := hconf
@@ -2877,8 +3016,8 @@ theorem traceInv_append_guarded (cells : List (Loc × Nat × Bool × Option Loc)
       | inl hp => exact Or.inl hp
       | inr hrest =>
         cases hrest with
-        | inl h => exact Or.inr (Or.inl (HB_mono es (es ++ [e]) a b h))
-        | inr h => exact Or.inr (Or.inr (HB_mono es (es ++ [e]) b a h))
+        | inl h => exact Or.inr (Or.inl (hb_mono_append es [e] a b h))
+        | inr h => exact Or.inr (Or.inr (hb_mono_append es [e] b a h))
     | inr hbNew =>
       have hbEq := mem_singleton_iff hbNew
       rw [hbEq]
@@ -2927,8 +3066,8 @@ theorem traceInv_append_sync (es extra : List Event) (sl : Loc)
       | inl hp => exact Or.inl hp
       | inr hrest =>
         cases hrest with
-        | inl h => exact Or.inr (Or.inl (HB_mono es (es ++ extra) a b h))
-        | inr h => exact Or.inr (Or.inr (HB_mono es (es ++ extra) b a h))
+        | inl h => exact Or.inr (Or.inl (hb_mono_append es extra a b h))
+        | inr h => exact Or.inr (Or.inr (hb_mono_append es extra b a h))
     | inr hbNew =>
       have hc := hconf
       unfold conflict at hc
@@ -3135,5 +3274,47 @@ theorem inv_preserved (c c' : Cfg) :
     lockOK_step c c' hlock hok hpos hstep,
     syncLocReads_step c c' hreads hok hstep,
     posOK_step c c' hpos hstep⟩
+
+
+/-- [S5-2 / H-LS-3] The CoreLang invariant entails the T4e race-free trace
+    property (UB-5): every conflicting pair is double-atomic or
+    happens-before ordered, so the emitted trace machine has no `Race`. -/
+theorem inv_no_race (c : Cfg) (h : inv c) :
+    ¬ Race { events := c.trace } := by
+  apply no_race_if_ordered
+  intro a b ha hb hconf
+  exact h.2.1 a ha b hb hconf
+
+/-- [S5-2] Invariant preservation over multi-step reduction (`Steps`). -/
+theorem steps_inv (c c' : Cfg) (hs : Steps c c') :
+    inv c → inv c' := by
+  induction hs with
+  | refl => intro hi; exact hi
+  | prep hstep htail ih =>
+    intro hi
+    exact ih (inv_preserved _ _ hi hstep)
+
+/-- [S5-2 / H-LS-3 Protocol→Enforced] The thread-domain data-race-freedom
+    theorem: every well-typed CoreLang execution (R6/R8 typing discipline,
+    `inv c`) reaches only race-free traces under the T4e event/interleaving
+    model (`Race` = UB-5 on the emitted trace). -/
+theorem well_typed_trace_race_free (c c' : Cfg) (hs : Steps c c') (hi : inv c) :
+    ¬ Race { events := c'.trace } :=
+  inv_no_race c' (steps_inv c c' hs hi)
+
+/-- [S5-2] Executable detector corollary: a well-typed current trace has
+    `raceB = false`. -/
+theorem raceB_false_of_inv (c : Cfg) (h : inv c) :
+    raceB { events := c.trace } = false := by
+  cases hbval : raceB { events := c.trace } with
+  | false => rfl
+  | true =>
+    have hrace : Race { events := c.trace } := (raceB_iff_race _).1 hbval
+    exact absurd hrace (inv_no_race c h)
+
+/-- [S5-2] Executable detector corollary over multi-step execution. -/
+theorem steps_raceB_false (c c' : Cfg) (hs : Steps c c') (hi : inv c) :
+    raceB { events := c'.trace } = false :=
+  raceB_false_of_inv c' (steps_inv c c' hs hi)
 
 end CoreLang

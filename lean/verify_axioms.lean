@@ -347,3 +347,8 @@ import LSys.UBCode
 #print axioms CoreLang.syncLocReads_step
 #print axioms CoreLang.posOK_step
 #print axioms CoreLang.inv_preserved
+#print axioms CoreLang.inv_no_race
+#print axioms CoreLang.steps_inv
+#print axioms CoreLang.well_typed_trace_race_free
+#print axioms CoreLang.raceB_false_of_inv
+#print axioms CoreLang.steps_raceB_false
