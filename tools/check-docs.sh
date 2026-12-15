@@ -34,6 +34,8 @@
 # bilingual terminology consistency (12 plan S4-11).
 # Twenty-five gates since S4-14 (2026-12-14): contract-prop (25) - the
 # contract property tests (12 plan S4-14).
+# Twenty-six gates since S4-15 (2026-12-14): theorem-check (26) - the
+# CoreLang theorem machine-check recipe (12 plan S4-15).
 #
 # Usage: bash tools/check-docs.sh
 set -euo pipefail
@@ -66,3 +68,4 @@ python tools/build-system
 python tools/unsafe-audit selftest
 python tools/bilingual-check
 python tools/contract-prop selftest
+python tools/theorem-check selftest
