@@ -161,7 +161,7 @@ build_seed() {
                 --exclude=bootstrap/build \
                 --exclude=bootstrap/seed/seed \
                 --exclude=bootstrap/seed/seed.exe \
-                bootstrap
+                bootstrap tests/bench
     ) | (cd "$repo" && tar -xf -)
 
     # This checkout has core.autocrlf=true, but a real Linux CI checkout (and
@@ -202,6 +202,21 @@ PY
         "$(wp "$repo/bootstrap/seed/seed.c")" -o "$(wp "$repo/bootstrap/seed/seed")" ||
         die "cross-compile failed"
     chmod +x "$repo/bootstrap/seed/seed"
+
+    # QEMU_STRUCT_DIFF_ONLY=1: focused struct-field differential (S5-9) -
+    # the guest runs build.sh + struct-diff gate only (sentinel consumed by
+    # guest-run.sh), skipping the full interp/stage1 suites.
+    if [ "${QEMU_STRUCT_DIFF_ONLY:-0}" = "1" ]; then
+        : > "$repo/bootstrap/ci/.struct-diff-only"
+        msg "QEMU_STRUCT_DIFF_ONLY=1: guest will run the struct-diff gate only"
+    fi
+
+    # QEMU_BENCH_ONLY=1: compile the eval corpus with the self-hosted
+    # compiler (S5-9 vocabulary expansion verification).
+    if [ "${QEMU_BENCH_ONLY:-0}" = "1" ]; then
+        : > "$repo/bootstrap/ci/.bench-only"
+        msg "QEMU_BENCH_ONLY=1: guest will compile the bench corpus only"
+    fi
 }
 
 build_initramfs() {

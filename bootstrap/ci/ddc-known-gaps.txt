@@ -37,7 +37,14 @@
 # declaration spans empty). QEMU guest self-diff re-run pending (first
 # re-run with the companion fix alone still showed all 18 divergences;
 # the order fix is the root-cause fix).
+# STATUS (2026-12-04): FIXED (root cause = sl_find/var_find lookup order).
 # All 18 entries cleared; self-diff gate should now report 0 divergences.
+# STATUS (2026-12-16): the pending QEMU guest self-diff re-run is DONE -
+# bootstrap/ci/struct-diff.sh (S5-9 differential surface, 4 struct-field
+# programs: field-write/field-read/interleave + bls structs) gate mode
+# reports 0 divergences: the self-hosted compiler compiles AND executes
+# them identically to the seed-built reference (compile rc + behavior).
+# results/S5-9-struct-diff-surface.md.
 
 
 AI生成
