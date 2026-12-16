@@ -99,7 +99,7 @@
 | REQ-107 | spec/ub.md §1 · UB-7 除零/非法移位 | UB 约束 | — | — | 运行期 oracle：trap＝定义行为（abort） | — | 登记（定义性） |
 | REQ-108 | spec/ub.md §1 · UB-8 null/野指针解引用 | UB 约束 | `E-LS-PROV` | — | RTT v1：null/未分配分配 id（A 线） | lean/LSys/Provenance.lean（T4b）＋S3-4：`ls audit` 证明义务面（`W.align/bounds/live/tag` 站点清单）＋`tools/ls-fuzz` 固定种子语料 | 机械化＋可执行 |
 | REQ-109 | spec/ub.md §1 · UB-9 未对齐访问 | UB 约束 | `E-LS-PROV` | — | RTT v1：misaligned 判定（A 线） | lean/LSys/Provenance.lean（T4b） | 机械化 |
-| REQ-110 | spec/ub.md §1 · UB-10 provenance 违反 | UB 约束 | `E-LS-PROV` | — | RTT v1 A1–A6 访问检查（A 线；spec/ub.md §2） | lean/LSys/Provenance.lean（T4b）＋S3-4：fuzz 语料 `tests/fuzz-corpus/reject/`（35 例） | 机械化＋可执行 |
+| REQ-110 | spec/ub.md §1 · UB-10 provenance 违反 | UB 约束 | `E-LS-PROV` | — | RTT v1 A1–A6 访问检查（A 线；spec/ub.md §2） | lean/LSys/Provenance.lean（T4b）＋S3-4：fuzz 语料 `tests/fuzz-corpus/reject/`（35 例）＋S5-4（2026-12-16）：RTT⊆TB 对齐声明显式公理登记（`TBaccepts`/`rtt_v1_subset_tree_borrows`——`#print axioms` 机器可见，升级路径＝TB 模型移植后真证明） | 机械化＋可执行 |
 | REQ-111 | spec/ub.md §1 · UB-11 MMIO 非volatile | UB 约束 | — | — | 类型固定 volatile＋fence（A 线） | lean/LSys/Mmio.lean（T4b） | 机械化 |
 | REQ-112 | spec/ub.md §1 · UB-12 未定义求值序 | UB 约束 | — | — | 规范求值序：从左到右先求值后调用 | — | 登记（定义性） |
 | REQ-113 | spec/ub.md §1 · UB-13 栈溢出 | UB 约束 | `W-LS-STACK` | dossiers/recursion/accept_stack.ls 等 | dossiers/recursion/reject.ls | dossiers/recursion；lean/LSys/Stack.lean（T4d） | 部分可执行＋机械化 |
