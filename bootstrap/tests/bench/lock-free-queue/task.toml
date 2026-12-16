@@ -1,0 +1,6 @@
+name = "lockfree"
+category = "lock-free-queue"
+loc_target = 2000
+maintenance = "lockfree-mpmc"
+maintenance_kind = "feature: multi-producer"
+mirrors = ["c", "rust"]

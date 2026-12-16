@@ -1,0 +1,5 @@
+name = "csv-parser-escape"
+category = "parser"
+loc_target = 2000
+maintenance_kind = "feature: escape handling"
+mirrors = ["c", "rust"]

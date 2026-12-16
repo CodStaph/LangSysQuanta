@@ -1,0 +1,5 @@
+name = "scheduler-priority"
+category = "scheduler"
+loc_target = 2000
+maintenance_kind = "feature: priority preemption"
+mirrors = ["c", "rust"]

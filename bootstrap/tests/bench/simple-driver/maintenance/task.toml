@@ -1,0 +1,5 @@
+name = "interrupt-dma"
+category = "simple-driver"
+loc_target = 2000
+maintenance_kind = "feature: DMA transfer"
+mirrors = ["c", "rust"]
