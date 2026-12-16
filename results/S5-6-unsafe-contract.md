@@ -1,5 +1,7 @@
 # S5-6 — unsafe 契约局部义务五面收口
 
+> commit：`1c35e42`（G5-07 证据绑定——S5-6 实现面〔LSys.Init.lean〕提交）。
+
 **日期**：2026-12-16 · **性质**：机器核（Lean 4.6.0 本地构建；`check.sh` PASS，零 sorry/sorryAx）·
 **决策 6 直裁**：只做五面（对齐/别名/provenance/初始化/长度）；`H-LS-4` 块内深层维持
 `Out-of-scope`；`HonorsVolatile`/`HonorsNounwind`/`Witness` 三显式信任的形式化边界在册。

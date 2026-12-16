@@ -1,5 +1,7 @@
 # S5-7 — 片段 PCC（线性算术可判定片段）
 
+> commit：`331de2b`（G5-07 证据绑定——S5-7 实现面〔LSys.PCC.lean＋tools/pcc-fragment〕提交）。
+
 **日期**：2026-12-16 · **性质**：机器核（Lean 4.6.0 本地构建；`check.sh` PASS，零 sorry/sorryAx）＋
 Python oracle（`tools/pcc-fragment`，stdlib 实现）· **决策 3 直裁**：线性算术片段先行＋
 region 约束（可判定）随批；扩面以「不可判定比例实测 < 50%」为闸（LS-18 收缩线）。

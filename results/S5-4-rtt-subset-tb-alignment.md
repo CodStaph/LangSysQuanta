@@ -1,5 +1,7 @@
 # S5-4 — RTT⊆TB 对齐声明登记
 
+> commit：`a70a310`（G5-07 证据绑定——S5-4 实现面〔Provenance.lean 对齐声明登记〕提交）。
+
 **日期**：2026-12-16 · **性质**：声明登记（`spec/` 侧对齐声明 + Lean 侧登记 + 公理审计）·
 **机器状态**：`LSys.rtt_v1_subset_tree_borrows` 与 `LSys.rtt_v1_subset_tree_borrows_registered`
 编译通过（`check.sh` PASS）· 公理审计如实携带声明自身（见 §3）。

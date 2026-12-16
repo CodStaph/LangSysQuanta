@@ -1,5 +1,7 @@
 # S5-5 — Region / 别名 / recover soundness（机器核）
 
+> commit：`7a53370`（G5-07 证据绑定——S5-5 实现面〔LSys.Region.lean〕提交）。
+
 **日期**：2026-12-16 · **性质**：机器核（Lean 4.6.0 本地构建；`check.sh` PASS）· **公理基（如实披露）**：核内对开放等式的 case 分析用 `by_cases`，其引擎为 Lean 标准公理 `Classical.choice`；审计（`verify_axioms.lean`）对核定理报告
 `[Classical.choice, propext, Quot.sound]`——标准 case-analysis 公理集，非用户声明公理。无 `sorry`/`admit`（check.sh grep 验证）。
 
