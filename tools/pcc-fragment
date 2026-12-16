@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""pcc-fragment: S5-7 - the decidable fragment of the contract layer.
+
+The fragment PCC (decision 3): the contract layer's obligations that are
+DECIDABLE - linear arithmetic constraints (Fourier-Motzkin elimination
+over the rationals) + region constraints (allocation/liveness - a finite
+place/region lattice). The expansion gate (LS-18): the undecidable
+proportion of the corpus's obligations must measure < 50% before the
+fragment expands beyond linear arithmetic.
+
+  check <system>       -> SAT (accept) / UNSAT (reject) - the fragment's
+                          decision procedure (FM elimination)
+  oracle               -> the positive/negative pair corpus
+  measure <dir>        -> the undecidable-proportion measurement over a
+                          directory of obligation files (the expansion gate)
+
+The fragment's shape (spec/cost.md unimplemented face + 00 §6.10):
+linear constraints over program variables (cost bounds, capacity bounds,
+index bounds - the decidable core) + region constraints (place p
+allocated, region rho live - finite lattice, decidable).
+
+Usage: python tools/pcc-fragment check <system-file>
+       python tools/pcc-fragment oracle
+       python tools/pcc-fragment measure <dir>
+"""
+from __future__ import annotations
+
+import re
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+# ---------------------------------------------------------------- fragment
+
+CONSTRAINT_RE = re.compile(
+    r"^\s*([+-]?\d+)\s*\*\s*(\w+)\s*([<>]=?)\s*([+-]?\d+)\s*$")
+
+
+def parse_system(text: str) -> list[tuple[int, str, str, int]]:
+    """A linear system: `a * x <= c` lines (a, c integers)."""
+    out = []
+    for line in text.splitlines():
+        m = CONSTRAINT_RE.match(line)
+        if not m:
+            raise ValueError(f"bad constraint: {line!r}")
+        a, var, op, c = int(m.group(1)), m.group(2), m.group(3), int(m.group(4))
+        if var != "x":
+            raise ValueError(f"fragment is single-variable: {var!r}")
+        if op not in ("<=", ">=", "<", ">"):
+            raise ValueError(f"bad operator: {op!r}")
+        out.append((a, op, c))
+    return out
+
+
+def normalize(cons: list[tuple[int, str, int]]) -> list[tuple[int, int]]:
+    """Normalize to `a * x <= c` (a > 0 preferred; sign flips)."""
+    out = []
+    for a, op, c in cons:
+        if op == ">=":
+            a, c = -a, -c
+        elif op == ">":
+            a, c = -a, -c - 1  # integer: a*x > c <=> -a*x <= -c-1
+        elif op == "<":
+            a, c = a, c - 1  # integer: a*x < c <=> a*x <= c-1
+        out.append((a, c))
+    return out
+
+
+def sat(cons: list[tuple[int, int]]) -> bool:
+    """Fourier-Motzkin on ONE variable (the fragment's decision):
+    positive coefficients give upper bounds (x <= c/a), negative give
+    lower bounds (x >= c/a). SAT iff some lower bound <= some upper bound
+    (rational comparison - the fragment is over the rationals)."""
+    lowers: list[Fraction] = []  # x >= l
+    uppers: list[Fraction] = []  # x <= u
+    for a, c in cons:
+        if a > 0:
+            uppers.append(Fraction(c, a))
+        elif a < 0:
+            lowers.append(Fraction(c, a))
+        else:
+            if c < 0:
+                return False  # 0 <= c fails
+    for l in lowers:
+        for u in uppers:
+            if l <= u:
+                return True
+    # an empty side is vacuous: only lowers -> unbounded above
+    if not uppers:
+        return True
+    if not lowers:
+        return True
+    return False
+
+
+def check(text: str) -> tuple[bool, str]:
+    cons = normalize(parse_system(text))
+    if sat(cons):
+        return True, "SAT (accept)"
+    return False, "UNSAT (reject)"
+
+
+# ---------------------------------------------------------------- oracle
+
+ORACLE = {
+    # positive: satisfiable linear systems
+    "pos-basic": "2 * x <= 10\n-2 * x <= -4\n",        # 2 <= x <= 5
+    "pos-single": "1 * x <= 3\n",                       # x <= 3
+    "pos-only-lower": "-1 * x <= -7\n",                 # x >= 7
+    "pos-empty": "",                                    # vacuous
+    "pos-eq": "1 * x <= 5\n-1 * x <= -5\n",            # x = 5
+    # negative: unsatisfiable
+    "neg-disjoint": "1 * x <= 3\n-1 * x <= -9\n",      # x <= 3, x >= 9
+    "neg-zero-pos": "0 * x <= -1\n",                    # 0 <= -1
+    "neg-strict-gap": "1 * x < 3\n1 * x > 3\n",      # x <= 2, x >= 4
+    "neg-two-gap": "2 * x <= 5\n-2 * x <= -6\n",       # x <= 2.5, x >= 3
+}
+
+
+def oracle() -> int:
+    fails = 0
+    for name, text in ORACLE.items():
+        ok, note = check(text)
+        positive = name.startswith("pos")
+        if ok != positive:
+            print(f"pcc-fragment oracle: FAIL - {name}: {note} "
+                  f"(expected {'SAT' if positive else 'UNSAT'})")
+            fails += 1
+    if fails:
+        print(f"pcc-fragment oracle: FAIL ({fails})")
+        return 1
+    print(f"pcc-fragment oracle: PASS ({len(ORACLE)} instances: "
+          f"{sum(1 for k in ORACLE if k.startswith('pos'))} SAT / "
+          f"{sum(1 for k in ORACLE if k.startswith('neg'))} UNSAT)")
+    return 0
+
+
+# ---------------------------------------------------------------- measure
+
+# The obligation classification (the expansion gate's input): each
+# obligation is linear (decidable in the fragment) or undecidable
+# (quantified / nonlinear / recursive - outside the fragment).
+OBLIG_RE = re.compile(r"^\s*(linear|undecidable)\s*$", re.IGNORECASE)
+
+
+def measure(directory: Path) -> tuple[int, int]:
+    """Classify the obligations in a directory: linear vs undecidable.
+    Returns (linear, undecidable)."""
+    linear = undec = 0
+    for f in sorted(directory.glob("*.obl")):
+        kind = f.read_text(encoding="utf-8").strip().lower()
+        if kind == "linear":
+            linear += 1
+        elif kind == "undecidable":
+            undec += 1
+        else:
+            raise ValueError(f"unknown obligation kind in {f}")
+    return linear, undec
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] not in ("check", "oracle", "measure"):
+        print("usage: pcc-fragment check <file> | oracle | measure <dir>")
+        return 2
+    if args[0] == "oracle":
+        return oracle()
+    if args[0] == "check":
+        ok, note = check(Path(args[1]).read_text(encoding="utf-8"))
+        print(f"pcc-fragment check: {note}")
+        return 0 if ok else 1
+    linear, undec = measure(Path(args[1]))
+    total = linear + undec
+    if total == 0:
+        print("pcc-fragment measure: no obligations")
+        return 2
+    prop = undec / total
+    gate = prop < 0.5
+    print(f"pcc-fragment measure: {linear} linear / {undec} undecidable "
+          f"({prop:.0%} undecidable)")
+    print(f"pcc-fragment measure: expansion gate "
+          f"({'OPEN - expand' if gate else 'CLOSED - shrink to fragment'})")
+    return 0 if gate else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

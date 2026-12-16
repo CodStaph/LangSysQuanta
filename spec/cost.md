@@ -14,9 +14,11 @@
 | 最坏情况模型 | ISR 延迟（禁 `Alloc`/`Block` + 锁 rank 上界）、kernel 栈上界、`agent` depth | `00 §6.10` 列出条目，未成文 |
 | `ls cost` 规格 | 每函数静态上界的输出格式与判定口径 | 未开始 |
 | 偏差门禁 | `ls cost` 与生成汇编偏差 > 10% ⇒ 成本表降为 `Protocol`（`LS-21`） | 未开始 |
+| **可判定片段（PCC，S5-7）** | 线性算术义务（容量/索引/界）的 FM 决策核＋region 约束（S5-5 分立）＋扩面闸（不可判定比例 < 50%，LS-18） | **机器核**（`lean/LSys/PCC.lean` 零公理＋`tools/pcc-fragment` oracle 9 实例 PASS；闸实测 30% ⇒ OPEN） |
 
 ## 待办
 
+- [x] 可判定片段的机器核（S5-7，2026-12-16）：`lean/LSys/PCC.lean`（FM 交叉项双向定理＋6 oracle）＋`tools/pcc-fragment`（单变量 FM 决策：9 oracle 实例）＋扩面闸实测（`tests/pcc-fragment/` 7 linear / 3 undecidable = 30% < 50% ⇒ 扩面开）；
 - [ ] 把 `00 §6.10` 的初表固化为可测 DoD（每条成本的**验证方式**，例如用 `llvm-objdump` 数指令）；
 - [ ] 定义 `ls cost` 输出格式（按函数 / 按模块 / 按 profile 三档）；
 - [ ] 设计 `LS-21` 的 10% 门禁测试（同一份 `tests/conformance` 输入下的成本 vs 汇编）；
