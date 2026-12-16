@@ -4800,8 +4800,11 @@ impl Checker {
                     );
                 }
                 if let Some(info) = ctx.lookup(name) {
-                    // M-5: check definite-assignment
-                    if !info.init {
+                    // M-5: check definite-assignment (struct types zero-init)
+                    let is_struct = matches!(&info.ty,
+                        Ty::Named(n, _)
+                        if self.structs.contains_key(n));
+                    if !info.init && !is_struct {
                         self.error(
                             "E-LS-INIT",
                             expr.span,

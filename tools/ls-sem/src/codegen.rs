@@ -539,8 +539,23 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool) {
     match stmt {
         Let { name, ty, init, .. } => {
             let ct = match ty {
+                // an explicit struct type: emit `struct Name` not intptr_t
+                Some(t) => {
+                    if let frontend::Ty::Path { segments, .. } = t {
+                        if let Some(name) = segments.first() {
+                            if structs.contains_key(name) {
+                                format!("struct {}", name)
+                            } else {
+                                c_type(t, hosted)
+                            }
+                        } else {
+                            c_type(t, hosted)
+                        }
+                    } else {
+                        c_type(t, hosted)
+                    }
+                }
                 // an inferred Atomic.new init is a shared cell
-                Some(t) => c_type(t, hosted),
                 None => {
                     // infer: Atomic.new -> a shared cell; a struct
                     // class ctor -> the struct; else intptr_t
@@ -579,7 +594,14 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool) {
             let init_c = init
                 .as_ref()
                 .map(|e| emit_expr(e, structs))
-                .unwrap_or_else(|| "0".to_string());
+                .unwrap_or_else(|| {
+                    // struct types zero-init; scalars default to 0
+                    if ct.starts_with("struct ") {
+                        "{0}".to_string()
+                    } else {
+                        "0".to_string()
+                    }
+                });
             buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
         }
         ExprStmt(expr, _, _) => {
