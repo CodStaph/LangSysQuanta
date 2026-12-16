@@ -77,6 +77,13 @@ compiler_version + target.triple + target.cpu + float/atomics
 5. CI 用 `ls build --repro` + `diffoscope`（或哈希比较）验证；
 6. 依赖版本由 lockfile 固定；网络访问不进入构建（vendoring）。
 
+> **S5-8 落地（2026-12-16，构建回滚面）**：`tools/build-system` 第四面——两次构建
+> 仅 `SOURCE_DATE_EPOCH` 不同（315532800 / 1893456000）⇒ 产物逐位相同（sha256＋cmp
+> 双通道；diffoscope 本机缺席——同 `tools/repro-check` 惯例的哈希回退）；构建回滚
+> 先行（决策 7 直裁），**镜像回滚不动**（`image.md`／D28 已冻——本面只保构建产物
+> 的可复现性）；首跑发现并修复输入文件名泄漏进 ELF 的假差异（固定文件名后仅
+> SOURCE_DATE_EPOCH 不同——该面守护未来时间戳泄漏）。证据：`results/S5-8-reproducible-toolchain.md`。
+
 ---
 
 ## 4. SVD / bindgen / gen

@@ -9,12 +9,19 @@ The build system's faces:
      documented gap - libFuzzer is Linux CI)
   3. the fuzz harness compiles (clang -fsyntax-only on dev hosts;
      -fsanitize=fuzzer on Linux CI)
+  4. build rollback (S5-8): two builds under different SOURCE_DATE_EPOCH
+     values are byte-identical (the reproducible-builds property; diffoscope
+     absent on this host - sha256 + cmp fallback, same convention as
+     tools/repro-check; the image rollback stays frozen - D28)
 
 Usage: python tools/build-system     (exit 1 on any face FAIL)
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import shutil
+import struct
 import subprocess
 import sys
 import tomllib
@@ -81,6 +88,62 @@ def main() -> int:
         else:
             print("build-system: ok csv-fuzz.c (clang -fsyntax-only; "
                   "-fsanitize=fuzzer on Linux CI)")
+
+    # face 4: build rollback (S5-8) - SOURCE_DATE_EPOCH-independent byte-identical
+    # builds; diffoscope's substance (the tool itself is absent on this host -
+    # sha256 + cmp fallback, same convention as tools/repro-check).
+    if not shutil.which("clang"):
+        print("build-system: ok build rollback (skipped - no clang on host)")
+    else:
+        binp = ROOT / "tools" / "ls-sem" / "target" / "debug" / "ls-sem.exe"
+        src = ROOT / "tests" / "codegen" / "counter.ls"
+        ld = ROOT / "tests" / "codegen" / "ls.ld"
+        if not binp.is_file() or not src.is_file() or not ld.is_file():
+            print("build-system: FAIL - build rollback inputs missing "
+                  "(ls-sem binary / counter.ls / ls.ld)")
+            fails += 1
+        else:
+            outs = []
+            for epoch in ("315532800", "1893456000"):
+                env = dict(os.environ, SOURCE_DATE_EPOCH=epoch)
+                # fixed input/output names: the only intended difference is
+                # SOURCE_DATE_EPOCH (a leaked input filename would fake a diff)
+                csrc = ROOT / ".temp" / "s58-rollback.c"
+                out = ROOT / ".temp" / ("s58-a.elf" if epoch == "315532800"
+                                       else "s58-b.elf")
+                r1 = subprocess.run([str(binp), "codegen", str(src),
+                                    "--target", "linux"],
+                                   capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", env=env)
+                if r1.returncode != 0:
+                    print(f"build-system: FAIL - build rollback codegen: "
+                          f"{r1.stderr[:120]}")
+                    fails += 1
+                    break
+                csrc.write_text(r1.stdout, encoding="utf-8")
+                r2 = subprocess.run(
+                    ["clang", "-target", "x86_64-unknown-linux-gnu",
+                     "-ffreestanding", "-nostdlib", "-T", str(ld),
+                     "-o", str(out), str(csrc)],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", env=env)
+                if r2.returncode != 0:
+                    print(f"build-system: FAIL - build rollback clang: "
+                          f"{r2.stderr[:200]}")
+                    fails += 1
+                    break
+                outs.append(out)
+            if len(outs) == 2:
+                ha = hashlib.sha256(outs[0].read_bytes()).hexdigest()
+                hb = hashlib.sha256(outs[1].read_bytes()).hexdigest()
+                same = ha == hb and outs[0].read_bytes() == outs[1].read_bytes()
+                if same:
+                    print("build-system: ok build rollback (two SOURCE_DATE_EPOCH "
+                          "builds byte-identical - sha256 + cmp)")
+                else:
+                    print(f"build-system: FAIL - build rollback: artifacts differ "
+                          f"across SOURCE_DATE_EPOCH ({ha[:12]} vs {hb[:12]})")
+                    fails += 1
 
     if fails:
         print(f"build-system: FAIL ({fails} face(s))")
