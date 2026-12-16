@@ -1382,6 +1382,16 @@ borrow mut p as x { abort(k) }   → abort(k)
 > Lean 4.6 机器核验 0 `sorry`/0 `sorryAx`（公理 `[Classical.choice, propext,
 > Quot.sound]` 披露见 `results/S5-2-thread-theorem.md`）。**线程域 `H-LS-3` 升
 > Enforced**；完整 Iris 资源代数仍为长期升级路径。
+>
+> **S5-3 落地（2026-12-16，中断/DMA 域明确降级裁定）**：00 §4.8 义务 4 的降级
+> 出口执行——中断/DMA 域数据竞争自由**明确降级为「可判定模型＋反例搜索」并
+> 登记**：`H-LS-16` 维持 Protocol（当前/目标均 Protocol——降级出口的评审留痕，
+> 非升级）；依据＝义务 4 自带降级口＋Iris 级接线被 Lean 4.6 嵌套 tactic 解析
+> 怪癖实证阻塞（S3/S4-15 隔离测试，见 `results/S4-15-theorem-check.md`）＋事件级
+> 可判定面已闭合（S3-3/S3-5 Irq/Dma 双半 decide 核验——降级不损失既有机械化
+> 成果）；Iris 级升级路径后置（前置：工具链绕行方案成熟＋官方模型就绪；复核点
+> S5-11）。本裁定不是「中断域已证无竞争」——可判定模型＋反例搜索是检测面，
+> 不是定理（`spec/t4-proof.md` 纪律继续适用）；报告 `results/S5-3-irq-domain.md`。
 
 ### 4.3 Provenance（RTT v1，Q5 已关闭）
 
@@ -1449,7 +1459,9 @@ borrow mut p as x { abort(k) }   → abort(k)
 4. 由 1–3，任意两个不同域的访问要么被 `hb` 排序（S16/锁/spawn-join），要么不重叠；
    故无 A4 race。
 
-**缺口**：锁 rank 的传递证明、`cell` 的别名边界（`M-3`）、`Irq`/`Dma`（`H-LS-16`）。
+**缺口**：锁 rank 的传递证明、`cell` 的别名边界（`M-3`）、`Irq`/`Dma`
+（`H-LS-16`——S5-3〔2026-12-16〕明确降级为「可判定模型＋反例搜索」并登记，
+维持 Protocol；Iris 级升级路径后置）。
 线程域 `H-LS-3` 已随 S5-2（2026-12-16）升 **Enforced**——`CoreLang` 的
 `well_typed_trace_race_free` 机器核验（R6/R8 类型片段 ⇒ 可达 trace `¬ Race`）。
 T2 **不**覆盖中断域。
@@ -1486,7 +1498,8 @@ M2 全部规则给出纸面证明（S10/S11 条件、S12 仅 uniq）；M2 Preser
 > T4e 的事件/交错模型（`hb` + race 判定，R6/R8 的类型片段保证）亦已机械化（`lean/LSys/Threads.lean`）；
 > S5-2（2026-12-16）在此之上把 R6/R8 类型判定接到事件模型——`CoreLang.well_typed_trace_race_free`
 > 机器核验线程域 `H-LS-3` 升 Enforced（`¬ Race`，无 `sorryAx`）；中断域 `H-LS-16`
-> 的 Iris 级并发定理仍是显式假设/外部工作（S5-3 裁定）。
+> 随 S5-3（2026-12-16）明确降级裁定：可判定模型＋反例搜索，维持 Protocol
+> （Iris 级升级路径后置）。
 > 机械化边界（place 为不透明 id、`Step` 全语法、UB 映射范围）见 `lean/README.md`。
 
 > **A 线收口（2026-10-22）**：T4b–T4e 的运行时模型（5 个非 F0 UB）已全部机械化，
@@ -1509,7 +1522,7 @@ M2 全部规则给出纸面证明（S10/S11 条件、S12 仅 uniq）；M2 Preser
 | **T4b** MMIO | `F0 + Mmio/Hw` | UB-11、UB-6/7 的代码生成 | 后端/volatile 模型或明确信任；typed-volatile 与 `HonorsVolatile` 信任已机械化（`lean/LSys/Mmio.lean`） |
 | **T4c** FFI | `F0 + Ffi` | UB-15 | ABI/nounwind + `H-LS-5` 假设；退出分类与 `HonorsNounwind` 信任已机械化（`lean/LSys/Ffi.lean`） |
 | **T4d** 栈 | `F0 + 递归` | UB-13 | 静态栈上界（`H-LS-29`）/profile；运行时 depth 预算已机械化（`lean/LSys/Stack.lean`） |
-| **T4e** 信任/并发 | `Trusted`、线程、`Irq`、`Dma` | UB-5、H-LS-16 | T2 + Iris；线程域 `H-LS-3` **Enforced（S5-2）**：`lean/LSys/CoreLang.lean` `well_typed_trace_race_free`（R6/R8 类型判定 ⇒ 可达 trace `¬ Race`；`Threads.hb` oracle；`inv_preserved`/`steps_inv`）＋`Threads.lean` `no_race_if_ordered`/`irq_no_race_if_ordered`（Irq＋Dma 跨域事件级）；`H-LS-16` 降级/升级裁定随 S5-3 |
+| **T4e** 信任/并发 | `Trusted`、线程、`Irq`、`Dma` | UB-5、H-LS-16 | T2 + Iris；线程域 `H-LS-3` **Enforced（S5-2）**：`lean/LSys/CoreLang.lean` `well_typed_trace_race_free`（R6/R8 类型判定 ⇒ 可达 trace `¬ Race`；`Threads.hb` oracle；`inv_preserved`/`steps_inv`）＋`Threads.lean` `no_race_if_ordered`/`irq_no_race_if_ordered`（Irq＋Dma 跨域事件级）；`H-LS-16` 降级裁定已落地（S5-3：明确降级为可判定模型＋反例搜索，维持 Protocol；Iris 级升级路径后置） |
 
 `F0` 的权威定义见 [`f0.md`](f0.md)（单线程；无 spawn/Irq/Dma/shared/atom/cell/static、
 无 unsafe/rawptr/Ffi/Asm、无递归、无 Mmio/Hw、无 comptime、无泛型单态化/区域多态/
@@ -1716,7 +1729,7 @@ B-LS 的可执行语义是 `seed` 解释器（`spec/bls.md`）。验证方式：
 | # | 问题 | 影响 | 归属 |
 |---|---|---|---|
 | S5 | RTT v1 与 Tree Borrows 的包含关系/机械化 | UB-10、T4 | S5（A1–A6 判定已机械化；包含关系仍开） |
-| H-LS-16 | 中断/DMA 域规则 | T2 扩展 | S3 |
+| H-LS-16 | 中断/DMA 域规则 | T2 扩展 | S5（S5-3 已裁定：明确降级登记——可判定模型＋反例搜索，H-LS-16 维持 Protocol；Iris 级升级路径后置） |
 | H-LS-3 | 线程定理的 Enforced 级别 | T2 承诺 | S5（S5-2 已闭合：2026-12-16，见 §4.2；线程域升 Enforced） |
 | M-3 | `cell` 与 `val` 的别名边界 | T2/T3 | W3 |
 | M-4 | `H` 的粒度（root/字段）与父 place 同步、增量缓存、出现位置去重 | `ls-sem` 性能、L-Adequacy | W2–W3 |
