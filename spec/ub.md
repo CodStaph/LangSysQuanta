@@ -17,7 +17,7 @@
 | UB-1 | 越界读/写 | 否 | 默认边界检查；`explore` 守卫 | `E-LS-BOUNDS` | 负例：`tests/conformance/reject/bounds.ls` 报 `E-LS-BOUNDS`；正例：契约可证时边界检查被消除（`ls cost`） |
 | UB-2 | 悬垂引用/指针 | 否 | 区域约束检查 | `E-LS-ESCAPE` | 负例：`dossiers/views/reject.ls` 的越界派生（`E-LS-REGION-ESCAPE`）+ region 逃逸负例 |
 | UB-3 | double free / 重复 drop | 否 | 线性所有权 | `E-LS-DROP` | 负例：同一 `box` 二次 move/drop；正例：`iso` 转移后原绑定不可用 |
-| UB-4 | 使用未初始化 | 否 | 初始化检查 | `E-LS-INIT` | 负例：`let x: T;` 后读取 |
+| UB-4 | 使用未初始化 | 否 | 初始化检查 | `E-LS-INIT` | 负例：`let x: T;` 后读取；**机器核（S5-6）**：`lean/LSys/Init.lean` Q9 definite-assignment 判定（`assign_first_is_init`/`assign_idempotent_pt`/`read_uninit_rejected` 等 14 定理零公理） |
 | UB-5 | 数据竞争（线程域） | 否 | mode `R6`/`R8`；事件/交错模型已机械化 | `E-LS-RACE` | 负例：`shared` 写入 + 并发送达；正例：`iso`/`val` 转移；运行时模型：`results/T4e-races.md` |
 | UB-6 | 整数溢出 | 否 | 语言定义 **wrapping**；`agent` checked 为调试 trap（非不同语义） | `E-LS-OVERFLOW` / `W-LS-OVERFLOW` | 正例：`Int.MAX + 1` wrap 结果可预测；`agent` 下同表达式 trap |
 | UB-7 | 除零 / 非法移位 | 否 | trap（**定义行为**：abort） | — | 运行期 oracle：退出码与 `abort` 一致，不是未定义结果 |
