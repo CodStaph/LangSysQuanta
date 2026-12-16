@@ -135,6 +135,7 @@ import LSys.UBCode
 #print axioms LSys.nounwind_trace_not_enough
 #print axioms LSys.trace_no_ub_of_callees
 #print axioms LSys.check_ok_or_ub
+#print axioms LSys.rtt_v1_subset_tree_borrows_registered
 #print axioms LSys.verdict_ub_outside
 #print axioms LSys.checkTag'_ok
 #print axioms LSys.checkTagged_ok

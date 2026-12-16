@@ -51,7 +51,7 @@
 > 分类全（`check_ok_or_ub`，无公理），A2–A6 由 `checkTag'_ok` 给出，`rawConflict` 只可能
 > 来自 `raw` tag（`rawConflict_implies_raw`，故 A5/A6 不进安全子集）。§2.6 的 RTT-1…RTT-10
 > 全部有对应定理；`Witness` 是输入（契约义务仍属 `H-LS-4`）；RTT v1 ⊆ Tree Borrows
-> 仍未机械化（S5）。tag 树独立于核心 `Cell`：安全子集无 `rawptr`、tag 编译期擦除，
+> 仍未机械化（S5）——S5-4（2026-12-16）按决策 8 登记为显式公理＋升级路径（见 §2.5）。tag 树独立于核心 `Cell`：安全子集无 `rawptr`、tag 编译期擦除，
 > 桥接用 `ProvWF`/`check_ok_live`（通过检查的访问触碰活 cell）。
 >
 > **UB-15 的运行时模型（T4c，2026-10-22）**：`lean/LSys/Ffi.lean` 把「跨界退出」分成

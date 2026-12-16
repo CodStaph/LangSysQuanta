@@ -15,7 +15,7 @@ L1 规范冻结候选 = 下列文件的内容。**不包含**实现（`bootstrap
 <!-- freeze-hash:begin -->
 ```text
 a781e19bb2e81571e6eee4275656dddeaa261887d1a1c56deac39a2330575788  spec/f0.md
-cd5ab18e08173cdb144b56b0d67ec1945a3b11c7c20f1593adf5bd37056c4107  spec/semantics.md
+dcbd83a9f942a020d1e7a96a453537f0342e7bb62310287ebed98982efb1e923  spec/semantics.md
 283f8f50164a004ec533042026a0240d93bd160a0d19e5874af41ee723673560  spec/modes.md
 6a9024a1f392c1d0a3075501bb0b8f1a64310c6e37cd17ce1275a6047049925b  spec/effects.md
 c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-context.md
@@ -29,7 +29,7 @@ c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-conte
 56a87ab43b0e10e3690c209b255b7877302b6619ee48b8ef9779856ca9dde9dc  spec/langSysQuanta.ebnf
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
-1ebd879014fbc403765565c6f28d1b5686b615b6207098ae5fbbc395f08efcd9  spec/ub.md
+a6d08327b969851c4cd921489f046f1d961597ede964fb4adb46266d10dd9e51  spec/ub.md
 e87991958260e8e4376f84ce3950ebb6ea4f838123c6c7bf4868c020f8e0e899  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
@@ -129,6 +129,7 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 
 | 变更记录追加 | 2026-12-16 S5-2：SCOPE 计数不变（41）——`spec/semantics.md`（§4.2 S5-2 落地注记；§5.2 缺口 H-LS-3 已闭合；§5.4 T4e 行；§8 H-LS-3 行）与 `spec/feature-coverage.md`（T4e 行证据＋§7 变更记录）登记线程域 `H-LS-3` Protocol→Enforced：`lean/LSys/CoreLang.lean` `traceInv` 改接 T4e `hb` oracle＋`Steps` 归纳修正＋`inv_no_race`/`steps_inv`/`well_typed_trace_race_free`/`raceB_false_of_inv`/`steps_raceB_false` 机器核验（0 sorry/0 sorryAx；公理 `[Classical.choice, propext, Quot.sound]`）；两冻结指纹随行重生成；报告 `results/S5-2-thread-theorem.md` 不入冻结清单 |
 | 变更记录追加 | 2026-12-16 S5-3：SCOPE 计数不变（41）——`spec/semantics.md`（§4.2 S5-3 落地注记；§5.2 缺口行中断域降级定性；§5.4 T4e 行；§8 H-LS-16 行）与 `spec/feature-coverage.md`（E-12 行＋T4e 行＋§7 变更记录）登记中断/DMA 域 `H-LS-16` 明确降级裁定（决策 1 直裁：可判定模型＋反例搜索并登记——维持 Protocol；Iris 级升级路径后置；依据＝00 §4.8 义务 4 自带降级口＋Lean 4.6 嵌套 tactic 怪癖实证阻塞＋S3-3/S3-5 事件级双半已闭合）；`spec/REQ-registry.md` REQ-105 承接任务列注记（REQ-registry 不入冻结清单）；两冻结指纹随行重生成；报告 `results/S5-3-irq-domain.md` 不入冻结清单 |
+| 变更记录追加 | 2026-12-16 S5-4：SCOPE 计数不变（41）——`spec/ub.md`（§2.5 S5-4 落地注记：RTT⊆TB 对齐声明显式公理登记＋升级路径；§1 T4b 注记行）与 `spec/semantics.md`（§4.3 S5-4 注记；§8 S5 行）登记决策 8 直裁的包含关系处置：`lean/LSys/Provenance.lean` §7 新增 `TBaccepts`（外部 TB oracle——抽象接口）＋`rtt_v1_subset_tree_borrows`（包含声明——显式公理）＋`rtt_v1_subset_tree_borrows_registered`（登记陈述），`lean/verify_axioms.lean` 增 `#print axioms` 条目（两用户公理机器可见、无 sorry/sorryAx）；UB-10 oracle RTT-1…RTT-10 收口确认（54 模块复跑 PASS）；`spec/REQ-registry.md` REQ-110 承接任务列注记（不入冻结清单）；两冻结指纹随行重生成；报告 `results/S5-4-rtt-tb.md` 不入冻结清单 |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。

@@ -1406,6 +1406,10 @@ borrow mut p as x { abort(k) }   → abort(k)
 - A1–A6 的访问判定与 UB-8/9/10 事件已机械化（`lean/LSys/Provenance.lean`：
   `check`/`Verdict`/`check_ok_or_ub` + §2.6 的 RTT-1…RTT-10）；tag 树独立于核心 `Cell`，
   用 `ProvWF`/`check_ok_live` 桥接活 cell。`Witness` 仍是输入（契约义务不证）。
+- **S5-4（2026-12-16）对齐声明登记**：RTT v1 ⊆ Tree Borrows 按决策 8 显式假设登记
+  （外部 TB 模型就绪后机械化）——`Provenance.lean` §7 的 `TBaccepts` oracle 与
+  `rtt_v1_subset_tree_borrows` 声明为机器可见的公理（`#print axioms` 披露），
+  升级路径＝TB 模型移植后替换真证明；UB-10 oracle（RTT-1…RTT-10）经 S5-4 收口确认。
 
 ### 4.4 MMIO / volatile
 
@@ -1728,7 +1732,7 @@ B-LS 的可执行语义是 `seed` 解释器（`spec/bls.md`）。验证方式：
 
 | # | 问题 | 影响 | 归属 |
 |---|---|---|---|
-| S5 | RTT v1 与 Tree Borrows 的包含关系/机械化 | UB-10、T4 | S5（A1–A6 判定已机械化；包含关系仍开） |
+| S5 | RTT v1 与 Tree Borrows 的包含关系/机械化 | UB-10、T4 | S5（A1–A6 判定已机械化；S5-4〔2026-12-16〕包含关系按决策 8 显式公理登记＋升级路径——`Provenance.lean` §7 `TBaccepts`/`rtt_v1_subset_tree_borrows`，`#print axioms` 机器可见） |
 | H-LS-16 | 中断/DMA 域规则 | T2 扩展 | S5（S5-3 已裁定：明确降级登记——可判定模型＋反例搜索，H-LS-16 维持 Protocol；Iris 级升级路径后置） |
 | H-LS-3 | 线程定理的 Enforced 级别 | T2 承诺 | S5（S5-2 已闭合：2026-12-16，见 §4.2；线程域升 Enforced） |
 | M-3 | `cell` 与 `val` 的别名边界 | T2/T3 | W3 |

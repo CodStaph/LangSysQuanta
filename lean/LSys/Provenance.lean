@@ -550,4 +550,36 @@ theorem rawConflict_is_raw {al : Alloc} {ac : Access}
   | intro t rest =>
       exact ⟨t, rest.1, rest.2.1⟩
 
+/-! ## 7. The alignment declaration: RTT v1 ⊆ Tree Borrows (S5-4, decision 8)
+
+`spec/ub.md` §2.5: the design goal is "every access RTT v1 accepts is accepted
+by Tree Borrows".  D41 made RTT v1 a *restricted subset* of TB (constructive
+inclusion), but Tree Borrows' official model is external to this repo, so no
+in-repo proof can consume it.  Decision 8 (2026-12-15): register the alignment
+declaration as an explicit assumption + document the upgrade path (port the TB
+model, then replace the declarations with a real containment proof).
+
+The oracle and the declaration are machine-visible via `#print axioms`, so the
+obligation cannot be silently dropped. -/
+
+/-- Tree Borrows acceptance oracle (external interface; the official TB model
+    is not in this repo — abstract until it lands). -/
+axiom TBaccepts : Prov → Access → Prop
+
+/-- **S5-4 alignment declaration (decision 8)**: every access RTT v1 accepts,
+    Tree Borrows accepts.  Registered as an explicit assumption, not a proof —
+    upgrade path: port the TB model, then replace this axiom with the real
+    containment proof (`results/S5-4-rtt-tb.md` §三). -/
+axiom rtt_v1_subset_tree_borrows :
+    ∀ (p : Prov) (ac : Access),
+      check p ac = Verdict.ok → TBaccepts p ac
+
+/-- The registered statement (S5-4): the declaration is machine-visible and
+    auditable via `#print axioms` — the obligation is registered, not
+    silently dropped. -/
+theorem rtt_v1_subset_tree_borrows_registered :
+    ∀ (p : Prov) (ac : Access),
+      check p ac = Verdict.ok → TBaccepts p ac :=
+  rtt_v1_subset_tree_borrows
+
 end LSys
