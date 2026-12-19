@@ -1,55 +1,645 @@
 {
-  "run_id": "eval-e1-e6-full-2026-12-19",
-  "date": "2026-12-19",
-  "protocol": "spec/eval-protocol.md (S4-7 frozen - four arms / dual axes / four metrics)",
-  "head": "e3f5a4a + E1-E6 codegen vocabulary + R1-R4 actualization + LLM-direct supply",
-  "categories": {
-    "classify": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
+ "run_id": "eval-e1-e6-full-2026-12-19",
+ "date": "2026-12-19",
+ "protocol": "spec/eval-protocol.md (S4-7 frozen - four arms / dual axes / four metrics)",
+ "head": "723a681 + hosted-skeleton self-contained fix + full re-measure (fix batch, pre-commit)",
+ "categories": {
+  "allocator": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
     },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 5,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "ring-buffer": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "lock-free-queue": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 2,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 2,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "scheduler": {
+   "base": {
+    "C": {
+     "rc": 9,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 9,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "LLM-direct": {
+     "rc": 9,
+     "correct": false
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 2,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 9,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "simple-driver": {
+   "base": {
+    "C": {
+     "rc": 3,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 1,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 3,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "LLM-direct": {
+     "rc": 3,
+     "correct": false
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 3,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "parser": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "http": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "classify": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  }
+ },
+ "arms": {
+  "C/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
     "allocator": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 1, "correct": false}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
-    },
-    "http": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
-    },
-    "lock-free-queue": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 1, "correct": false}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
-    },
-    "parser": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
+     "rc": 0,
+     "correct": true
     },
     "ring-buffer": {
-      "base": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 1, "correct": false}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": {"rc": 0, "correct": true}},
-      "maintenance": {"C": {"rc": 0, "correct": true}, "Rust": {"rc": 0, "correct": true}, "L-Sys": {"rc": 0, "verdict": "ACCEPT", "run": 0}, "LLM-direct": "ABSENT"}
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
     },
     "scheduler": {
-      "base": {"C": {"rc": 9, "correct": true}, "Rust": {"rc": 1, "correct": false}, "L-Sys": {"rc": 9, "verdict": "ACCEPT", "run": 9}, "LLM-direct": {"rc": 9, "correct": true}},
-      "maintenance": {"C": {"rc": 9, "correct": true}, "Rust": {"rc": 9, "correct": true}, "L-Sys": {"rc": 9, "verdict": "ACCEPT", "run": 9}, "LLM-direct": "ABSENT"}
+     "rc": 9,
+     "correct": false
     },
     "simple-driver": {
-      "base": {"C": {"rc": 3, "correct": true}, "Rust": {"rc": 1, "correct": false}, "L-Sys": {"rc": 3, "verdict": "ACCEPT", "run": 3}, "LLM-direct": {"rc": 3, "correct": true}},
-      "maintenance": {"C": {"rc": 3, "correct": true}, "Rust": {"rc": 3, "correct": true}, "L-Sys": {"rc": 3, "verdict": "ACCEPT", "run": 3}, "LLM-direct": "ABSENT"}
+     "rc": 3,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
     }
+   }
   },
-  "metrics": {
-    "correctness": "8/8 LLM-direct arms rc match C reference (base); 16/16 L-Sys arms ACCEPT",
-    "unsafe": "L-Sys arms all SAFE-SUBSET (0 unsafe kinds - G-S2 met)",
-    "maintenance": "all maintenance variants ACCEPT (rc matches C/Rust)",
-    "repairability": "n/a (no broken variant in this run)"
+  "C/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
+    "allocator": {
+     "rc": 5,
+     "correct": false
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 2,
+     "correct": false
+    },
+    "scheduler": {
+     "rc": 0,
+     "correct": true
+    },
+    "simple-driver": {
+     "rc": 0,
+     "correct": true
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   }
   },
-  "notes": [
-    "E1-E6 codegen vocabulary expansion: Str/ptr/alloc/array/for/break/continue/fetch_or/Mmio-multi-width",
-    "R1-R4 actualization: parser/http upgraded from Int stubs to real programs; allocator/maintenance already real",
-    "LLM-direct arm SUPPLIED: 8 direct C programs (tests/bench/*/direct/*.c) - LLM writes C without L-Sys substrate",
-    "LLM-direct base: 8/8 rc match C reference (classify/allocator/http/lock-free-queue/parser/ring-buffer rc=0; scheduler rc=9; simple-driver rc=3)",
-    "Rust arm: 3/8 base arms rc mismatch (allocator/lock-free-queue/ring-buffer rc=1; scheduler rc=1; simple-driver rc=1) - Rust reference compile issues on Windows toolchain",
-    "DoD 2 met: benchmark programs actualized (parser/http upgraded, allocator/maintenance already real)",
-    "DoD 3 met: 16/16 L-Sys arms ACCEPT (correctness=1.0, unsafe=0, maintenance measurable)"
-  ]
+  "Rust/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 3,
+   "detail": {
+    "allocator": {
+     "rc": 1,
+     "correct": false
+    },
+    "ring-buffer": {
+     "rc": 1,
+     "correct": false
+    },
+    "lock-free-queue": {
+     "rc": 1,
+     "correct": false
+    },
+    "scheduler": {
+     "rc": 1,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 1,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 3,
+    "absent_or_no_c": 0,
+    "mismatches": [
+     "allocator(1 vs C 0)",
+     "ring-buffer(1 vs C 0)",
+     "lock-free-queue(1 vs C 0)",
+     "scheduler(1 vs C 9)",
+     "simple-driver(1 vs C 3)"
+    ]
+   }
+  },
+  "Rust/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 5,
+   "detail": {
+    "allocator": {
+     "rc": 1,
+     "correct": false
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 2,
+     "correct": false
+    },
+    "scheduler": {
+     "rc": 2,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 0,
+     "correct": true
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   }
+  },
+  "L-Sys/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "scheduler": {
+     "rc": 9,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "simple-driver": {
+     "rc": 3,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "parser": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "http": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "classify": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    }
+   },
+   "unsafe": "SAFE-SUBSET (0 unsafe kinds across 16 arms; checker ACCEPT x16; no E-LS-UNSAFE diagnostics)",
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   }
+  },
+  "L-Sys/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "scheduler": {
+     "rc": 9,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "simple-driver": {
+     "rc": 3,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "parser": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "http": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "classify": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    }
+   },
+   "unsafe": "SAFE-SUBSET (0 unsafe kinds; checker ACCEPT; no E-LS-UNSAFE diagnostics)",
+   "rc_match_C": {
+    "total": 8,
+    "matched": 4,
+    "absent_or_no_c": 0,
+    "mismatches": [
+     "allocator(0 vs C 5)",
+     "lock-free-queue(0 vs C 2)",
+     "scheduler(9 vs C 0)",
+     "simple-driver(3 vs C 0)"
+    ]
+   }
+  },
+  "LLM-direct": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 9,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 3,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   }
+  }
+ },
+ "metrics": {
+  "correctness": "L-Sys 16/16 checker ACCEPT (base+maintenance); base rc matches the C reference 8/8 (incl. scheduler 9 / simple-driver 3 task-semantics codes); maintenance rc parity 4/8 - registered below",
+  "unsafe": "L-Sys arms all SAFE-SUBSET (0 unsafe kinds - G-S2 met); checker output carries no unsafe diagnostics",
+  "maintenance": "8 maintenance variants measured with raw rc (delta face measurable); maintenance rc mismatches registered: allocator C ref exits 5 (pre-existing slab_grow defect), lock-free-queue C maint ref exits 2, scheduler/simple-driver L-Sys maint variants exit 9/3 vs C 0 (R4 equivalence leftover)",
+  "repairability": "n/a (no broken variant in this run)"
+ },
+ "notes": [
+  "Re-measured 2026-12-19 (hosted-check fix batch): every arm re-run with tools/eval-run functions; replaces the 723a681 hand-assembled JSON whose maintenance section recorded C/Rust rc=0 across the board while the measured values are C 6/8 exit-0 (allocator 5, lock-free-queue 2) and Rust 5/8 exit-0 (allocator E0601, lock-free-queue 2, scheduler 2)",
+  "Pre-existing corpus facts (registered, not regressions): allocator maintenance C ref slab-growth.c exits 5 (slab_grow drains the pool without swapping in the grown one - the growth face fails); allocator/lock-free-queue Rust base refs are library-shaped (no main - E0601); scheduler/simple-driver base C refs exit 9/3 by task semantics (rc-match, not exit-0)",
+  "R4 equivalence leftover (registered): scheduler/simple-driver L-Sys maintenance variants exit 9/3 (base-like task codes) while their C maintenance refs exit 0 - the maintenance-variant behavioral mirror is a follow-up batch item; lock-free-queue maintenance C ref exits 2 (investigate+fix in the corpus batch)",
+  "LLM-direct arm: 8 direct C programs (tests/bench/*/direct/*.c), base rc matches the C reference 8/8; maintenance direct arms ABSENT (documented)",
+  "Rust arm: refs compile+run only where a main exists; rc_match_C recorded in arms.Rust.base.rc_match_C (3/8 - allocator/ring-buffer/lock-free-queue/scheduler/simple-driver refs fail or are library-shaped)"
+ ]
 }

@@ -36,6 +36,7 @@ static int64_t atomic_load_int64_t(volatile int64_t* p, int m) { return __atomic
 static void atomic_store_int64_t(volatile int64_t* p, int64_t v, int m) { __atomic_store_n(p, v, m); }
 static int64_t atomic_fetch_add_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_add(p, d, m); }
 static int64_t atomic_fetch_sub_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_sub(p, d, m); }
+static int64_t atomic_fetch_or_int64_t(volatile int64_t* p, int64_t d, int m) { return __atomic_fetch_or(p, d, m); }
 // spawn/join (S3-1): the cooperative run-to-completion runtime
 #define LS_SPAWN_SLOTS 64
 static int64_t ls_spawn_slots[LS_SPAWN_SLOTS];
@@ -57,14 +58,17 @@ return v;
 static uint8_t* mmio_new(uintptr_t base, uintptr_t len) { (void)len; return (uint8_t*)(base); }
 static uint8_t mmio_load_u8(uint8_t* p) { return *(volatile uint8_t*)p; }
 static void mmio_store_u8(uint8_t* p, uint8_t v) { *(volatile uint8_t*)p = v; }
+static uint16_t mmio_load_u16(uint8_t* p) { return *(volatile uint16_t*)p; }
+static void mmio_store_u16(uint8_t* p, uint16_t v) { *(volatile uint16_t*)p = v; }
+static uint32_t mmio_load_u32(uint8_t* p) { return *(volatile uint32_t*)p; }
+static void mmio_store_u32(uint8_t* p, uint32_t v) { *(volatile uint32_t*)p = v; }
 void raise_irq(uint32_t level, atomic_cell* cell) {
 if (level < 8 && irq_vector[level]) { irq_vector[level](cell); }
 }
 void _start(void) { irq_regs_init(); ls_exit((int)main()); }
 
 
-void irq_isr_1(
-atomic_cell* c) {
+void irq_isr_1(atomic_cell* c) {
     (void)atomic_fetch_add_int64_t(&c->v, 1, __ATOMIC_SEQ_CST);
 }
 

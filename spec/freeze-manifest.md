@@ -30,7 +30,7 @@ c6fa2c6d50438c13777564337d7f44c244a6ea0b032735e9f42138d52c03b358  spec/cap-conte
 11f2ce777b8b539fba45afbaf6b559b1eb5cd63dc2bf197c8fa022918ab0fd48  spec/langSysQuanta.gbnf
 65213e4f3af38157a05239f41cc15450a5133e91b09552d1b9ae0287dd52025d  spec/bls.md
 60809ce58eb693665108eca25b84b407eb3ec513c6719eb82ed8e1e949b3ea88  spec/ub.md
-e87991958260e8e4376f84ce3950ebb6ea4f838123c6c7bf4868c020f8e0e899  tests/conformance/README.md
+57328105b8cfccf523cddec4778425d0e7f82a15250bcd04587080f6c8fd11ce  tests/conformance/README.md
 c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conformance/pending/README.md
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
@@ -133,7 +133,7 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | 变更记录追加 | 2026-12-16 S5-8：SCOPE 计数不变（41）——`tools/build-system` 新增第四面「构建回滚」（决策 7 直裁：两次构建仅 `SOURCE_DATE_EPOCH` 不同⇒产物逐位相同——sha256＋cmp 双通道；diffoscope 缺席回退同 repro-check 惯例；首跑发现输入文件名泄漏进 ELF 的假差异并修复——固定文件名后仅 epoch 不同）；`spec/toolchain.md` §3 S5-8 落地注记（不入冻结清单）；`tools/build-system` 指纹随行重生成；报告 `results/S5-8-reproducible-toolchain.md` 不入冻结清单；镜像回滚不动（D28 已冻） |
 | 变更记录追加 | 2026-12-17 S5-12（评审补录——S5-6 叙事行欠账销账）：2026-12-16 S5-6 提交（`1c35e42`）已重生成 `spec/ub.md` 指纹（UB-4 行登记机器核——评审依据 `results/S5-6-unsafe-contract.md`）且提交说明留痕在册，但变更记录叙事行当时未追加（G5-08 审计检出——见 `results/s5-review.md` §四.2）；本轮补录；SCOPE 计数不变（41）；S5-5/7/9/11 未触冻结文件（S5-7 触 `spec/cost.md`——非 SCOPE） |
 | 变更记录追加 | 2026-12-19 E 批：`tools/trailer-check` PLANS 列表接入 `14-四臂实测独立实现批-执行计划.md`（E 任务宇宙——E1-E6/R1-R4/V1-V2，与 S1-S5 计划同任务宇宙类；计划文档本体留工作区读取）；`tools/trailer-check` 指纹随行重生成；SCOPE 计数不变（41）；E1-E6 codegen 词汇扩展（`tools/ls-sem/src/codegen.rs` + `surface.rs`——实现面不入冻结清单）；R1-R4 基准程序实化（`tests/bench/*/ls-ref/*.ls`——语料面）；V1 全量评测（`results/eval-e1-e6-full-2026-12-19.json`——不入冻结清单）；match Variant + payload variant 绑定 + struct fn 类型修复 |
-
+| 变更记录追加 | 2026-12-19 E1 修正批（hosted-check 修复＋E 批红门清偿）：①codegen hosted 骨架恢复 S4-2 自包含契约——`emit_c_target` include 分支翻转回退（仅 windows 面带 libc 头）、hosted 骨架改回 extern 声明（malloc/free/abort/strcmp/strlen/strcat，S4-2 契约「声明先行、自包含无 glibc 头」）——本机 hosted-check face 4 复绿（clang 无 linux sysroot 亦可交叉编译为 linux x86-64 ELF 对象）；723a681 以 --no-verify 推送的根因销账（E1 include 翻转系回归、非纯环境问题）；ls-sem 实现面不入冻结清单；②`tests/conformance/README.md` 计数 59→67（E1-E6 8 条 reject 负例随 723a681 入库未同步）＋3 条 EXPECT 行对齐实发码（`alloc-no-handle`/`break-outside-loop` 实发 E-LS-UNBOUND、`strfn-unknown` 实发 E-LS-UNKNOWN-TYPE——入库时未复跑 conformance 的留痕，本批补跑修复）——conformance-run 复绿（SUMMARY PASS：39/67/7/4+15/0）；conformance-README SCOPE 条目指纹随行重生成；③`results/eval-e1-e6-full-2026-12-19.json` 全臂真数据重测（eval-corpus face 3 复绿——补 top-level `arms` 聚合＋L-Sys SAFE-SUBSET 判词；723a681 手拼 maintenance 段 rc 失真以实测值替换）；存量缺陷如实挂账：allocator 维护 C 参照 `slab-growth.c` exit 5（slab_grow 未换入新池）、allocator/lock-free-queue Rust 参照库形态（E0601 无 main）、scheduler/simple-driver L-Sys 维护变体 rc 9/3 vs C 0＝R4 等价性遗留、lock-free-queue 维护 C 参照 exit 2；④`tests/codegen/kernel-linux.c`/`kernel-qemu.c` 夹具刷新（E6 freestanding 骨架词汇 fetch_or＋Mmio u16/u32 与 ISR 签名行合并——723a681 入库时夹具未重生成提交、门禁每次运行重写致树脏；语料面非 SCOPE 条目）；results/ 不入冻结清单；SCOPE 计数不变（41） |
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
 > tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。
