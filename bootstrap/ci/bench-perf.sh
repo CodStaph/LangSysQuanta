@@ -1,8 +1,27 @@
 #!/usr/bin/env bash
 # bench-perf.sh - C/Rust/L-Sys instruction-count comparison (H-LS-9 evidence).
-# Compiles each arm to assembly (-S) and counts instruction lines (excluding
-# comments/directives). This avoids CRT startup overhead and measures only
-# user-code instruction count.
+#
+# v2 (V3, 2026-12-20) - the prelude-strip measurement face:
+#   1. label-scoped counting: instructions are attributed to the function
+#      block they belong to. The v1 whole-file grep counted COFF/ELF
+#      assembly directives too (.def/.scl/.type/.endef ride every
+#      function; ~50 directive lines whatever the arm) - the rerun
+#      report's "prelude ~50 instructions" was mostly this noise: at
+#      -O2 unused static skeleton functions are dead-stripped and a
+#      skeleton survivor weighs ~3 instructions (ls_panic).
+#   2. L-Sys prelude strip: the runtime skeleton's emitted functions
+#      (ls_alloc/ls_free/ls_panic/atomic_/mmio_/clock_now_ms/ls_spawn/
+#      ls_join/irq_/raise_irq/_start) are excluded from the L-Sys user
+#      column - the C/Rust arms carry no codegen-emitted runtime
+#      skeleton, so the stripped column is the like-for-like face.
+#   3. both variants measured: the v1 `for variant in base maintenance`
+#      loop let the last iteration overwrite the sources - every row was
+#      silently the maintenance variant; each row is now an explicit
+#      (category, variant) pair.
+#
+# Compiles each arm to assembly (-S) and counts instruction lines
+# (label-scoped, comments/directives excluded). This avoids CRT startup
+# overhead and measures user-code instruction count.
 #
 # Usage: bash bootstrap/ci/bench-perf.sh
 set -u
@@ -18,63 +37,82 @@ mkdir -p "$TMP"
 
 CATEGORIES=(allocator classify http lock-free-queue parser ring-buffer scheduler simple-driver)
 
-count_asm() {
-    # count instruction lines: non-empty, non-comment, non-directive
-    grep -cvE '^\s*(//|/\*|\*|#|@|;|$)' "$1" 2>/dev/null || echo 0
+# the runtime skeleton's function set (bench codegen --target hosted;
+# prefix-matched - the intrinsics carry type-suffix names)
+count_scope() {
+    # $1 = .s file, $2 = scope: "all" | "strip-skeleton"
+    # prints one integer: the instruction count in the requested scope
+    awk -v scope="$2" '
+    function isskeleton(n) {
+        if (scope != "strip-skeleton") return 0
+        return n ~ /^(ls_alloc|ls_free|ls_panic|ls_exit|ls_spawn|ls_join|ls_malloc|ls_free_all|atomic_|mmio_|clock_now_ms|irq_register|irq_regs_init|raise_irq|_start|_init|_fini)/
+    }
+    # a function label: a bare `name:` at column 0 (COFF may trail a comment)
+    /^[A-Za-z_$][A-Za-z0-9_$.]*:/ {
+        lbl = $0; sub(/:.*/, "", lbl)
+        inskel = isskeleton(lbl)
+        infn = 1
+        next
+    }
+    !infn { next }
+    {
+        s = $0
+        sub(/^[ \t]+/, "", s)
+        if (s == "") next
+        if (s ~ /^[.#@;%\/]/) next
+        total++
+        if (!inskel) user++
+    }
+    END {
+        if (scope == "strip-skeleton") printf "%d\n", user + 0
+        else printf "%d\n", total + 0
+    }' "$1"
 }
 
-echo "category | C | Rust | L-Sys | L-Sys/C | L-Sys/Rust"
-echo "---------|---|------|-------|---------|---------"
+echo "category/variant | C | Rust | L-Sys | L-Sys(strip) | strip/C | strip/Rust"
+echo "-----------------|---|------|-------|--------------|---------|---------"
 
 for cat in "${CATEGORIES[@]}"; do
-    c_src=""
-    rust_src=""
-    ls_src=""
     for variant in base maintenance; do
         c_src=$(ls tests/bench/$cat/$variant/c-ref/*.c 2>/dev/null | head -1)
         rust_src=$(ls tests/bench/$cat/$variant/rust-ref/*.rs 2>/dev/null | head -1)
         ls_src=$(ls tests/bench/$cat/$variant/ls-ref/*.ls 2>/dev/null | head -1)
-    done
 
-    # C: compile to assembly
-    c_count="n/a"
-    if [ -n "$c_src" ]; then
-        $CLANG -O2 -S "$c_src" -o "$TMP/c_$cat.s" 2>/dev/null
-        if [ $? -eq 0 ]; then
-            c_count=$(count_asm "$TMP/c_$cat.s")
+        c_count="n/a"
+        if [ -n "$c_src" ]; then
+            $CLANG -O2 -S "$c_src" -o "$TMP/c_${cat}_${variant}.s" 2>/dev/null
+            [ $? -eq 0 ] && c_count=$(count_scope "$TMP/c_${cat}_${variant}.s" all)
         fi
-    fi
 
-    # Rust: compile to assembly
-    rust_count="n/a"
-    if [ -n "$rust_src" ]; then
-        $RUSTC --edition 2021 --crate-type bin -O --emit asm "$rust_src" -o "$TMP/r_$cat.s" 2>/dev/null
-        if [ $? -eq 0 ]; then
-            rust_count=$(count_asm "$TMP/r_$cat.s")
+        rust_count="n/a"
+        if [ -n "$rust_src" ]; then
+            $RUSTC --edition 2021 --crate-type bin -O --emit asm "$rust_src" -o "$TMP/r_${cat}_${variant}.s" 2>/dev/null
+            [ $? -eq 0 ] && rust_count=$(count_scope "$TMP/r_${cat}_${variant}.s" all)
         fi
-    fi
 
-    # L-Sys: codegen -> C -> assembly
-    ls_count="n/a"
-    if [ -n "$ls_src" ]; then
-        $LS_SEM codegen "$ls_src" --target hosted > "$TMP/ls_$cat.c" 2>/dev/null
-        if [ $? -eq 0 ]; then
-            $CLANG -O2 -S "$TMP/ls_$cat.c" -o "$TMP/ls_$cat.s" 2>/dev/null
+        ls_count="n/a"
+        ls_strip="n/a"
+        if [ -n "$ls_src" ]; then
+            "$LS_SEM" codegen "$ls_src" --target hosted > "$TMP/ls_${cat}_${variant}.c" 2>/dev/null
             if [ $? -eq 0 ]; then
-                ls_count=$(count_asm "$TMP/ls_$cat.s")
+                $CLANG -O2 -S "$TMP/ls_${cat}_${variant}.c" -o "$TMP/ls_${cat}_${variant}.s" 2>/dev/null
+                if [ $? -eq 0 ]; then
+                    ls_count=$(count_scope "$TMP/ls_${cat}_${variant}.s" all)
+                    ls_strip=$(count_scope "$TMP/ls_${cat}_${variant}.s" strip-skeleton)
+                fi
             fi
         fi
-    fi
 
-    # ratios
-    ls_c="n/a"
-    ls_r="n/a"
-    if [ "$c_count" != "n/a" ] && [ "$ls_count" != "n/a" ] && [ "$c_count" != "0" ]; then
-        ls_c=$(awk "BEGIN {printf \"%.2f\", $ls_count / $c_count}")
-    fi
-    if [ "$rust_count" != "n/a" ] && [ "$ls_count" != "n/a" ] && [ "$rust_count" != "0" ]; then
-        ls_r=$(awk "BEGIN {printf \"%.2f\", $ls_count / $rust_count}")
-    fi
+        ls_c="n/a"
+        ls_r="n/a"
+        if [ "$c_count" != "n/a" ] && [ "$ls_strip" != "n/a" ] && [ "$c_count" != "0" ]; then
+            ls_c=$(awk "BEGIN {printf \"%.2f\", $ls_strip / $c_count}")
+        fi
+        if [ "$rust_count" != "n/a" ] && [ "$ls_strip" != "n/a" ] && [ "$rust_count" != "0" ]; then
+            ls_r=$(awk "BEGIN {printf \"%.2f\", $ls_strip / $rust_count}")
+        fi
 
-    printf "%-16s | %5s | %6s | %5s | %7s | %8s\n" "$cat" "$c_count" "$rust_count" "$ls_count" "$ls_c" "$ls_r"
+        printf "%-16s | %5s | %6s | %5s | %12s | %7s | %8s\n" \
+            "$cat/$variant" "$c_count" "$rust_count" "$ls_count" "$ls_strip" "$ls_c" "$ls_r"
+    done
 done

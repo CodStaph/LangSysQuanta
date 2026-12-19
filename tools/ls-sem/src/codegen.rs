@@ -116,11 +116,17 @@ fn c_type(ty: &Ty, hosted: bool) -> String {
 
 /// E-StrFn: fn param/return type — emit `struct Name` for struct types
 /// (c_type falls back to intptr_t; this overrides for fn signatures).
-fn fn_type(ty: &frontend::Ty, structs: &StructMap, hosted: bool) -> String {
+/// E7-Payload: a payload-bearing enum also passes by its struct.
+fn fn_type(ty: &frontend::Ty, structs: &StructMap, enum_map: &EnumMap, hosted: bool) -> String {
     if let frontend::Ty::Path { segments, .. } = ty {
         if let Some(name) = segments.first() {
             if structs.contains_key(name) {
                 return format!("struct {}", name);
+            }
+            if let Some(info) = enum_map.get(name) {
+                if info.has_payload() {
+                    return format!("struct {}", name);
+                }
             }
         }
     }
@@ -206,17 +212,54 @@ fn build_struct_map(fprog: &Program) -> StructMap {
     m
 }
 
-/// The enum registry (name -> its variant names, in declaration order)
-/// for the enum-variant codegen (Irq.Timer -> discriminant index).
-type EnumMap = std::collections::HashMap<String, Vec<String>>;
+/// The enum registry (name -> its variants, in declaration order) for
+/// the enum-variant codegen (Irq.Timer -> discriminant index).
+/// E7: each variant carries its payload types (the payload-variant
+/// extraction face - Rect(Int, Int) -> slots p0/p1).
+type EnumMap = std::collections::HashMap<String, EnumInfo>;
+
+#[derive(Clone)]
+struct VariantInfo {
+    name: String,
+    payload: Vec<Ty>,
+}
+
+#[derive(Clone)]
+struct EnumInfo {
+    variants: Vec<VariantInfo>,
+}
+
+impl EnumInfo {
+    fn index_of(&self, variant: &str) -> Option<usize> {
+        self.variants.iter().position(|v| v.name == variant)
+    }
+
+    fn max_arity(&self) -> usize {
+        self.variants.iter().map(|v| v.payload.len()).max().unwrap_or(0)
+    }
+
+    /// A payload-bearing enum: at least one variant declares a payload
+    /// (its runtime representation is the tag+slots struct, not a bare
+    /// discriminant).
+    fn has_payload(&self) -> bool {
+        self.max_arity() > 0
+    }
+}
 
 /// Build the enum registry from the program's items.
 fn build_enum_map(fprog: &Program) -> EnumMap {
     let mut m = EnumMap::new();
     for item in &fprog.items {
         if let Item::Enum(e) = item {
-            let variants: Vec<String> = e.variants.iter().map(|v| v.name.clone()).collect();
-            m.insert(e.name.clone(), variants);
+            let variants = e
+                .variants
+                .iter()
+                .map(|v| VariantInfo {
+                    name: v.name.clone(),
+                    payload: v.payload.clone(),
+                })
+                .collect();
+            m.insert(e.name.clone(), EnumInfo { variants });
         }
     }
     m
@@ -251,10 +294,20 @@ fn collect_str_vars(stmts: &[Stmt]) -> std::collections::HashSet<String> {
 /// Emit one expression as a C expression (the skeleton's vocabulary).
 /// S4-8: a match arm's body as a C expression (an Expr body emits its
 /// expression; a Block body emits its tail - a value-less block is 0).
-fn arm_body_c(arm: &frontend::MatchArm, structs: &StructMap, str_vars: &std::collections::HashSet<String>, enum_map: &EnumMap) -> String {
-    match &arm.body {
+/// E7-Payload: with a binding prelude the body rides a GNU statement
+/// expression `({ int64_t w = (s).p0; ...; (body); })` so payload
+/// bindings scope to their arm.
+fn arm_body_c(arm: &frontend::MatchArm, structs: &StructMap, str_vars: &std::collections::HashSet<String>, enum_map: &EnumMap, binding_prelude: &str) -> String {
+    let body = match &arm.body {
         frontend::MatchArmBody::Expr(e) => emit_expr(e, structs, str_vars, enum_map),
         frontend::MatchArmBody::Block(b) => emit_block_tail(b, structs, str_vars, enum_map),
+    };
+    if binding_prelude.is_empty() {
+        body
+    } else {
+        // `({ int64_t w = (s).p0; ...; (body); })` — a GNU statement
+        // expression (clang): the payload bindings scope to their arm
+        format!("({{ {} {}; }})", binding_prelude, body)
     }
 }
 
@@ -348,9 +401,24 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                             .unwrap_or_else(|| "0".into())
                     );
                 }
-                // E-Variant: enum variant "call" (Color.Red() -> discriminant index)
-                if let Some(variants) = enum_map.get(&recv) {
-                    if let Some(idx) = variants.iter().position(|v| v == method) {
+                // E-Variant: enum variant "call" (Color.Red() ->
+                // discriminant index). E7-Payload: a payload-bearing
+                // enum constructs as the tag+slots compound literal
+                // (Shape.Rect(3, 4) -> ((struct Shape){.tag = 1, .p0 = 3, .p1 = 4}))
+                if let Some(info) = enum_map.get(&recv) {
+                    if let Some(idx) = info.index_of(method) {
+                        if info.has_payload() {
+                            let mut lit = format!("((struct {}){{.tag = {}", recv, idx);
+                            for i in 0..info.max_arity() {
+                                let v = args
+                                    .get(i)
+                                    .map(|a| emit_expr(a, structs, str_vars, enum_map))
+                                    .unwrap_or_else(|| "0".into());
+                                lit.push_str(&format!(", .p{} = {}", i, v));
+                            }
+                            lit.push_str("})");
+                            return lit;
+                        }
                         return format!("{}", idx);
                     }
                 }
@@ -545,10 +613,13 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
             if emit_expr(base, structs, str_vars, enum_map) == "Order" {
                 return "0".to_string();
             }
-            // E-Variant: enum variant value (Irq.Timer -> discriminant index)
+            // E-Variant: enum variant value (Irq.Timer -> discriminant index).
+            // E7-Payload: the bare path form stays the discriminant (a
+            // payload value must be constructed via the call form -
+            // Shape.Rect(3, 4), not the bare Shape.Rect).
             let base_c = emit_expr(base, structs, str_vars, enum_map);
-            if let Some(variants) = enum_map.get(&base_c) {
-                if let Some(idx) = variants.iter().position(|v| v == field) {
+            if let Some(info) = enum_map.get(&base_c) {
+                if let Some(idx) = info.index_of(field) {
                     return format!("{}", idx);
                 }
             }
@@ -601,9 +672,29 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
         } => {
             // S4-8: match arm selection - a nested ternary chain over
             // the scrutinee (literal patterns compare; the wildcard
-            // arm is the final else). Variant patterns (struct
-            // discriminants) stay a documented limitation.
+            // arm is the final else). E7-Payload: a payload-bearing
+            // enum scrutinee is the tag+slots struct - arms compare
+            // (.tag) and payload bindings scope to their arm via a
+            // GNU statement expression.
             let scr = emit_expr(scrutinee, structs, str_vars, enum_map);
+            let payload_enum = arms.iter().find_map(|arm| {
+                if let frontend::Pattern::Variant { path, .. } = &arm.pattern {
+                    let enum_name = path.first()?;
+                    let info = enum_map.get(enum_name)?;
+                    if info.has_payload() {
+                        Some(enum_name.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            });
+            let scr_tag = if payload_enum.is_some() {
+                format!("({}).tag", scr)
+            } else {
+                scr.clone()
+            };
             let mut chain = String::new();
             let mut lit_arms = 0;
             let mut closed = false;
@@ -611,7 +702,7 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                 match &arm.pattern {
                     frontend::Pattern::Wildcard => {
                         // the final else: the wildcard body
-                        chain.push_str(&arm_body_c(arm, structs, str_vars, enum_map));
+                        chain.push_str(&arm_body_c(arm, structs, str_vars, enum_map, ""));
                         closed = true;
                     }
                     frontend::Pattern::Lit(lit) => {
@@ -624,19 +715,61 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                         };
                         chain.push_str(&format!(
                             "({} == {}) ? {} : ",
-                            scr, cmp, arm_body_c(arm, structs, str_vars, enum_map)
+                            scr_tag, cmp, arm_body_c(arm, structs, str_vars, enum_map, "")
                         ));
                         lit_arms += 1;
                     }
-                    frontend::Pattern::Variant { path, .. } => {
+                    frontend::Pattern::Variant { path, args, .. } => {
                         // E-Variant: variant pattern -> compare scrutinee against discriminant index
                         let enum_name = path.first().cloned().unwrap_or_default();
                         let variant_name = path.last().cloned().unwrap_or_default();
-                        if let Some(variants) = enum_map.get(&enum_name) {
-                            if let Some(idx) = variants.iter().position(|v| v == &variant_name) {
+                        if let Some(info) = enum_map.get(&enum_name) {
+                            if let Some(idx) = info.index_of(&variant_name) {
+                                let mut cond = format!("({} == {})", scr_tag, idx);
+                                let mut prelude = String::new();
+                                if payload_enum.is_some() {
+                                    // E7-Payload: sub-patterns bind the
+                                    // slots - a one-segment path is a
+                                    // binding name (00 §5.11), a literal
+                                    // joins the guard condition,
+                                    // wildcard ignores the slot
+                                    for (i, a) in args.iter().enumerate() {
+                                        let slot = format!("({}).p{}", scr, i);
+                                        match a {
+                                            frontend::Pattern::Wildcard => {}
+                                            frontend::Pattern::Lit(lit) => {
+                                                let cmp = match lit {
+                                                    frontend::Literal::Int(v) => v.to_string(),
+                                                    frontend::Literal::Bool(b) => {
+                                                        if *b { "1" } else { "0" }.to_string()
+                                                    }
+                                                    _ => String::new(),
+                                                };
+                                                if !cmp.is_empty() {
+                                                    cond.push_str(&format!(" && {} == {}", slot, cmp));
+                                                }
+                                            }
+                                            frontend::Pattern::Variant {
+                                                path: p,
+                                                args: aa,
+                                                ..
+                                            } if p.len() == 1 && aa.is_empty() => {
+                                                // the binding name
+                                                // (__auto_type deduces the
+                                                // slot type - clang GNU)
+                                                prelude.push_str(&format!(
+                                                    "__auto_type {} = {}; ",
+                                                    p[0], slot
+                                                ));
+                                            }
+                                            _ => {} // nested/paren: documented limit
+                                        }
+                                    }
+                                }
+                                let body_c = arm_body_c(arm, structs, str_vars, enum_map, &prelude);
                                 chain.push_str(&format!(
-                                    "({} == {}) ? {} : ",
-                                    scr, idx, arm_body_c(arm, structs, str_vars, enum_map)
+                                    "{} ? {} : ",
+                                    cond, body_c
                                 ));
                                 lit_arms += 1;
                                 continue;
@@ -1426,7 +1559,7 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     let args: Vec<String> = f
                         .params
                         .iter()
-                        .map(|p| format!("{} {}", fn_type(&p.ty, &structs, hosted), p.name))
+                        .map(|p| format!("{} {}", fn_type(&p.ty, &structs, &enum_map, hosted), p.name))
                         .collect();
                     out.push_str(&args.join(", "));
                     out.push_str(") {\n");
@@ -1490,13 +1623,13 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                     // windows + hosted: main's value rides the exit code
                     "int".into()
                 } else {
-                    f.ret.as_ref().map(|t| fn_type(t, &structs, hosted)).unwrap_or_else(|| "void".into())
+                    f.ret.as_ref().map(|t| fn_type(t, &structs, &enum_map, hosted)).unwrap_or_else(|| "void".into())
                 };
                 out.push_str(&format!("\n{} {}(\n", ret, f.name));
                 let args: Vec<String> = f
                     .params
                     .iter()
-                    .map(|p| format!("{} {}", fn_type(&p.ty, &structs, hosted), p.name))
+                    .map(|p| format!("{} {}", fn_type(&p.ty, &structs, &enum_map, hosted), p.name))
                     .collect();
                 out.push_str(&args.join(", "));
                 out.push_str(") {\n");
@@ -1625,11 +1758,33 @@ pub fn emit_c_target(fprog: &Program, target: CodegenTarget) -> String {
                 out.push_str("}\n");
             }
             Item::Enum(e) => {
-                out.push_str(&format!("\nenum {} {{\n", e.name));
-                for (i, v) in e.variants.iter().enumerate() {
-                    out.push_str(&format!("    {} = {},\n", v.name, i));
+                // E7-Payload: a payload-bearing enum's runtime form is
+                // tag + one slot per payload position (max arity across
+                // variants; a slot's C type comes from the first
+                // variant declaring it). C's struct/enum share one tag
+                // namespace, so the struct replaces the tag enum (a
+                // bare discriminant enum stays the payload-free form).
+                let max_arity = e.variants.iter().map(|v| v.payload.len()).max().unwrap_or(0);
+                if max_arity > 0 {
+                    out.push_str(&format!("\nstruct {} {{\n    int64_t tag;\n", e.name));
+                    for i in 0..max_arity {
+                        let slot_ty = e
+                            .variants
+                            .iter()
+                            .find_map(|v| {
+                                v.payload.get(i).map(|t| c_type(t, hosted))
+                            })
+                            .unwrap_or_else(|| "int64_t".into());
+                        out.push_str(&format!("    {} p{};\n", slot_ty, i));
+                    }
+                    out.push_str("};\n");
+                } else {
+                    out.push_str(&format!("\nenum {} {{\n", e.name));
+                    for (i, v) in e.variants.iter().enumerate() {
+                        out.push_str(&format!("    {} = {},\n", v.name, i));
+                    }
+                    out.push_str("};\n");
                 }
-                out.push_str("};\n");
             }
             _ => {} // modules/consts: the skeleton skips
         }

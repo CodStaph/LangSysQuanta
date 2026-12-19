@@ -4737,7 +4737,7 @@ impl Checker {
                     for arm in arms {
                         match &arm.pattern {
                             SurfacePattern::Wildcard => has_catch_all = true,
-                            SurfacePattern::Variant { ty, name, args: _ } => {
+                            SurfacePattern::Variant { ty, name, args } => {
                                 if ty.is_empty() {
                                     self.error(
                                         "E-LS-MATCH",
@@ -4762,8 +4762,34 @@ impl Checker {
                                         expr.span,
                                         format!("`{}` has no variant `{}`", enum_name, name),
                                     );
-                                } else if !covered.contains(name) {
-                                    covered.push(name.clone());
+                                } else {
+                                    // E7 (parity with the constructor face's
+                                    // E-LS-ARITY): the pattern's sub-patterns
+                                    // must bind exactly the variant's payload
+                                    // slots - Rect(w, h): Rect(w) and
+                                    // Rect(w, h, x) are both rejected
+                                    if let Some(info) = self.enums.get(&enum_name) {
+                                        if let Some(v) =
+                                            info.variants.iter().find(|v| &v.name == name)
+                                        {
+                                            if v.payload.len() != args.len() {
+                                                self.error(
+                                                    "E-LS-ARITY",
+                                                    expr.span,
+                                                    format!(
+                                                        "pattern {}.{} binds {} payload slot(s); the variant declares {}",
+                                                        ty,
+                                                        name,
+                                                        args.len(),
+                                                        v.payload.len()
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                    }
+                                    if !covered.contains(name) {
+                                        covered.push(name.clone());
+                                    }
                                 }
                             }
                             SurfacePattern::Opaque => {

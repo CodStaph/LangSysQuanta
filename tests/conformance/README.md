@@ -62,7 +62,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：67 条，全部由 **ls-sem** 判定（含期望码）：
+- `reject/`：68 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -131,8 +131,11 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   E-LS-UNBOUND〔unknown function〕，EXPECT 行随修正批对齐实发码）、
   `E-LS-UNBOUND-break-outside-loop.ls`（E5：循环外 break——实发
   E-LS-UNBOUND〔unknown name〕，EXPECT 行同批修正）、
-  `E-LS-UNKNOWN-TYPE-strfn-unknown.ls`（E-StrFn：未知类型注解——实发
-  E-LS-UNKNOWN-TYPE，EXPECT 行同批修正）；
+   `E-LS-UNKNOWN-TYPE-strfn-unknown.ls`（E-StrFn：未知类型注解——实发
+   E-LS-UNKNOWN-TYPE，EXPECT 行同批修正）；
+   E7 新增（2026-12-20，payload variant 值提取批）：
+   `E-LS-ARITY-pattern-payload-binding.ls`（变体模式的子模式元数须等于
+   变体 payload 槽位数——与构造面 E-LS-ARITY 对偶的绑定面）；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
@@ -176,6 +179,7 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-20 | E7 payload variant 值提取批：变体模式绑定面加 E-LS-ARITY（子模式元数≠变体 payload 槽位数拒——`Shape.Rect(w)` 1 槽 vs 2 声明；与构造面 E-LS-ARITY 对偶，补齐 codegen 值提取的静默错配防护）；reject 67→68（`E-LS-ARITY-pattern-payload-binding.ls`）；冻结指纹随行重生成 |
 | 2026-12-19 | E1-E6 codegen 词汇负例 8 条入库（随 723a681）；修正批同步（hosted-check 修复批同日）：README 计数 59→67；3 条 EXPECT 行对齐实发码（`alloc-no-handle`/`break-outside-loop` 实发 E-LS-UNBOUND、`strfn-unknown` 实发 E-LS-UNKNOWN-TYPE——723a681 入库时未复跑 conformance 的留痕，本批补跑修复）；冻结指纹随行重生成 |
 | 2026-12-08 | SD2 检查器静态批次（08 §1，REQ-020/033/039 三码首次发码）：① `E-LS-ATTR` 首次发码（非 module 项顶级属性封闭集校验；frontend `Program.top_attrs` 新增携带——此前后被丢弃；拒 `#[derive]` 等 AI 高频非法属性）双例；② `E-LS-MATCH` 首次发码（声明枚举穷尽性：`Type.Variant` 两段模式＋缺臂报缺集；Option/Result 等内建参数枚举不查＝零误报子集，值类型穷尽性 S1）双例；③ W 码第三判定态（`warn/` 目录＋`// EXPECT-WARN:` 首行；纯/双两形态一约定）＋`W-LS-FIXIT-UNSAFE` 语义级落地（FixIt::WrapUnsafe 结构化＋validate 首次拒绝路径；CLI fixit 行 machine-applicable 判定纳入 validate）＋`CheckReport.warnings` 警告道；④ 随批真修复：conv 层标量类型保真（Int/Bool/Str/U8/Unit 此前兜底成 Named，凡走 frontend/conv 路径的文件标量算术全报假 TRAIT——首个 conv 面正例语料揭出）＋match 表达式 conv 接入（此前整块丢为 Int(0)，臂体对 Checker 不可见）；accept 22→24、reject 41→43、warn 0→1 |
 | 2026-12-11 | **S1-2 检查器审计/警告面（09 §1，REQ-027/036/037/040 四码首次发码＋`ls audit` 最小面）**：① `E-LS-TRUST`（trusted 闭包失败关闭——`#[trusted(...)]` 注解的函数须有匹配的 trusted.lock 条目且 content_hash＝fnv1a64(源)；缺条目/哈希不符/无锁⇒拒——trust.md §1 查找序 LS_TRUSTED_LOCK→源目录→cwd；正例＋陈旧锁双例，lock 侧车文件随语料）；② `W-LS-NONDET`（硬件效果函数未标 `#[nondet]`＝隐式非确定性，00 §12）；③ `W-LS-UNSAFE-DENSITY`（unsafe 密度超 v0 预算 25%，≥4 函数起算——小模块免，00 §15）；④ `W-LS-WCET`（硬件效果＋循环共现——最坏情况上界静态不可算，00 §12；循环检测在 frontend AST 判——conv 层丢顶层 While 语句）；⑤ `ls audit` 子命令（lock 哈希校验＋审计报告）；实现发现：conv 层不转换顶层 While/If 语句（surface AST 不可见）——递归/循环两检测迁移至 frontend walker；accept 31→35、reject 54→55、warn 4→7（四码双例齐，G4-07） |
