@@ -55,6 +55,9 @@ PLANS = [
     # 2026-12-16 S5: the S5 execution plan (live task table - S5-1..S5-12;
     # same task-universe class as the S1/S2/S3/S4 plans).
     ROOT / "13-S5-执行计划.md",
+    # 2026-12-19 E: the E (四臂实测独立实现批) execution plan (live task table - E1-E6/R1-R4/V1-V2;
+    # same task-universe class as the S1-S5 plans).
+    ROOT / "14-四臂实测独立实现批-执行计划.md",
 ]
 REGISTRY_FILES = [
     ROOT / "spec" / "REQ-registry.md",

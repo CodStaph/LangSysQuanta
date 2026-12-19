@@ -1423,6 +1423,8 @@ enum ExprKind {
         scrutinee: Box<Expr>,
         arms: Vec<SurfaceArm>,
     },
+    /// E5: Range expression (lo..hi) — for loop iterable
+    Range(Box<Expr>, Box<Expr>),
 }
 
 /// SD2 (REQ-020): surface-level match arm (pattern fidelity kept minimal:
@@ -1437,7 +1439,7 @@ struct SurfaceArm {
 #[derive(Clone, Debug)]
 enum SurfacePattern {
     Wildcard,
-    Variant { ty: String, name: String },
+    Variant { ty: String, name: String, args: Vec<SurfacePattern> },
     Opaque,
 }
 
@@ -1708,20 +1710,49 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
                 .map(|a| SurfaceArm {
                     pattern: match &a.pattern {
                         crate::frontend::Pattern::Wildcard => SurfacePattern::Wildcard,
-                        crate::frontend::Pattern::Variant { path, .. } => {
+                        crate::frontend::Pattern::Variant { path, args, .. } => {
                             // Type.Variant is the canonical two-segment form
-                            // (00 §5.11 rule 1); a one-segment path keeps
+                            // (00 ﾧ5.11 rule 1); a one-segment path keeps
                             // whatever appeared, the checker reports the
                             // shape mismatch.
+                            let conv_args: Vec<SurfacePattern> = args
+                                .iter()
+                                .map(|a| match a {
+                                    crate::frontend::Pattern::Wildcard => SurfacePattern::Wildcard,
+                                    crate::frontend::Pattern::Lit(_) => SurfacePattern::Opaque,
+                                    crate::frontend::Pattern::Variant { path, args: inner_args, .. } => {
+                                        let inner_conv: Vec<SurfacePattern> = inner_args
+                                            .iter()
+                                            .map(|ia| match ia {
+                                                crate::frontend::Pattern::Wildcard => SurfacePattern::Wildcard,
+                                                _ => SurfacePattern::Opaque,
+                                            })
+                                            .collect();
+                                        if path.len() == 1 {
+                                            // one-segment variant = binding name
+                                            SurfacePattern::Variant {
+                                                ty: String::new(),
+                                                name: path[0].clone(),
+                                                args: inner_conv,
+                                            }
+                                        } else {
+                                            SurfacePattern::Opaque
+                                        }
+                                    }
+                                    crate::frontend::Pattern::Paren(_, _) => SurfacePattern::Opaque,
+                                })
+                                .collect();
                             if path.len() >= 2 {
                                 SurfacePattern::Variant {
                                     ty: path[0].clone(),
                                     name: path[1].clone(),
+                                    args: conv_args,
                                 }
                             } else if path.len() == 1 {
                                 SurfacePattern::Variant {
                                     ty: String::new(),
                                     name: path[0].clone(),
+                                    args: conv_args,
                                 }
                             } else {
                                 SurfacePattern::Opaque
@@ -1756,6 +1787,10 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             Some(e) => conv_expr_kind(e),
             None => ExprKind::Int(0),
         },
+        crate::frontend::Expr::Range(lo, hi, _) => ExprKind::Range(
+            Box::new(conv_expr(lo)),
+            Box::new(conv_expr(hi)),
+        ),
         _ => ExprKind::Int(0),
     }
 }
@@ -4702,7 +4737,7 @@ impl Checker {
                     for arm in arms {
                         match &arm.pattern {
                             SurfacePattern::Wildcard => has_catch_all = true,
-                            SurfacePattern::Variant { ty, name } => {
+                            SurfacePattern::Variant { ty, name, args: _ } => {
                                 if ty.is_empty() {
                                     self.error(
                                         "E-LS-MATCH",
@@ -4771,6 +4806,37 @@ impl Checker {
                 }
                 // Arm bodies surface as blocks (previously invisible).
                 for arm in arms {
+                    // E-Payload: register payload binding names in FnCtx
+                    // before checking the arm body (Rect(w, h) => w * h)
+                    if let SurfacePattern::Variant { ty, name, args } = &arm.pattern {
+                        if !ty.is_empty() && !args.is_empty() {
+                            if let Some(enum_info) = self.enums.get(ty) {
+                                if let Some(variant) = enum_info.variants.iter().find(|v| &v.name == name) {
+                                    for (i, arg) in args.iter().enumerate() {
+                                        // binding name = the variant arg pattern's name
+                                        // (one-segment variant pattern = binding name)
+                                        if let SurfacePattern::Variant { ty: _, name: binding_name, args: _ } = arg {
+                                            let payload_ty = variant.payload.get(i).cloned().unwrap_or(Ty::Int);
+                                            ctx.insert(
+                                                binding_name.clone(),
+                                                VarInfo {
+                                                    ty: payload_ty,
+                                                    mode: ParamMode::Owned,
+                                                    region: ctx.current_region.clone(),
+                                                    footprint: BTreeSet::new(),
+                                                    moved: false,
+                                                    borrowed: false,
+                                                    buffer: None,
+                                                    allocations: Vec::new(),
+                                                    init: true,
+                                                },
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     self.check_block(&arm.body, ctx);
                 }
                 // Value unification of arms is S1 scope; the match
@@ -4780,6 +4846,7 @@ impl Checker {
             ExprKind::Int(_) => Inferred::plain(Ty::Int),
             ExprKind::Bool(_) => Inferred::plain(Ty::Bool),
             ExprKind::Str(_) => Inferred::new(Ty::Str, Some(self.region_static.clone())),
+            ExprKind::Range(_, _) => Inferred::plain(Ty::Named("Range".to_string(), Vec::new())),
             ExprKind::Var(name) => {
                 if name == "_" {
                     // Wildcard: infers as fresh type variable
@@ -5424,6 +5491,32 @@ impl Checker {
                 let _ = self.infer(&args[0], ctx, effects);
                 effects.insert("Hw".to_string());
                 return Inferred::plain(Ty::Int);
+            }
+            // E1: Str method calls — s.len() -> Int, s.concat(other) -> Str
+            if method == "len" || method == "concat" {
+                let base = self.infer(recv, ctx, effects);
+                if matches!(self.resolve(&base.ty), Ty::Str) {
+                    if method == "len" {
+                        if !args.is_empty() {
+                            self.error("E-LS-ARITY", whole.span, "Str.len expects no arguments");
+                            return Inferred::plain(Ty::Error);
+                        }
+                        return Inferred::plain(Ty::Int);
+                    }
+                    // concat: s.concat(other) -> Str
+                    if args.len() != 1 {
+                        self.error("E-LS-ARITY", whole.span, "Str.concat expects one argument");
+                        return Inferred::plain(Ty::Error);
+                    }
+                    let _ = self.infer(&args[0], ctx, effects);
+                    return Inferred::plain(Ty::Str);
+                }
+                self.error(
+                    "E-LS-TYPE",
+                    whole.span,
+                    format!("`.{}` requires `Str`, found `{}`", method, base.ty),
+                );
+                return Inferred::plain(Ty::Error);
             }
             // `Region.allocator()` yields an `Alloc[Region]` handle bound to
             // that region, so `handle.alloc(v)` can be attributed to it.

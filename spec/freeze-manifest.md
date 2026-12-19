@@ -37,7 +37,7 @@ f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/0
 f963e8ed8ba8271dce3758993022719498a4514116069b5d9e39cdc508042056  tools/diag-extract
 2f3c88eea8228e8cac1ed8004e69c9263b74f1a5498218f2726ddab94985ef7c  tools/freeze-hash
 d13560c0e2da2842855d280698a88c8774ae238add567067d4d336b609d25a4c  tools/req-registry
-b61f964209dd9a0babd61f24e0b7f411a88f017eaebe245e8c5a51c4543dd7e9  tools/dag-check
+ec6fe26c739be548113bdf970f804f377a698d9a1c1d71a16d04ba6a50bce28f  tools/dag-check
 a9f2a472c15ca3e7468778f11c9829d5cbdfa960fe1a8904fb37d5d971612811  tools/metrics
 18b542f628d96f679ab4172d0afcaae7eeca2075333d4575d0ac25bcc690fead  tools/sec-audit
 17b5514b21134e0087227d4af85a44946ce74cf060c3b2301e2c18fd00c2505c  tools/g0-scan
@@ -52,7 +52,7 @@ f5466e1144eb7eceb7b33d5c7a3780fb8f6ad34bb5036270ca3d0b54fae9426a  tools/corpus-c
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
 4bb11d8d201dac0d6f2996438a7a732e1edf92380642952dc14ff4fb8ff0ecc7  tests/gs1/README.md
-99d5a24253c8e4581ab04303fca61f498ab5e1e8b06b3309e6a1f40bd3bea8ea  tools/trailer-check
+d87339649373cc62f1a79ee2d824c904a10f9b10d700e4b337d90c7e4d4f02b5  tools/trailer-check
 198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
 ```
@@ -132,6 +132,7 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | 变更记录追加 | 2026-12-16 S5-4：SCOPE 计数不变（41）——`spec/ub.md`（§2.5 S5-4 落地注记：RTT⊆TB 对齐声明显式公理登记＋升级路径；§1 T4b 注记行）与 `spec/semantics.md`（§4.3 S5-4 注记；§8 S5 行）登记决策 8 直裁的包含关系处置：`lean/LSys/Provenance.lean` §7 新增 `TBaccepts`（外部 TB oracle——抽象接口）＋`rtt_v1_subset_tree_borrows`（包含声明——显式公理）＋`rtt_v1_subset_tree_borrows_registered`（登记陈述），`lean/verify_axioms.lean` 增 `#print axioms` 条目（两用户公理机器可见、无 sorry/sorryAx）；UB-10 oracle RTT-1…RTT-10 收口确认（54 模块复跑 PASS）；`spec/REQ-registry.md` REQ-110 承接任务列注记（不入冻结清单）；两冻结指纹随行重生成；报告 `results/S5-4-rtt-tb.md` 不入冻结清单 |
 | 变更记录追加 | 2026-12-16 S5-8：SCOPE 计数不变（41）——`tools/build-system` 新增第四面「构建回滚」（决策 7 直裁：两次构建仅 `SOURCE_DATE_EPOCH` 不同⇒产物逐位相同——sha256＋cmp 双通道；diffoscope 缺席回退同 repro-check 惯例；首跑发现输入文件名泄漏进 ELF 的假差异并修复——固定文件名后仅 epoch 不同）；`spec/toolchain.md` §3 S5-8 落地注记（不入冻结清单）；`tools/build-system` 指纹随行重生成；报告 `results/S5-8-reproducible-toolchain.md` 不入冻结清单；镜像回滚不动（D28 已冻） |
 | 变更记录追加 | 2026-12-17 S5-12（评审补录——S5-6 叙事行欠账销账）：2026-12-16 S5-6 提交（`1c35e42`）已重生成 `spec/ub.md` 指纹（UB-4 行登记机器核——评审依据 `results/S5-6-unsafe-contract.md`）且提交说明留痕在册，但变更记录叙事行当时未追加（G5-08 审计检出——见 `results/s5-review.md` §四.2）；本轮补录；SCOPE 计数不变（41）；S5-5/7/9/11 未触冻结文件（S5-7 触 `spec/cost.md`——非 SCOPE） |
+| 变更记录追加 | 2026-12-19 E 批：`tools/trailer-check` PLANS 列表接入 `14-四臂实测独立实现批-执行计划.md`（E 任务宇宙——E1-E6/R1-R4/V1-V2，与 S1-S5 计划同任务宇宙类；计划文档本体留工作区读取）；`tools/trailer-check` 指纹随行重生成；SCOPE 计数不变（41）；E1-E6 codegen 词汇扩展（`tools/ls-sem/src/codegen.rs` + `surface.rs`——实现面不入冻结清单）；R1-R4 基准程序实化（`tests/bench/*/ls-ref/*.ls`——语料面）；V1 全量评测（`results/eval-e1-e6-full-2026-12-19.json`——不入冻结清单）；match Variant + payload variant 绑定 + struct fn 类型修复 |
 
 > **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
 > `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
