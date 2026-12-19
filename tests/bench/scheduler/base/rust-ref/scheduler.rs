@@ -80,6 +80,39 @@ impl Scheduler {
     }
 }
 
+fn main() {
+    // mirrors c-ref/scheduler.c's main: the pilot run (assert done == 9),
+    // then 100 equal-work groups of the same schedule. Exit codes:
+    // 2=deadlock, 3=done!=9, 4=group deadlock, 9=all groups done (the
+    // task-completion code the c-ref and the L-Sys dossier both carry).
+    let mut s = Scheduler::new();
+    s.seed();
+    while s.done.load(std::sync::atomic::Ordering::SeqCst) < 9 {
+        if s.head >= s.ready.len() {
+            std::process::exit(2);
+        }
+        let id = s.ready[s.head];
+        s.head += 1;
+        s.quantum(id);
+    }
+    if s.done.load(std::sync::atomic::Ordering::SeqCst) != 9 {
+        std::process::exit(3);
+    }
+    for _ in 0..100 {
+        let mut s2 = Scheduler::new();
+        s2.seed();
+        while s2.done.load(std::sync::atomic::Ordering::SeqCst) < 9 {
+            if s2.head >= s2.ready.len() {
+                std::process::exit(4);
+            }
+            let id = s2.ready[s2.head];
+            s2.head += 1;
+            s2.quantum(id);
+        }
+    }
+    std::process::exit(9);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

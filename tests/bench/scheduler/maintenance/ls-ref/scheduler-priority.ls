@@ -1,4 +1,6 @@
 // ls-ref/scheduler-priority.ls — scheduler maintenance (priority edge).
+// Completion contract follows the c-ref maintenance variant: rc 0 on
+// success (the base variant's task-code 9 stays a base-only face).
 struct Scheduler {
     head: Int, tail: Int, t1: Int, t2: Int, t3: Int, done: Int, prio: Int,
 }
@@ -43,5 +45,5 @@ fn main() -> Int {
         }
         g = g + 1;
     }
-    return 9;
+    return 0;
 }

@@ -1,13 +1,14 @@
 //! rust-ref/lockfree-mpmc.rs — the lock-free-queue maintenance variant
 //! (S4-5): the base SPSC ring + a multi-producer face (a ticket per
-//! producer - the maintenance task scales the queue to MPMC).
+//! producer - the shared tail hands every producer its slot, matching
+//! the ls-ref variant's single shared tail).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Mpmc {
     buf: std::cell::RefCell<[u64; 8]>,
     head: AtomicU64,             // consumer
-    tail: [AtomicU64; 2],        // per-producer tails
+    tail: AtomicU64,             // the shared producer ticket
 }
 
 impl Mpmc {
@@ -15,12 +16,13 @@ impl Mpmc {
         Mpmc {
             buf: std::cell::RefCell::new([0; 8]),
             head: AtomicU64::new(0),
-            tail: [AtomicU64::new(0), AtomicU64::new(0)],
+            tail: AtomicU64::new(0),
         }
     }
 
     fn push(&self, prod: usize, v: u64) {
-        let slot = self.tail[prod].fetch_add(1, Ordering::SeqCst);
+        let _ = prod; // the ticket comes from the shared tail
+        let slot = self.tail.fetch_add(1, Ordering::SeqCst);
         self.buf.borrow_mut()[(slot % 8) as usize] = v;
     }
 

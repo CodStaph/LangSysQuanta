@@ -36,6 +36,48 @@ impl MmioWindow {
     }
 }
 
+fn main() {
+    // mirrors c-ref/mmio-uart.c's main. The c-ref returns 0xDEAD / false
+    // from its out-of-window face; here the window asserts (a bus fault
+    // panics - the "panic mirrors the L-Sys trap" convention this crate
+    // documents on the UB-7 face), so the driver asserts the panic fires
+    // via catch_unwind. Exit codes: 2=window made, 3=store rejected,
+    // 4=TX echo mismatch, 5=out-of-window store must fault, 6=out-of-
+    // window load must fault, 7=round face, 65=MMIO face done (the
+    // task-completion code the c-ref and the L-Sys dossier both carry).
+    use std::panic::{self, AssertUnwindSafe};
+    panic::set_hook(Box::new(|_| {})); // the fault face is asserted, not
+                                       // printed
+
+    let mut regs = std::collections::BTreeMap::new();
+    let w = MmioWindow::new(0x1000, 0x10); // (a degenerate window aborts)
+    // TX 回显面（同 C 参照：store 后 load 一致）
+    w.store_u8(0, b'T' as u64, &mut regs);
+    w.store_u8(1, b'X' as u64, &mut regs);
+    if w.load_u8(0, &regs) != b'T' as u64 || w.load_u8(1, &regs) != b'X' as u64 {
+        std::process::exit(4);
+    }
+    // 越界面（bus fault：store/load 都必须 panic）
+    let stored = panic::catch_unwind(AssertUnwindSafe(|| {
+        w.store_u8(0x10, 1, &mut regs);
+    }));
+    if stored.is_ok() {
+        std::process::exit(5);
+    }
+    let loaded = panic::catch_unwind(AssertUnwindSafe(|| {
+        w.load_u8(0x10, &regs);
+    }));
+    if loaded.is_ok() {
+        std::process::exit(6);
+    }
+    // 等量工作：1 万次 store/load 对
+    for i in 0..10_000usize {
+        w.store_u8(i % 0x10, i as u64, &mut regs);
+        let _ = w.load_u8(i % 0x10, &regs);
+    }
+    std::process::exit(65);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

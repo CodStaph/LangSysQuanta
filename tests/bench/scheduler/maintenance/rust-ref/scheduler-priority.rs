@@ -10,19 +10,25 @@ struct Task {
 }
 
 /// the scheduler: each tick the highest-priority non-done task runs
+/// (ties break to the first task - matching the c-ref's strict `>`)
 fn run_tick(tasks: &mut [Task]) -> Option<&'static str> {
-    let best = tasks
-        .iter()
-        .filter(|t| !t.done)
-        .max_by_key(|t| t.prio)
-        .map(|t| t.name)?;
-    // find the index again (borrow rules: match on the slice)
-    let idx = tasks.iter().position(|t| !t.done && t.name == best).unwrap();
-    tasks[idx].remaining -= 1;
-    if tasks[idx].remaining <= 0 {
-        tasks[idx].done = true;
+    let mut best: usize = usize::MAX;
+    for (i, t) in tasks.iter().enumerate() {
+        if t.done {
+            continue;
+        }
+        if best == usize::MAX || t.prio > tasks[best].prio {
+            best = i;
+        }
     }
-    Some(best)
+    if best == usize::MAX {
+        return None;
+    }
+    tasks[best].remaining -= 1;
+    if tasks[best].remaining <= 0 {
+        tasks[best].done = true;
+    }
+    Some(tasks[best].name)
 }
 
 fn main() {

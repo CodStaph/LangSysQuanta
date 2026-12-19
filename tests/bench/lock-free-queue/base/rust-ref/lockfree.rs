@@ -32,14 +32,37 @@ impl Queue {
     /// 对应 L-Sys：`let slot = q.tail.fetch_add(1, Order.SeqCst); q.buf[slot] = v;`
     pub fn enqueue(&self, v: u64) {
         let slot = self.tail.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.buf.borrow_mut()[slot as usize] = v;
+        self.buf.borrow_mut()[(slot % 4) as usize] = v;
     }
 
     /// 出队：head.fetch_add 原子消费槽位，读数据。
     /// 对应 L-Sys：`let slot = q.head.fetch_add(1, Order.SeqCst); q.buf[slot]`
     pub fn dequeue(&self) -> u64 {
         let slot = self.head.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.buf.borrow()[slot as usize]
+        self.buf.borrow()[(slot % 4) as usize]
+    }
+}
+
+fn main() {
+    // mirrors c-ref/lockfree.c's main: the FIFO assertion (weighted sum
+    // 300), then 100_000 paired enqueue/dequeue rounds on the same
+    // (wrapping) ring. Exit codes: 2=wrong order, 0=ok.
+    let q = Queue::new();
+    q.enqueue(10);
+    q.enqueue(20);
+    q.enqueue(30);
+    q.enqueue(40);
+    let d0 = q.dequeue();
+    let d1 = q.dequeue();
+    let d2 = q.dequeue();
+    let d3 = q.dequeue();
+    let weighted = d0 * 1 + d1 * 2 + d2 * 3 + d3 * 4;
+    if weighted != 300 {
+        std::process::exit(2);
+    }
+    for i in 0..100_000u64 {
+        q.enqueue(i);
+        let _ = q.dequeue();
     }
 }
 

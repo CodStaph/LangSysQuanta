@@ -8,15 +8,18 @@
 #include <stdatomic.h>
 #include <stdio.h>
 
-/* MPSC ring (one consumer, N producers - the ticket per producer) */
+/* MPSC ring (one consumer, N producers - a ticket per producer: the
+ * shared tail hands every producer its slot via fetch_add, so the
+ * two producers never collide on the same ring slot) */
 typedef struct {
     uint64_t buf[8];
     atomic_uint_fast64_t head;   /* consumer */
-    atomic_uint_fast64_t tail[2];  /* per-producer tails (2 producers) */
+    atomic_uint_fast64_t tail;   /* the shared producer ticket */
 } Mpmc;
 
 static void mp_push(Mpmc *q, int prod, uint64_t v) {
-    uint64_t slot = atomic_fetch_add_explicit(&q->tail[prod], 1, memory_order_seq_cst);
+    (void)prod;  /* the ticket comes from the shared tail */
+    uint64_t slot = atomic_fetch_add_explicit(&q->tail, 1, memory_order_seq_cst);
     q->buf[slot % 8] = v;
 }
 
@@ -28,8 +31,7 @@ static uint64_t mp_pop(Mpmc *q) {
 int main(void) {
     Mpmc q;
     atomic_init(&q.head, 0);
-    atomic_init(&q.tail[0], 0);
-    atomic_init(&q.tail[1], 0);
+    atomic_init(&q.tail, 0);
     for (int i = 0; i < 8; i++) q.buf[i] = 0;
     /* two producers interleave */
     mp_push(&q, 0, 100);

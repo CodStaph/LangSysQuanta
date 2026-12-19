@@ -31,12 +31,13 @@ impl Slab {
     }
 
     fn alloc(&mut self) -> Option<*mut [u8; 16]> {
-        self.freelist
-            .take()
-            .map(|n| {
-                self.used += 1;
-                Box::into_raw(n) as *mut [u8; 16]
-            })
+        let mut boxed = self.freelist.take()?;
+        // detach the rest of the chain before surrendering the box to
+        // the caller (the original leaked the tail - one alloc killed
+        // the whole freelist)
+        self.freelist = boxed.next.take();
+        self.used += 1;
+        Some(Box::into_raw(boxed) as *mut [u8; 16])
     }
 
     /// the maintenance face: grow doubles the pool
@@ -72,7 +73,9 @@ fn main() {
     for i in 0..8u8 {
         let p = s.alloc().expect("alloc");
         unsafe {
-            (*p).fill(i);
+            // raw-pointer write without an implicit autoref (rustc 1.99
+            // denies method calls on a raw-deref receiver)
+            *p = [i; 16];
         }
         ptrs.push(p);
     }
@@ -84,7 +87,9 @@ fn main() {
     }
     let big = s.alloc().expect("post-grow alloc");
     unsafe {
-        (*big)[..7].copy_from_slice(b"growth");
+        let mut written = [0u8; 16];
+        written[..7].copy_from_slice(b"growth\0");
+        *big = written;
     }
     for p in ptrs {
         s.free(p);

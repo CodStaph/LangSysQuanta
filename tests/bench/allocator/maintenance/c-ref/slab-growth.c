@@ -18,6 +18,7 @@ typedef struct Node { struct Node *next; uint8_t obj[OBJ]; } Node;
 typedef struct {
     Node *freelist;
     Node pool[SLAB];
+    Node extra[SLAB];  /* the grown pool (the maintenance face) */
     int used;
     int grown;  /* the maintenance flag */
 } Slab;
@@ -42,15 +43,17 @@ static void *slab_alloc(Slab *s) {
     return n->obj;
 }
 
-/* the maintenance face: grow doubles the pool (realloc semantics) */
+/* the maintenance face: grow doubles the pool (realloc semantics: a
+ * second slab is spliced into the freelist; live objects keep their
+ * addresses - this mirrors the rust-ref's Box-chain append) */
 static int slab_grow(Slab *s) {
     if (s->grown) return -1;
-    Slab ng;
-    slab_init(&ng);
-    /* move the live objects out, rebuild the freelist */
-    for (int i = 0; i < s->used; i++) {
-        void *p = slab_alloc(s);
-        (void)p;
+    /* splice the second pool's nodes in front, chaining the (exhausted)
+     * old freelist behind them - the new pool is actually swapped in */
+    for (int i = SLAB - 1; i >= 0; i--) {
+        Node *n = &s->extra[i];
+        n->next = s->freelist;
+        s->freelist = n;
     }
     s->grown = 1;
     return 0;

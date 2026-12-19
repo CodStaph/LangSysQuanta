@@ -41,6 +41,30 @@ impl RingBuffer {
     }
 }
 
+fn main() {
+    // mirrors c-ref/ring-buffer.c's main: the FIFO assertion (weighted 300
+    // + total 100), then 100_000 paired push/pop rounds on the wrapping
+    // ring. Exit codes: 2=wrong order, 0=ok.
+    let rb = RingBuffer::new();
+    rb.push(10);
+    rb.push(20);
+    rb.push(30);
+    rb.push(40);
+    let d0 = rb.pop();
+    let d1 = rb.pop();
+    let d2 = rb.pop();
+    let d3 = rb.pop();
+    let weighted = d0 * 1 + d1 * 2 + d2 * 3 + d3 * 4;
+    let total = d0 + d1 + d2 + d3;
+    if weighted != 300 || total != 100 {
+        std::process::exit(2);
+    }
+    for i in 0..100_000u64 {
+        rb.push(i);
+        let _ = rb.pop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

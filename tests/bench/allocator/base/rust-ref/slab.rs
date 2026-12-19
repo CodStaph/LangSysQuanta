@@ -8,8 +8,10 @@
 //   primitive 1  build_free_list  -> raw deref write in init loop
 //   primitive 2  ptr_read         -> (*head).next
 //   primitive 3  ptr_write        -> (*f).next = self.free
-// This file is reference material (not a test subject); it must compile:
-//   rustc --edition 2021 --crate-type lib tests/gs1/rust-ref/slab.rs
+// This file is reference material (not a test subject); the crate is
+// doubles as a runnable bin (the S4-5 four-arm runner executes it via
+//   rustc --edition 2021 slab.rs
+// and expects the same exit codes as c-ref/slab.c).
 use std::ptr;
 
 const OBJ: usize = 64;
@@ -75,5 +77,52 @@ impl Slab {
         }
         self.used -= 1;
         Ok(())
+    }
+}
+
+fn main() {
+    // mirrors c-ref/slab.c's main: equal work (1000 alloc/free rounds),
+    // then the exhausted face, then the used-balance assertion.
+    // Exit codes: 2=new bad, 3=alloc empty, 4=exhaust face short,
+    // 5=used!=0, 0=ok.
+    let mut mem: Vec<u8> = vec![0; MAX_BYTES];
+    let raw = mem.as_mut_ptr();
+    let mut slab = match Slab::new(raw, MAX_BYTES) {
+        Ok(s) => s,
+        Err(()) => std::process::exit(2),
+    };
+    for i in 0..1000usize {
+        let p = match slab.alloc() {
+            Some(p) => p,
+            None => std::process::exit(3),
+        };
+        unsafe {
+            *p = (i & 0xff) as u8;
+        }
+        if slab.free(p).is_err() {
+            std::process::exit(3);
+        }
+    }
+    let mut n = 0usize;
+    let mut ptrs: Vec<*mut u8> = Vec::new();
+    for _ in 0..MAX_BYTES / OBJ {
+        match slab.alloc() {
+            Some(p) => {
+                ptrs.push(p);
+                n += 1;
+            }
+            None => break,
+        }
+    }
+    if n != MAX_BYTES / OBJ {
+        std::process::exit(4);
+    }
+    for p in ptrs {
+        if slab.free(p).is_err() {
+            std::process::exit(5);
+        }
+    }
+    if slab.used != 0 {
+        std::process::exit(5);
     }
 }

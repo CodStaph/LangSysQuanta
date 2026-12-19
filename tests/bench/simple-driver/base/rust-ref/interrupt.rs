@@ -38,6 +38,25 @@ pub fn raise_irq(counter: &SharedCounter) {
     counter.isr_tick();
 }
 
+fn main() {
+    // mirrors c-ref/interrupt.c's main: three injections observed from the
+    // main loop (0 -> 3), then 100_000 injection/observe rounds. Exit
+    // codes: 2=observe!=3, 3=injection done (the task-completion code the
+    // c-ref and the L-Sys dossier both carry).
+    let c = SharedCounter::new(0);
+    raise_irq(&c);
+    raise_irq(&c);
+    raise_irq(&c);
+    if c.observe() != 3 {
+        std::process::exit(2);
+    }
+    for _ in 0..100_000 {
+        raise_irq(&c);
+        let _ = c.observe();
+    }
+    std::process::exit(3);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
