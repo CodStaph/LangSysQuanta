@@ -5544,6 +5544,53 @@ impl Checker {
                 );
                 return Inferred::plain(Ty::Error);
             }
+            // E8: Str split vocabulary — s.byte_at(i) -> Int (raw byte,
+            // the c-refs' `*p` / `req[m]` face), s.sub_str(lo, len) -> Str,
+            // s.index_from(needle, from) -> Int (byte offset, -1 absent)
+            if method == "byte_at" || method == "sub_str" || method == "index_from" {
+                let base = self.infer(recv, ctx, effects);
+                if matches!(self.resolve(&base.ty), Ty::Str) {
+                    let want_arity = if method == "byte_at" { 1 } else { 2 };
+                    if args.len() != want_arity {
+                        self.error(
+                            "E-LS-ARITY",
+                            whole.span,
+                            format!(
+                                "Str.{} expects {} argument(s), found {}",
+                                method, want_arity, args.len()
+                            ),
+                        );
+                        return Inferred::plain(Ty::Error);
+                    }
+                    // parameter faces: byte_at(i: Int), sub_str(lo: Int, len: Int),
+                    // index_from(needle: Str, from: Int)
+                    let params: &[(usize, Ty)] = match method.as_str() {
+                        "byte_at" => &[(0, Ty::Int)],
+                        "sub_str" => &[(0, Ty::Int), (1, Ty::Int)],
+                        _ => &[(0, Ty::Str), (1, Ty::Int)],
+                    };
+                    for (i, want) in params {
+                        let got = self.infer(&args[*i], ctx, effects);
+                        if !self.unify(want, &got.ty, args[*i].span) {
+                            self.error(
+                                "E-LS-TYPE",
+                                args[*i].span,
+                                format!(
+                                    "Str.{} parameter {} expects `{}`, found `{}`",
+                                    method, i, want, got.ty
+                                ),
+                            );
+                        }
+                    }
+                    return Inferred::plain(if method == "sub_str" { Ty::Str } else { Ty::Int });
+                }
+                self.error(
+                    "E-LS-TYPE",
+                    whole.span,
+                    format!("`.{}` requires `Str`, found `{}`", method, base.ty),
+                );
+                return Inferred::plain(Ty::Error);
+            }
             // `Region.allocator()` yields an `Alloc[Region]` handle bound to
             // that region, so `handle.alloc(v)` can be attributed to it.
             if method == "allocator" {

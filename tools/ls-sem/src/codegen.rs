@@ -318,7 +318,17 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
             frontend::Literal::Int(v) => v.to_string(),
             frontend::Literal::Bool(b) => if *b { "1" } else { "0" }.to_string(),
             frontend::Literal::Str(s) => {
-                let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
+                // E8: the full escape set — a literal's control
+                // characters (\n/\r/\t/\0) ride the value, and emitting
+                // them raw breaks the C string literal across lines;
+                // escape them (the E1 face only handled \ and ")
+                let escaped = s
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+                    .replace('\n', "\\n")
+                    .replace('\r', "\\r")
+                    .replace('\t', "\\t")
+                    .replace('\0', "\\0");
                 format!("\"{}\"", escaped)
             }
             _ => "0".to_string(),
@@ -434,8 +444,46 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                 if method == "len" && recv != "0" {
                     return format!("strlen({})", recv);
                 }
+                // E8 (fix of the E1 face): concat emits a fresh
+                // heap-allocated string — the strcat target was the
+                // receiver itself, which is read-only when the receiver
+                // is a literal (access violation) or an undersized
+                // buffer (overflow). The value semantics: a new Str.
                 if method == "concat" && recv != "0" {
-                    return format!("strcat({}, {})", recv, ac.first().cloned().unwrap_or_default());
+                    let other = ac.first().cloned().unwrap_or_else(|| "\"\"".into());
+                    return format!(
+                        "({{ size_t _la = strlen((char*)({recv})); size_t _lb = strlen((char*)({other})); \\\n                         char* _r = (char*)ls_alloc(_la + _lb + 1); \\\n                         memcpy(_r, (char*)({recv}), _la); memcpy(_r + _la, (char*)({other}), _lb); \\\n                         _r[_la + _lb] = 0; _r; }})"
+                    );
+                }
+                // E8: Str split vocabulary — byte_at (raw byte access,
+                // the c-refs' `*p` / `req[m]` semantics), sub_str (call-
+                // site inlined alloc+copy — the instruction weight
+                // rides the call site, like the c-refs' memcpy),
+                // index_from (substring search returning a byte offset,
+                // -1 when absent — strstr's face)
+                if method == "byte_at" && recv != "0" {
+                    let i = ac.first().cloned().unwrap_or_else(|| "0".into());
+                    return format!(
+                        "((const unsigned char*)({}))[(int64_t)({})]",
+                        recv, i
+                    );
+                }
+                if method == "sub_str" && recv != "0" {
+                    let lo = ac.first().cloned().unwrap_or_else(|| "0".into());
+                    let len = ac.get(1).cloned().unwrap_or_else(|| "0".into());
+                    return format!(
+                        "({{ char* _ls_r = (char*)ls_alloc((size_t)({len}) + 1); \
+                         memcpy(_ls_r, (char*)({recv}) + (int64_t)({lo}), (size_t)({len})); \
+                         _ls_r[(int64_t)({len})] = 0; _ls_r; }})"
+                    );
+                }
+                if method == "index_from" && recv != "0" {
+                    let needle = ac.first().cloned().unwrap_or_else(|| "\"\"".into());
+                    let from = ac.get(1).cloned().unwrap_or_else(|| "0".into());
+                    return format!(
+                        "({{ const char* _ls_h = strstr((char*)({recv}) + (int64_t)({from}), (char*)({needle})); \
+                         _ls_h ? (int64_t)(_ls_h - (char*)({recv})) : (int64_t)(-1); }})"
+                    );
                 }
                 if method == "alloc" && recv != "0" {
                     return "ls_alloc(sizeof(int64_t))".to_string();
@@ -804,7 +852,12 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
             match op {
                 frontend::UnaryOp::Deref => format!("*(int64_t*)({})", v),
                 frontend::UnaryOp::Addr => format!("&{}", v),
-                _ => "0".to_string(),
+                // E8: the negative literal face — `-1` lexes as
+                // Unary(Neg, Int(1)); emitting a plain `0` here (the
+                // previous skeleton placeholder) silently inverted
+                // every negative constant
+                frontend::UnaryOp::Neg => format!("-({})", v),
+                frontend::UnaryOp::Not => format!("(!({}))", v),
             }
         }
         _ => "0".to_string(), // the skeleton: unsupported forms emit a
@@ -1108,7 +1161,7 @@ fn runtime_prelude(target: CodegenTarget) -> String {
                // libc face (S4-2 contract: declarations only - the\n\
                // skeleton is self-contained, no glibc headers to parse;\n\
                // definitions at link time): malloc/free/abort (runtime)\n\
-               // + strcmp/strlen/strcat (E1 Str vocabulary); the E1\n\
+               // + strcmp/strlen/strcat (E1) + strstr/memcpy (E8 Str split)\n\
                // include flip broke the local hosted-check face 4 (no\n\
                // linux sysroot on this box) - restored 2026-12-19\n\
                extern void* malloc(size_t);\n\
@@ -1117,6 +1170,8 @@ fn runtime_prelude(target: CodegenTarget) -> String {
                extern int strcmp(const char*, const char*);\n\
                extern size_t strlen(const char*);\n\
                extern char* strcat(char*, const char*);\n\
+               extern char* strstr(const char*, const char*);\n\
+               extern void* memcpy(void*, const void*, size_t);\n\
                static void* ls_alloc(size_t n) { return malloc(n); }\n\
              static void ls_free(void* p) { free(p); }\n\
               void ls_panic(const char* msg) { (void)msg; abort(); }\n\
