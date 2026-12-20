@@ -1,0 +1,6 @@
+name = "fannkuch"
+category = "fannkuch"
+loc_target = 300
+maintenance = "fannkuch-maxflip"
+maintenance_kind = "feature: max-flip tracking"
+mirrors = ["c", "rust"]
