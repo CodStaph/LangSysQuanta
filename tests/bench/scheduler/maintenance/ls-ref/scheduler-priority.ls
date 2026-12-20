@@ -1,49 +1,56 @@
-// ls-ref/scheduler-priority.ls — scheduler maintenance (priority edge).
-// Completion contract follows the c-ref maintenance variant: rc 0 on
-// success (the base variant's task-code 9 stays a base-only face).
-struct Scheduler {
-    head: Int, tail: Int, t1: Int, t2: Int, t3: Int, done: Int, prio: Int,
+// ls-ref/scheduler-priority.ls — the scheduler maintenance variant
+// (R6: the equal-work rewrite): the base scheduler + priority
+// preemption. Same state machine as c-ref/scheduler-priority.c:
+// every tick scans the task table for the highest-priority non-done
+// task (strict `>` keeps the FIRST on ties — the 0.5.0 fix parity),
+// decrements its remaining, records who ran, marks done at zero.
+// The run-order assertion rides E1's Str equality (the C's strcmp
+// face) through an id->name mapping (SAFE-SUBSET has no Str arrays —
+// the ids carry order; names materialize at the compares, the same
+// four string comparisons as the C).
+// Exit codes match the C contract: 0=ok, 2=tick count, 3=run order.
+fn name_of(id: Int) -> Str {
+    if id == 0 { return "low"; }
+    if id == 1 { return "high"; }
+    return "mid";
+}
+
+// one tick: run the highest-priority non-done task; 0 when all done
+fn run_tick(prio: Array[Int, 3], rem: Array[Int, 3], done: Array[Int, 3], order: Array[Int, 8], n: Array[Int, 1]) -> Int {
+    let best: Int = -1;
+    let i: Int = 0;
+    while i < 3 {
+        if done[i] == 0 {
+            if best < 0 || prio[i] > prio[best] { best = i; }
+        }
+        i = i + 1;
+    }
+    if best < 0 { return 0; }
+    rem[best] = rem[best] - 1;
+    order[n[0]] = best;
+    n[0] = n[0] + 1;
+    if rem[best] <= 0 { done[best] = 1; }
+    return 1;
 }
 
 fn main() -> Int {
-    let s: Scheduler;
-    s.head = 0; s.tail = 3; s.t1 = 3; s.t2 = 3; s.t3 = 3; s.done = 0; s.prio = 0;
-    while s.done < 9 {
-        if s.head == s.tail { return 2; }
-        let id = s.head % 3;
-        s.head = s.head + 1;
-        if id == 0 {
-            s.t1 = s.t1 - 1; s.done = s.done + 1;
-            if s.t1 > 0 { s.tail = s.tail + 1; }
-        } else if id == 1 {
-            s.t2 = s.t2 - 1; s.done = s.done + 1;
-            if s.t2 > 0 { s.tail = s.tail + 1; }
-        } else {
-            s.t3 = s.t3 - 1; s.done = s.done + 1;
-            if s.t3 > 0 { s.tail = s.tail + 1; }
-        }
+    // tasks: {low, prio 0, rem 2}, {high, prio 1, rem 1}, {mid, prio 0, rem 1}
+    let prio: Array[Int, 3] = Array.zeroed(3);
+    let rem: Array[Int, 3] = Array.zeroed(3);
+    let done: Array[Int, 3] = Array.zeroed(3);
+    prio[0] = 0; prio[1] = 1; prio[2] = 0;
+    rem[0] = 2; rem[1] = 1; rem[2] = 1;
+    let order: Array[Int, 8] = Array.zeroed(8);
+    let n: Array[Int, 1] = Array.zeroed(1);
+    // (the c-ref's fixed-size order buffer only records the first 8
+    // ticks — n keeps counting past it; the run here is 4 ticks)
+    while run_tick(prio, rem, done, order, n) == 1 {
     }
-    if s.done != 9 { return 3; }
-    let g = 0;
-    while g < 100 {
-        let s2: Scheduler;
-        s2.head = 0; s2.tail = 3; s2.t1 = 3; s2.t2 = 3; s2.t3 = 3; s2.done = 0; s2.prio = 0;
-        while s2.done < 9 {
-            if s2.head == s2.tail { return 4; }
-            let id = s2.head % 3;
-            s2.head = s2.head + 1;
-            if id == 0 {
-                s2.t1 = s2.t1 - 1; s2.done = s2.done + 1;
-                if s2.t1 > 0 { s2.tail = s2.tail + 1; }
-            } else if id == 1 {
-                s2.t2 = s2.t2 - 1; s2.done = s2.done + 1;
-                if s2.t2 > 0 { s2.tail = s2.tail + 1; }
-            } else {
-                s2.t3 = s2.t3 - 1; s2.done = s2.done + 1;
-                if s2.t3 > 0 { s2.tail = s2.tail + 1; }
-            }
-        }
-        g = g + 1;
-    }
+    // priority order: high first, then the low pair, then mid
+    if n[0] != 4 { return 2; }
+    if name_of(order[0]) != "high" { return 3; }
+    if name_of(order[1]) != "low" { return 3; }
+    if name_of(order[2]) != "low" { return 3; }
+    if name_of(order[3]) != "mid" { return 3; }
     return 0;
 }

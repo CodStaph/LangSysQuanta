@@ -1,0 +1,642 @@
+{
+ "run_id": "eval-r6-full-2026-12-20",
+ "date": "2026-12-20",
+ "protocol": "spec/eval-protocol.md (S4-7 frozen - four arms / dual axes / four metrics)",
+ "head": "32a48cc + R6 batch (pre-commit): the remaining four categories (ring-buffer / lock-free-queue / scheduler / simple-driver, base+maintenance = 8 .ls) rewritten from counter stubs to equal-work programs (atomic-RMW slot handoff, real ready-ring drain, id->name Str mapping for the priority face, DMA state flags). The vocabulary stack: E1/E8 Str, E9 arrays + pointer-carried locals, F1 break/continue. Registered: scheduler.c ready[8] OOB write face (instrumented probe: write at tail=8 lands on the adjacent struct field, run survives on layout luck) - the L-Sys mirror is a bounds-safe 12-slot linear queue, same tick count and rc contract; the C defect is a corpus-fix candidate. Checker known-limitation: atomic method ARG TYPES are not checked on the legacy parse path (probe_while_vis: fetch_add(\"oops\") accepted) - blind-spot family registered, not fixed in this batch)",
+ "categories": {
+  "allocator": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "ring-buffer": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "lock-free-queue": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "scheduler": {
+   "base": {
+    "C": {
+     "rc": 9,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 9,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "LLM-direct": {
+     "rc": 9,
+     "correct": false
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "simple-driver": {
+   "base": {
+    "C": {
+     "rc": 3,
+     "correct": false
+    },
+    "Rust": {
+     "rc": 3,
+     "correct": false
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "LLM-direct": {
+     "rc": 3,
+     "correct": false
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "parser": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "http": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  },
+  "classify": {
+   "base": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "maintenance": {
+    "C": {
+     "rc": 0,
+     "correct": true
+    },
+    "Rust": {
+     "rc": 0,
+     "correct": true
+    },
+    "L-Sys": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "LLM-direct": "ABSENT"
+   }
+  }
+ },
+ "arms": {
+  "C/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 9,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 3,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   }
+  },
+  "C/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 0,
+     "correct": true
+    },
+    "simple-driver": {
+     "rc": 0,
+     "correct": true
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   }
+  },
+  "Rust/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 9,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 3,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   }
+  },
+  "Rust/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 0,
+     "correct": true
+    },
+    "simple-driver": {
+     "rc": 0,
+     "correct": true
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   }
+  },
+  "L-Sys/base": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "scheduler": {
+     "rc": 9,
+     "verdict": "ACCEPT",
+     "run": 9
+    },
+    "simple-driver": {
+     "rc": 3,
+     "verdict": "ACCEPT",
+     "run": 3
+    },
+    "parser": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "http": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "classify": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   },
+   "unsafe": "SAFE-SUBSET (0 unsafe kinds across 16 arms; checker ACCEPT x16; no E-LS-UNSAFE diagnostics)"
+  },
+  "L-Sys/maintenance": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 8,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "scheduler": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "simple-driver": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "parser": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "http": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    },
+    "classify": {
+     "rc": 0,
+     "verdict": "ACCEPT",
+     "run": 0
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   },
+   "unsafe": "SAFE-SUBSET (0 unsafe kinds; checker ACCEPT; no E-LS-UNSAFE diagnostics)"
+  },
+  "LLM-direct": {
+   "total": 8,
+   "absent": 0,
+   "ok_exit0_or_accept": 6,
+   "detail": {
+    "allocator": {
+     "rc": 0,
+     "correct": true
+    },
+    "ring-buffer": {
+     "rc": 0,
+     "correct": true
+    },
+    "lock-free-queue": {
+     "rc": 0,
+     "correct": true
+    },
+    "scheduler": {
+     "rc": 9,
+     "correct": false
+    },
+    "simple-driver": {
+     "rc": 3,
+     "correct": false
+    },
+    "parser": {
+     "rc": 0,
+     "correct": true
+    },
+    "http": {
+     "rc": 0,
+     "correct": true
+    },
+    "classify": {
+     "rc": 0,
+     "correct": true
+    }
+   },
+   "rc_match_C": {
+    "total": 8,
+    "matched": 8,
+    "absent_or_no_c": 0,
+    "mismatches": []
+   }
+  }
+ },
+ "metrics": {
+  "correctness": "L-Sys 16/16 checker ACCEPT; rc_match_C 8/8 + 8/8 (all four arms aligned, task-semantics codes scheduler 9 / simple-driver 3 preserved)",
+  "unsafe": "L-Sys arms all SAFE-SUBSET (0 unsafe kinds - G-S2 met)",
+  "maintenance": "8 maintenance variants equal-work real programs (R5 allocator + R6 four categories + E8 parser/http)",
+  "repairability": "R6 probe-first: pipeline-visibility discriminators (for-body visible via G4-6 conv arm, while+method-call bodies visible via legacy; atomic method arg types unchecked = registered blind spot); OOB found by instrumentation and registered"
+ },
+ "notes": [
+  "Re-measured 2026-12-20 (R6 batch): supersedes results/eval-e9-r5-full-2026-12-20.json - four categories change from counter stubs to equal-work programs",
+  "ring-buffer/lock-free-queue base: atomic tail/head fetch_add slot handoff + slot%N body store/load + 100000 pair loop (the C refs scale); mpmc maintenance: shared-ticket tail semantics (the 0.5.0 C-ref fix face), fixed-scale 4+4; ring timeout maintenance: the deadline face (atomic load check before the pop RMW)",
+  "scheduler base: the real ready-ring drain (id from the queue, not derived) + 100 groups; atomic done RMW per quantum; task code 9 preserved",
+  "scheduler-priority: strict-> keeps-first scan (0.5.0 parity) + id->name Str mapping (E1 string equality at the four compares - the same strcmp count as the C)",
+  "interrupt base: atomic fetch_add/load per tick, 100000 injection/observe cycle; task code 3 preserved; interrupt-dma: recv-position state cell + dma flag writes, fixed scale",
+  "Registered C-ref defect candidate: scheduler.c ready[8] linear-queue OOB write (tail reaches 9; clang -O2 layout survives benign; ASan runtime unavailable on this host - instrumented printf probe used instead)",
+  "Registered checker blind spot: atomic method arg types unchecked on the legacy path (word: E-LS-TYPE face exists for E8 str methods but not atomic cells) - fixed in a later batch with corpus"
+ ]
+}

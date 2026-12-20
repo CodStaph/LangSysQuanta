@@ -1,46 +1,74 @@
-// ls-ref/scheduler.ls — round-robin scheduler (struct locals, id=head%3).
-// Exit codes: 0=ok, 2=deadlock, 3=done!=9, 4=group deadlock, 9=all groups.
-struct Scheduler {
-    head: Int, tail: Int, t1: Int, t2: Int, t3: Int, done: Int,
+// ls-ref/scheduler.ls — round-robin scheduler (R6: the equal-work
+// rewrite). Equal work to c-ref/scheduler.c: the ready-ring drain —
+// id comes from the READY QUEUE (not derived from head), the quantum
+// decrements the task's remaining, one atomic done RMW per quantum,
+// the unfinished task re-queues at tail. The R5 state-array face:
+// st[0]=head, st[1]=tail, rem[0..2]=t1..t3, done = the atomic cell
+// (the C's _Atomic done).
+//
+// REGISTERED C-REF DEFECT (found by this rewrite): the C ref's
+// `uint64_t ready[8]` is a LINEAR queue whose tail reaches 9 on the
+// 3x3 run — ready[8] is one past the array; the write lands on the
+// adjacent struct field (head) and the run survives on layout luck
+// (instrumented probe: OOB-WRITE tail=8, then done still reaches 9,
+// rc 9). The L-Sys mirror uses a bounds-safe 12-slot linear queue
+// (9 writes max, indices 0..8) — the same tick count, the same
+// per-tick ops, the same rc contract; the corrupt id re-sequencing
+// only the UB executes is not mirrored (SAFE-SUBSET has bounds).
+// The E1-era stub skipped the queue entirely (id = head % 3).
+//
+// Exit codes match the C contract: 2=main deadlock, 3=done!=9,
+// 4=group deadlock, 9=all groups complete (the task-code face).
+fn scheduler_new(ready: Array[Int, 12], st: Array[Int, 2], rem: Array[Int, 3], done: shared[Atomic[Int]]) -> Int {
+    st[0] = 0;   // head
+    st[1] = 0;   // tail
+    rem[0] = 3; rem[1] = 3; rem[2] = 3;
+    done.store(0, Order.SeqCst);
+    return 0;
+}
+
+fn scheduler_seed(ready: Array[Int, 12], st: Array[Int, 2]) -> Int {
+    ready[0] = 0; ready[1] = 1; ready[2] = 2;
+    st[1] = 3;
+    return 0;
+}
+
+fn quantum(ready: Array[Int, 12], st: Array[Int, 2], rem: Array[Int, 3], done: shared[Atomic[Int]], id: Int) -> Int {
+    rem[id] = rem[id] - 1;
+    done.fetch_add(1, Order.SeqCst);
+    if rem[id] > 0 {
+        ready[st[1]] = id;
+        st[1] = st[1] + 1;
+    }
+    return 0;
 }
 
 fn main() -> Int {
-    let s: Scheduler;
-    s.head = 0; s.tail = 3; s.t1 = 3; s.t2 = 3; s.t3 = 3; s.done = 0;
-    while s.done < 9 {
-        if s.head == s.tail { return 2; }
-        let id = s.head % 3;
-        s.head = s.head + 1;
-        if id == 0 {
-            s.t1 = s.t1 - 1; s.done = s.done + 1;
-            if s.t1 > 0 { s.tail = s.tail + 1; }
-        } else if id == 1 {
-            s.t2 = s.t2 - 1; s.done = s.done + 1;
-            if s.t2 > 0 { s.tail = s.tail + 1; }
-        } else {
-            s.t3 = s.t3 - 1; s.done = s.done + 1;
-            if s.t3 > 0 { s.tail = s.tail + 1; }
-        }
+    let ready: Array[Int, 12] = Array.zeroed(12);
+    let st: Array[Int, 2] = Array.zeroed(2);
+    let rem: Array[Int, 3] = Array.zeroed(3);
+    let done = Atomic.new(0);
+    scheduler_new(ready, st, rem, done);
+    scheduler_seed(ready, st);
+    // the main loop (the c-ref's atomic-done drain; 9 quanta total)
+    while done.load(Order.SeqCst) < 9 {
+        if st[0] == st[1] { return 2; }   // ready queue empty = deadlock
+        let id: Int = ready[st[0]];
+        st[0] = st[0] + 1;
+        quantum(ready, st, rem, done, id);
     }
-    if s.done != 9 { return 3; }
-    let g = 0;
+    if done.load(Order.SeqCst) != 9 { return 3; }
+    // equal work: 100 groups of the same 9-quantum schedule (the
+    // c-ref's per-group fresh-state re-init rides the same functions)
+    let g: Int = 0;
     while g < 100 {
-        let s2: Scheduler;
-        s2.head = 0; s2.tail = 3; s2.t1 = 3; s2.t2 = 3; s2.t3 = 3; s2.done = 0;
-        while s2.done < 9 {
-            if s2.head == s2.tail { return 4; }
-            let id = s2.head % 3;
-            s2.head = s2.head + 1;
-            if id == 0 {
-                s2.t1 = s2.t1 - 1; s2.done = s2.done + 1;
-                if s2.t1 > 0 { s2.tail = s2.tail + 1; }
-            } else if id == 1 {
-                s2.t2 = s2.t2 - 1; s2.done = s2.done + 1;
-                if s2.t2 > 0 { s2.tail = s2.tail + 1; }
-            } else {
-                s2.t3 = s2.t3 - 1; s2.done = s2.done + 1;
-                if s2.t3 > 0 { s2.tail = s2.tail + 1; }
-            }
+        scheduler_new(ready, st, rem, done);
+        scheduler_seed(ready, st);
+        while done.load(Order.SeqCst) < 9 {
+            if st[0] == st[1] { return 4; }
+            let id2: Int = ready[st[0]];
+            st[0] = st[0] + 1;
+            quantum(ready, st, rem, done, id2);
         }
         g = g + 1;
     }
