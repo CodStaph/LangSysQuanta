@@ -354,21 +354,26 @@ fn main() -> ExitCode {
                     )
                 };
                 println!(
-                    "fn {}: <={} {{arith {}, cmp {}, branch {}, load {}, store {}, call {}, atomic {}, mmio {}, alloc {}, bounds {}, scan {}}} loops {} iter-open calls {}",
+                    "fn {}: <={} {{arith {}, cmp {}, load {}, store {}, call {}, cargs {}, atomic {}, mmio {}, alloc {}, idx {}, scan {}, str_cmp {}, str_op {}}} loops {} iter-open params {} lets {} cargs {} calls {}",
                     c.name,
                     c.total(),
                     c.arith,
                     c.cmp,
-                    c.branch,
                     c.load,
                     c.store,
                     c.call,
+                    c.cargs,
                     c.atomic,
                     c.mmio,
                     c.alloc,
-                    c.bounds,
+                    c.idx,
                     c.scan,
+                    c.str_cmp,
+                    c.str_op,
                     c.loops,
+                    c.params,
+                    c.lets,
+                    c.cargs,
                     calls
                 );
             }

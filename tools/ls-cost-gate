@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""ls-cost-gate: LS-21's right-side gate - the calibrated construct-cost
+table vs the actual codegen (llvm-objdump -O0 instruction slots).
+
+LS-21 (00 section 17): "`ls cost` deviating from the assembly by more
+than 10% => the cost table degrades to Protocol". The v1 construct
+table (C1) counts UNITS (one construct = 1); the emitted -O0 slot cost
+per construct is neither 0 nor 1 (each value materializes through
+registers). This gate closes that loop in three faces:
+
+  fit face    - the calibration split (allocator / ring-buffer /
+                 lock-free-queue / parser / strproc - the last is the
+                 v1.3 Str-dense corpus: the v1.2 split exposed cmp/str_cmp
+                 and call collinearity on a 9-site/7-site sample face):
+                 solve the per-construct slot weights w (non-negative
+                 least squares, plus a per-function constant for
+                 prologue/epilogue) from (construct counts -> objdump
+                 slots) pairs. The weights ARE the measured DoD for
+                 00 section 6.10's table.
+  test face   - the held-out split (scheduler / simple-driver /
+                http / classify - no overlap with the fit split): the
+                gate. Per function |pred - actual| / actual; the LS-21
+                10% line rules per program (median of its functions).
+  test face B - the negative control: the raw v1.1 unit table (no
+                weights, w=1) on the same held-out split - shows what
+                the calibration bought (report-only).
+
+The skeleton functions (ls_alloc/atomic_/... - bench-perf v2's strip
+list) are excluded from both sides: the cost model does not model the
+runtime skeleton, and the C/Rust arms carry none.
+
+Machine line: `LS-COST-GATE: <PASS|FAIL> fit=<n>fn test=<n>fn
+worst=<pct>% median=<pct>%` (exit 1 on FAIL).
+
+Usage: python tools/ls-cost-gate
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LS = ROOT / 'tools' / 'ls-sem' / 'target' / 'debug' / 'ls-sem.exe'
+OBJDUMP = 'D:/systool/LLVM/bin/llvm-objdump.exe'
+
+FIT_CATS = ['allocator', 'ring-buffer', 'lock-free-queue', 'parser',
+            'strproc']
+TEST_CATS = ['scheduler', 'simple-driver', 'http', 'classify']
+
+SKEL = re.compile(r'^(ls_alloc|ls_free|ls_panic|ls_exit|ls_spawn|ls_join|'
+                  r'ls_malloc|ls_free_all|atomic_|mmio_|clock_now_ms|'
+                  r'irq_register|irq_regs_init|raise_irq|_start|_init|_fini)')
+
+COST_RE = re.compile(
+    r'fn (\w+): <=\d+ \{arith (\d+), cmp (\d+), load (\d+), '
+    r'store (\d+), call (\d+), cargs (\d+), atomic (\d+), mmio (\d+), '
+    r'alloc (\d+), idx (\d+), scan (\d+), str_cmp (\d+), str_op (\d+)\} '
+    r'loops (\d+) iter-open params (\d+) lets (\d+) cargs (\d+)')
+
+# covariate order: const, params, arith, cmp, str_cmp, load, store,
+# call, cargs, atomic, mmio, alloc, str_op, idx, scan, loops, lets
+# (v1.2: the type-aware split - cmp is Int-only now, str_cmp the
+# strcmp blocks, str_op the sub_str/concat value allocations;
+# v1.3: idx - the merged index-access block (bounds cmp+jcc +
+# index math + the access), replacing the load/store/bounds split
+# that NNLS clamped on the fit face; cargs/lets - the -O0
+# materialization covariates: each call argument is one setup mov,
+# each Let statement is one spill-slot pair + frame byte;
+# v1.3.2: cmp also carries the control sites (if/match arm/&&/Not)
+# - a separate branch/ctrl column stayed clamped to zero on every
+# fit face (perfectly collinear: every condition compares), while
+# pure dispatch fns proved the pair is one -O0 block;
+# v1.3.1 field-read experiment reverted: the load column keeps the
+# byte_at face only - struct-field shapes are underrepresented on
+# the fit split and the weight degenerated)
+COLS = ['const', 'params', 'arith', 'cmp', 'str_cmp', 'load',
+        'store', 'call', 'cargs', 'atomic', 'mmio', 'alloc', 'str_op',
+        'idx', 'scan', 'loops', 'lets']
+
+
+def cost_rows(path):
+    out = sp.run([str(LS), 'cost', str(path)], capture_output=True,
+                 text=True, timeout=120).stdout
+    rows = []
+    for m in COST_RE.finditer(out):
+        name = m.group(1)
+        g = m.groups()
+        # the covariate vector in COLS[1:] order:
+        # params, arith, cmp, str_cmp, branch, load, store, call,
+        # atomic, mmio, alloc, str_op, bounds, scan, loops
+        cnts = [
+            int(g[15]),   # params
+            int(g[1]),    # arith
+            int(g[2]),    # cmp (Int tests + control sites since v1.3.2)
+            int(g[12]),   # str_cmp (strcmp blocks)
+            int(g[3]),    # load (byte_at face)
+            int(g[4]),    # store
+            int(g[5]),    # call
+            int(g[6]),    # cargs (v1.3: call-site argument traffic)
+            int(g[7]),    # atomic
+            int(g[8]),    # mmio
+            int(g[9]),    # alloc
+            int(g[13]),   # str_op (sub_str/concat value blocks)
+            int(g[10]),   # idx (v1.3: the merged index-access block)
+            int(g[11]),   # scan
+            int(g[14]),   # loops
+            int(g[16]),   # lets (v1.3: the spill-traffic/frame covariate)
+        ]
+        rows.append((name, cnts))
+    return rows
+
+
+def objdump_counts(path):
+    with tempfile.TemporaryDirectory() as tmp:
+        c = Path(tmp) / 'out.c'
+        o = Path(tmp) / 'out.o'
+        r = sp.run([str(LS), 'codegen', str(path), '--target', 'hosted'],
+                   capture_output=True, timeout=120)
+        if r.returncode != 0:
+            raise SystemExit(f'ls-cost-gate: codegen failed for {path}')
+        c.write_bytes(r.stdout)
+        r2 = sp.run(['clang', '-O0', '-c', '-o', str(o), str(c)],
+                    capture_output=True, timeout=120)
+        if r2.returncode != 0:
+            raise SystemExit(f'ls-cost-gate: clang failed for {path}: '
+                             f'{r2.stderr.decode("utf-8", "replace")[:200]}')
+        out = sp.run([OBJDUMP, '-d', str(o)], capture_output=True,
+                     text=True, timeout=120).stdout
+        funcs = {}
+        cur = None
+        for line in out.splitlines():
+            m = re.match(r'^[0-9a-f]+ <(\w+)>:', line)
+            if m:
+                cur = m.group(1)
+                funcs[cur] = 0
+                continue
+            if cur and re.match(r'\s+[0-9a-f]+:\s', line):
+                if 'nop' in line or 'int3' in line:
+                    continue  # alignment padding / trap tails
+                funcs[cur] += 1
+        return funcs
+
+
+def gather(cats):
+    """[(cat, variant, fn, counts13, slots)] - skeleton excluded."""
+    data = []
+    for cat in cats:
+        for variant in ['base', 'maintenance']:
+            ls = sorted((ROOT / 'tests' / 'bench' / cat / variant /
+                         'ls-ref').glob('*.ls'))[0]
+            crows = cost_rows(ls)
+            orows = objdump_counts(ls)
+            for name, cnts in crows:
+                if SKEL.match(name):
+                    continue
+                if name not in orows:
+                    raise SystemExit(f'ls-cost-gate: cost fn {name} '
+                                     f'missing in the objdump of {ls}')
+                data.append((cat, variant, name, cnts, orows[name]))
+    return data
+
+
+def normal_solve(a, y):
+    """Least squares via normal equations (Gaussian elimination)."""
+    n = len(a[0])
+    ata = [[sum(r[i] * r[j] for r in a) for j in range(n)] for i in range(n)]
+    aty = [sum(r[i] * yv for r, yv in zip(a, y)) for i in range(n)]
+    # elimination with partial pivoting
+    m = [row[:] + [aty[i]] for i, row in enumerate(ata)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
+        if abs(m[piv][col]) < 1e-12:
+            continue
+        m[col], m[piv] = m[piv], m[col]
+        for r in range(n):
+            if r != col and m[r][col] != 0:
+                f = m[r][col] / m[col][col]
+                m[r] = [rv - f * cv for rv, cv in zip(m[r], m[col])]
+    return [m[i][n] / m[i][i] if abs(m[i][i]) > 1e-12 else 0.0
+            for i in range(n)]
+
+
+def nnls(a, y, rounds=6):
+    """Non-negative least squares by clamped re-fitting (Lawson-Hanson
+    lite: solve, drop the negative columns, re-fit; adequate for a
+    12-column well-conditioned calibration set)."""
+    keep = list(range(len(a[0])))
+    w = None
+    for _ in range(rounds):
+        sub = [[r[i] for i in keep] for r in a]
+        sol = normal_solve(sub, y)
+        w = [0.0] * len(a[0])
+        for i, wi in zip(keep, sol):
+            w[i] = wi
+        if all(x >= -1e-9 for x in sol):
+            break
+        keep = [i for i, wi in zip(keep, sol) if wi >= -1e-9] or keep
+    return w
+
+
+def main():
+    fit = gather(FIT_CATS)
+    test = gather(TEST_CATS)
+    a_fit = [[1.0] + [float(c) for c in cnts] for _, _, _, cnts, _ in fit]
+    y_fit = [float(slots) for *_, slots in fit]
+    w = nnls(a_fit, y_fit)
+
+    print('LS-21 cost gate - construct slot weights (fit: '
+          f'{len(fit)} fns from {", ".join(FIT_CATS)})')
+    print('  (measured -O0 slots per construct occurrence; the DoD for '
+          '00 6.10)')
+    for name, wi in zip(COLS, w):
+        print(f'    {name:<7} {wi:6.2f}')
+
+    def pred(cnts):
+        return w[0] + sum(wi * c for wi, c in zip(w[1:], cnts))
+
+    # fit-face (in-sample) residuals: can the linear model fit at all?
+    print('fit face in-sample residuals (sanity: the model must fit its '
+          'own split before the gate means anything):')
+    fit_dev = []
+    for cat, variant, fn, cnts, slots in fit:
+        p = pred(cnts)
+        fit_dev.append(abs(p - slots) / slots * 100.0)
+    fit_med = sorted(fit_dev)[len(fit_dev) // 2]
+    fit_max = max(fit_dev)
+    print(f'    median {fit_med:.1f}%  worst {fit_max:.1f}%  '
+          f'({len(fit_dev)} fns)')
+
+    print(f'\ntest face (held-out: {", ".join(TEST_CATS)}) '
+          '- the 10% gate, per program (median of its functions):')
+    by_prog = {}
+    for cat, variant, fn, cnts, slots in test:
+        p = pred(cnts)
+        dev = abs(p - slots) / slots * 100.0
+        raw = 1 + sum(cnts)  # the v1.1 unit table (w=1), negative control
+        raw_dev = abs(raw - slots) / slots * 100.0
+        by_prog.setdefault((cat, variant), []).append(
+            (fn, cnts, slots, p, dev, raw, raw_dev))
+    all_dev, all_raw_dev = [], []
+    worst = ('', 0.0)
+    for (cat, variant), fns in by_prog.items():
+        devs = [d for *_, d, _, _ in fns]
+        rdevs = [d for *_, _, _, d in fns]
+        med = sorted(devs)[len(devs) // 2]
+        rmed = sorted(rdevs)[len(rdevs) // 2]
+        all_dev += devs
+        all_raw_dev += rdevs
+        mark = 'PASS' if med <= 10.0 else 'FAIL'
+        print(f'    {cat}/{variant:<12} median {med:6.1f}% '
+              f'(raw-unit table {rmed:6.1f}%)  {mark}')
+        if med > worst[1]:
+            worst = (f'{cat}/{variant}', med)
+    print('  per-function detail (worst five):')
+    for fn, cnts, slots, p, dev, raw, raw_dev in sorted(
+            by_prog_flat := [x for fns in by_prog.values() for x in fns],
+            key=lambda t: -t[4])[:5]:
+        print(f'    {fn:<20} slots={slots:<4} pred={p:7.1f} '
+              f'dev={dev:6.1f}%  (raw {raw:<4} {raw_dev:6.1f}%)')
+
+    med_all = sorted(all_dev)[len(all_dev) // 2]
+    med_raw = sorted(all_raw_dev)[len(all_raw_dev) // 2]
+    verdict = 'PASS' if max(
+        (sorted([x[4] for x in fns])[len(fns) // 2]
+         for fns in by_prog.values())) <= 10.0 else 'FAIL'
+    print(f'\nmedian over all {len(all_dev)} test fns: '
+          f'{med_all:.1f}% (raw-unit table {med_raw:.1f}%)')
+    print(f'LS-COST-GATE: {verdict} fit={len(fit)}fn test={len(all_dev)}fn '
+          f'worst={worst[0]} {worst[1]:.1f}% median-all={med_all:.1f}%')
+    return 1 if verdict == 'FAIL' else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
