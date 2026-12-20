@@ -11,9 +11,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* 调度器（与 L-Sys Scheduler 一比一：任务剩余量子＋就绪环） */
+/* 调度器（与 L-Sys Scheduler 一比一：任务剩余量子＋就绪环）；
+ * ready 容量 12（LS-CORPUS 小批修复：原 ready[8] 线性队列 tail 达 9
+ * ——ready[8] 越界写落在相邻字段，UB 借布局存活仍 rc 9。3 seed ＋
+ * 6 回队＝最多 9 次写（索引用 0..8），12 带边界余量且与 L-Sys
+ * 镜像同容；tick 数与 rc 契约不变） */
 typedef struct {
-    uint64_t ready[8];
+    uint64_t ready[12];
     size_t   head, tail;
     uint64_t t1, t2, t3;
     _Atomic uint64_t done;

@@ -35,7 +35,7 @@
 
 ## 3. 发现与登记
 
-1. **C 参照缺陷候选（scheduler.c）**：`uint64_t ready[8]` 线性队列在 3×3 量子运行中 tail 达 9——`ready[8]` 越界写（布局上落在相邻字段 head 之上，UB 借布局存活且确定性到达 rc 9）。**实证**：ASan 运行时本机缺席（0xC0000139），改用插桩探针（printf 界限哨兵）——`OOB-WRITE tail=8` 一次性触发、done 仍达 9。L-Sys 镜像用 **12 槽界限安全线性队列**（9 次写、索引 0..8）——同 tick 数、同每 tick 操作、同 rc 契约；C 的错位 id 重排（UB 实际执行的）不镜像。**C 缺陷列为语料修复候选**（0.5.0 批的同族——本批不改 C 参照，维持基线，候选独立小批）；
+1. **C 参照缺陷（scheduler.c）——同日独立小批已清偿**：`uint64_t ready[8]` 线性队列在 3×3 量子运行中 tail 达 9——`ready[8]` 越界写（布局上落在相邻字段 head 之上，UB 借布局存活且确定性到达 rc 9）。**实证**：ASan 运行时本机缺席（0xC0000139），改用插桩探针（printf 界限哨兵）——`OOB-WRITE tail=8` 一次性触发、done 仍达 9。**修复**（LS-CORPUS 小批，同日）：`ready[8]→ready[12]`（3 seed＋6 回队＝最多 9 次写、索引用 0..8，12 带边界余量且与 L-Sys 镜像同容）——**两份同文文件同步修**（`tests/bench/scheduler/base/c-ref/scheduler.c`＋`tests/gs1/c-ref/scheduler.c`）；verify：插桩探针复验 OOB 零触发、`head=9 tail=9` 终态与 L-Sys 镜像**完全一致**（旧版 head=5 系被 OOB 破坏的假状态——UB 实际乱序了 id 消费序列）、双文件 rc 9、verify_r6 全绿；bench-perf 双面 scheduler 行**零变化**（-O2 115/126=1.10、-O1 125/139=1.11——优化覆盖容量差，V6 表继续有效）。L-Sys 侧此前即为 12 槽安全镜像（同 tick 数、同 rc）——UB 错位 id 重排本就不镜像；
 2. **checker 已知缺口登记**：atomic 方法**参数类型**在 legacy 解析路径不查（`fetch_add("oops", Order.SeqCst)` ACCEPT——探针 `.temp/probe_while_vis.ls`）；E8 的 str 方法面有类型检查而 atomic 面缺席——盲点族与 E1 len/concat 同型，待后续批伴生语料补齐；
 3. `Atomic.new(0)` 推断型为 `shared[Atomic[Int]]`（mode 包裹）——参数签名按推断面写（`fn ...(tail: shared[Atomic[Int]])`），与 `Atomic[U64]` 拼写不互 unified（探针 v1 报差）——记录为词汇形态事实。
 
