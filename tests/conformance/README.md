@@ -23,7 +23,7 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
 
 ## 当前
 
-- `accept/`：39 条，全部由 **ls-sem** 判定（rc=0）：
+- `accept/`：41 条，全部由 **ls-sem** 判定（rc=0）：
   `accept-r2-borrow-then-write.ls`、`accept-r5-two-regions-disjoint.ls`、
   `accept-r5-sibling-index-write.ls`、`accept-r6-atomic-fetch-add.ls`、
   `accept-r8-iso-spawn.ls`、`accept-r8-val-static-spawn.ls`；
@@ -62,7 +62,22 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
   SD3 新增（2026-12-11，REQ-013 E-LS-ABI 首次发码）：
   `accept-host-abi-table-call.ls`（extern 声明＋经宿主表调用——
   P-A 试点正例，差分 agree 面）；
-- `reject/`：70 条，全部由 **ls-sem** 判定（含期望码）：
+  E9-fix 新增（2026-12-20，注解型数组字面量推断修复）：
+  `accept-arr-literal-annotated.ls`（`let p: Array[Int, 4] = [1,2,3,4];`
+  注解与字面量推断 `Array[T, N]` 统一——此前 conv 层把字面量塌为
+  `Int(0)`，该形态被误拒 E-LS-TYPE；N＝元素数入等值）；
+  F1 新增（2026-12-20，循环控制语句批）：
+  `accept-break-continue-var-cond-while.ls`（变量/字面量条件 while
+  内嵌 if 中的 `break`/`continue`——legacy 解析器此前把它们当裸
+  标识符拒 E-LS-UNBOUND；现为语句位一等公民：While/For 体任意嵌套
+  合法，循环外拒——与拒件孪生对偶）；
+  F1 新增（2026-12-20，循环控制语句批）：
+  `accept-break-continue-var-cond-while.ls`（变量/字面量条件 while
+  内嵌 if 中的 `break`/`continue`——legacy 解析器此前把它们当裸
+  标识符拒 E-LS-UNBOUND〔件件命中“变量条件 while＋嵌套 if”形态〕；
+  现为语句位一等公民：While/For 体任意嵌套合法，循环外拒——
+  与拒件孪生对偶）；
+- `reject/`：72 条，全部由 **ls-sem** 判定（含期望码）：
   `E-LS-ALIAS-r2-write-during-borrow.ls`、
   `E-LS-ALIAS-r5-nested-write-site.ls`、
   `E-LS-ALIAS-r5-frozen-place-write.ls`、
@@ -139,6 +154,14 @@ pending/         规范已冻结、两个检查器都尚未覆盖；当前为空
    E8 新增（2026-12-20，Str 分割词汇批）：
    `E-LS-TYPE-byte-at-non-str.ls`（byte_at 接收者非 Str）、
    `E-LS-ARITY-sub-str-arity.ls`（sub_str 单参数——两参面）；
+   E9-fix 新增（2026-12-20，注解型数组字面量推断修复）：
+   `E-LS-TYPE-arr-literal-mixed.ls`（字面量元素类型不一致：
+   `[1, "a"]`——首元素定 T，异型报错）、
+   `E-LS-TYPE-arr-literal-len-mismatch.ls`（长度入类型：
+   3 元素字面量 ≠ `Array[Int, 4]`——接收将让注解 N=4 的静态界
+   盖住 3 槽块即越界写逃逸）；同批 `E-LS-BOUNDS-arr-index-oob.ls`
+   实发码由 E-LS-TYPE（注解误炸）恢复为 E-LS-BOUNDS（静态越界面
+   正常开火），EXPECT 行随批对齐；
 - `checker-spike/`：4 条 accept + 15 条 reject（Q4/Q9：`#[trusted]`、`#[boundary]`、
   `unsafe`、未初始化 `let`、`freeze`/`recover` 的早期语料；2026-12-06 G4-07
   补嵌轮 +8：`E-LS-LEAK-drop-linear`、`E-LS-PROV-double-free`、
@@ -182,6 +205,8 @@ cargo run --quiet --manifest-path tools/checker-spike/Cargo.toml -- tests/confor
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-20 | F1 循环控制语句批：legacy 解析器新增 `break`/`continue` 语句位处理（此前落入表达式兑底被当裸标识符——变量条件 while 内嵌 if 的 break 必拒 E-LS-UNBOUND unknown name；文件仅当 legacy 自身解析失败→frontend 回退丢整个 while 体时才侥幸过检）；surface Stmt 新增 Break/Continue 变体＋checker loop_depth 追踪（While/For 体入循环上下文，循环外交 E-LS-UNBOUND——与拒件孪生同码，文案升级为逐字面）；conv 层对偶接通；同批修 E5 for 发射两缺陷（模式名从未绑定→未声明标识符；continue 跳过尾置递增→死循环——改真 C for，增量位内建 continue 语义）——ctrl 家族三正例首次全管线通过；accept 40→41（`accept-break-continue-var-cond-while`）；拒件孪生实发码维持；冻结指纹随行重生成 |
+| 2026-12-20 | E9-fix 注解型数组字面量推断批：conv 层 `frontend::Expr::Array` 接入（此前 `_ => Int(0)` 兑底吞掉——字面量对 Checker 呈现为 Int，`let p: Array[Int,N] = [...]` 被误拒 E-LS-TYPE）；推断新增：首元素定 T、元素一致性校验（异型 E-LS-TYPE）、空字面量不可推断（E-LS-TYPE）、`Array[T, N]`（N＝元素数，unify 携 N 入等值——长度错配即类型错配，防注解 N 盖短块越界）；语料 +1 正（`accept-arr-literal-annotated`，即前述 E9-fix 新增段）＋+2 拒（`mixed`/`len-mismatch`），`E-LS-BOUNDS-arr-index-oob` 实发码由误炸 E-LS-TYPE 恢复为 E-LS-BOUNDS（EXPECT 对齐）；accept 39→40、reject 70→72；冻结指纹随行重生成 |
 | 2026-12-20 | E8 Str 分割词汇批：byte_at/sub_str/index_from 三词汇（检查器类型面：参数元数 E-LS-ARITY＋接收者/参数类型 E-LS-TYPE）双负例入库 `E-LS-TYPE-byte-at-non-str.ls`/`E-LS-ARITY-sub-str-arity.ls`；随批两个存量发射缺陷修复（负整数字面量 Unary(Neg) 被骨架占位存 0 吞噬；concat 首接 strcat 写目标只读字面量＝访问违规/溢出——改新分配值语义，字符串字面量控制字符转义补全 \n\r\t\0）；reject 68→70；冻结指纹随行重生成 |
 | 2026-12-20 | E7 payload variant 值提取批：变体模式绑定面加 E-LS-ARITY（子模式元数≠变体 payload 槽位数拒——`Shape.Rect(w)` 1 槽 vs 2 声明；与构造面 E-LS-ARITY 对偶，补齐 codegen 值提取的静默错配防护）；reject 67→68（`E-LS-ARITY-pattern-payload-binding.ls`）；冻结指纹随行重生成 |
 | 2026-12-19 | E1-E6 codegen 词汇负例 8 条入库（随 723a681）；修正批同步（hosted-check 修复批同日）：README 计数 59→67；3 条 EXPECT 行对齐实发码（`alloc-no-handle`/`break-outside-loop` 实发 E-LS-UNBOUND、`strfn-unknown` 实发 E-LS-UNKNOWN-TYPE——723a681 入库时未复跑 conformance 的留痕，本批补跑修复）；冻结指纹随行重生成 |

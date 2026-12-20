@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 # bench-perf.sh - C/Rust/L-Sys instruction-count comparison (H-LS-9 evidence).
 #
+# v2.1 (F1, 2026-12-20) - the optimization level is overridable:
+#   BENCH_CLANG_OPT (default -O2) / BENCH_RUST_OPT (rustc opt-level,
+#   default -O = level 2), applied to ALL THREE arms like-for-like.
+#   Purpose: a supplementary -O1 face for categories the -O2 face
+#   DCEs to nothing (allocator/maintenance: slab-growth.c folds to 2
+#   instructions at -O2 — a measurement artifact, not a cost
+#   difference; V5 §4). The DEFAULT run is unchanged = the V4 frozen
+#   protocol's v2 face.
+#
 # v2 (V3, 2026-12-20) - the prelude-strip measurement face:
 #   1. label-scoped counting: instructions are attributed to the function
 #      block they belong to. The v1 whole-file grep counted COFF/ELF
@@ -34,6 +43,14 @@ RUSTC="${RUSTC:-rustc}"
 LS_SEM="tools/ls-sem/target/debug/ls-sem.exe"
 TMP=".temp/bench-perf"
 mkdir -p "$TMP"
+
+# F1: the opt-level override face (defaults = the v2/-O2 protocol)
+CLANG_OPT="${BENCH_CLANG_OPT:--O2}"
+if [ -n "${BENCH_RUST_OPT:-}" ]; then
+    RUST_OPT="-C opt-level=$BENCH_RUST_OPT"
+else
+    RUST_OPT="-O"
+fi
 
 CATEGORIES=(allocator classify http lock-free-queue parser ring-buffer scheduler simple-driver)
 
@@ -69,6 +86,7 @@ count_scope() {
     }' "$1"
 }
 
+echo "opt face: clang ${CLANG_OPT} / rustc ${RUST_OPT}"
 echo "category/variant | C | Rust | L-Sys | L-Sys(strip) | strip/C | strip/Rust"
 echo "-----------------|---|------|-------|--------------|---------|---------"
 
@@ -80,13 +98,13 @@ for cat in "${CATEGORIES[@]}"; do
 
         c_count="n/a"
         if [ -n "$c_src" ]; then
-            $CLANG -O2 -S "$c_src" -o "$TMP/c_${cat}_${variant}.s" 2>/dev/null
+            $CLANG $CLANG_OPT -S "$c_src" -o "$TMP/c_${cat}_${variant}.s" 2>/dev/null
             [ $? -eq 0 ] && c_count=$(count_scope "$TMP/c_${cat}_${variant}.s" all)
         fi
 
         rust_count="n/a"
         if [ -n "$rust_src" ]; then
-            $RUSTC --edition 2021 --crate-type bin -O --emit asm "$rust_src" -o "$TMP/r_${cat}_${variant}.s" 2>/dev/null
+            $RUSTC --edition 2021 --crate-type bin $RUST_OPT --emit asm "$rust_src" -o "$TMP/r_${cat}_${variant}.s" 2>/dev/null
             [ $? -eq 0 ] && rust_count=$(count_scope "$TMP/r_${cat}_${variant}.s" all)
         fi
 
@@ -95,7 +113,7 @@ for cat in "${CATEGORIES[@]}"; do
         if [ -n "$ls_src" ]; then
             "$LS_SEM" codegen "$ls_src" --target hosted > "$TMP/ls_${cat}_${variant}.c" 2>/dev/null
             if [ $? -eq 0 ]; then
-                $CLANG -O2 -S "$TMP/ls_${cat}_${variant}.c" -o "$TMP/ls_${cat}_${variant}.s" 2>/dev/null
+                $CLANG $CLANG_OPT -S "$TMP/ls_${cat}_${variant}.c" -o "$TMP/ls_${cat}_${variant}.s" 2>/dev/null
                 if [ $? -eq 0 ]; then
                     ls_count=$(count_scope "$TMP/ls_${cat}_${variant}.s" all)
                     ls_strip=$(count_scope "$TMP/ls_${cat}_${variant}.s" strip-skeleton)

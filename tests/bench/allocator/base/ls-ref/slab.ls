@@ -1,41 +1,84 @@
-// ls-ref/slab.ls — slab allocator (struct locals, counter-based).
-// Exit codes: 0=ok, 2=new fail, 3=alloc fail, 4=not full, 5=used!=0.
-struct Slab { cap: Int, free_count: Int, used: Int }
+// ls-ref/slab.ls — slab allocator (E9/R5: the equal-work rewrite).
+// Equal work to c-ref/slab.c: the same intrusive-freelist state
+// machine — a 64-slot chain build (64 link writes), 1000 alloc/free
+// rounds (freelist pop read + one object store + freelist push
+// write), fill to capacity, free-all, used==0. The safe subset's
+// faces: the freelist is an index array (next[i] = the next free
+// slot, -1 = NULL), the object payload is one Int cell per slot
+// (the rust-ref's whole-object store caliber), and the slab state
+// (head/used) rides a 2-cell array the functions mutate in place
+// (the C pointer-to-struct face).
+// Exit codes align with the C contract: 0=ok, 2=new fail, 3=alloc
+// fail, 4=not full, 5=used!=0.
+fn build_free_list(next: Array[Int, 64]) -> Int {
+    let head: Int = -1;
+    let idx: Int = 63;
+    while idx >= 0 {
+        next[idx] = head; // the intrusive link write
+        head = idx;
+        idx = idx - 1;
+    }
+    return head;
+}
+
+fn slab_new(next: Array[Int, 64], st: Array[Int, 2]) -> Int {
+    if 4096 % 64 != 0 || 4096 > 4096 { return 0; }
+    st[0] = build_free_list(next);
+    st[1] = 0;
+    return 1;
+}
+
+fn slab_alloc(next: Array[Int, 64], st: Array[Int, 2]) -> Int {
+    let head: Int = st[0];
+    if head == -1 { return -1; }
+    st[0] = next[head]; // the intrusive link read
+    st[1] = st[1] + 1;
+    return head;
+}
+
+fn slab_free(next: Array[Int, 64], st: Array[Int, 2], p: Int) -> Int {
+    next[p] = st[0]; // the intrusive link write
+    st[0] = p;
+    st[1] = st[1] - 1;
+    return 0;
+}
 
 fn main() -> Int {
-    let s: Slab;
-    if 4096 % 64 != 0 || 4096 > 4096 { return 2; }
-    s.cap = 4096 / 64;
-    s.free_count = s.cap;
-    s.used = 0;
-    // 1000 alloc/free
-    let i = 0;
+    let next: Array[Int, 64] = Array.zeroed(64);
+    let mem: Array[Int, 64] = Array.zeroed(64);
+    let st: Array[Int, 2] = Array.zeroed(2);
+    if slab_new(next, st) != 1 { return 2; }
+    // equal work: 1000 alloc/free rounds (the c-ref scale)
+    let i: Int = 0;
+    let p: Int = 0;
     while i < 1000 {
-        if s.free_count == 0 { return 3; }
-        s.free_count = s.free_count - 1;
-        s.used = s.used + 1;
-        s.free_count = s.free_count + 1;
-        s.used = s.used - 1;
+        p = slab_alloc(next, st);
+        if p == -1 { return 3; }
+        mem[p] = i; // the object store (the first cell)
+        slab_free(next, st, p);
         i = i + 1;
     }
-    // fill to capacity
-    let n = 0;
-    let i2 = 0;
-    while i2 < s.cap {
-        if s.free_count == 0 { break; }
-        s.free_count = s.free_count - 1;
-        s.used = s.used + 1;
+    // the fill-to-capacity face: alloc to exhaustion — break on the
+    // -1 sentinel, the c-ref's break-on-NULL face (the F1 checker fix
+    // restored this shape; the E9 batch's break-free restructure was
+    // the defect workaround, and the reachable-state work profile is
+    // identical: 64 pops, 64 stores, the same rc contract)
+    let ptrs: Array[Int, 64] = Array.zeroed(64);
+    let n: Int = 0;
+    let j: Int = 0;
+    while j < 64 {
+        p = slab_alloc(next, st);
+        if p == -1 { break; }
+        ptrs[j] = p;
         n = n + 1;
-        i2 = i2 + 1;
+        j = j + 1;
     }
-    if n != s.cap { return 4; }
-    // free all
-    let i3 = 0;
-    while i3 < n {
-        s.free_count = s.free_count + 1;
-        s.used = s.used - 1;
-        i3 = i3 + 1;
+    if n != 64 { return 4; }
+    let k: Int = 0;
+    while k < n {
+        slab_free(next, st, ptrs[k]);
+        k = k + 1;
     }
-    if s.used != 0 { return 5; }
+    if st[1] != 0 { return 5; }
     return 0;
 }

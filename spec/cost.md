@@ -12,15 +12,15 @@
 | 构造成本表 | 每个语言构造的承诺成本（0 / 1 cmp / 1 volatile load） | `00 §6.10` 已有初表 |
 | 内存序映射 | `Order × 目标架构 → 指令` | `00 §6.10` 已有 x86-64 / ARMv8 / RISC-V 表 |
 | 最坏情况模型 | ISR 延迟（禁 `Alloc`/`Block` + 锁 rank 上界）、kernel 栈上界、`agent` depth | `00 §6.10` 列出条目，未成文 |
-| `ls cost` 规格 | 每函数静态上界的输出格式与判定口径 | 未开始 |
-| 偏差门禁 | `ls cost` 与生成汇编偏差 > 10% ⇒ 成本表降为 `Protocol`（`LS-21`） | 未开始 |
+| `ls cost` 规格 | 每函数静态上界的输出格式与判定口径 | **最小面 v1**（`tools/ls-sem/src/cost.rs`：按函数一档，_construct 计数列＋循环 iter-open＋len 依赖 scan 单列；按模块/按 profile 两档未启） |
+| 偏差门禁 | `ls cost` 与生成汇编偏差 > 10% ⇒ 成本表降为 `Protocol`（`LS-21`） | 未开始（v1 已产出门禁左侧面：按函数静态构造计数） |
 | **可判定片段（PCC，S5-7）** | 线性算术义务（容量/索引/界）的 FM 决策核＋region 约束（S5-5 分立）＋扩面闸（不可判定比例 < 50%，LS-18） | **机器核**（`lean/LSys/PCC.lean` 零公理＋`tools/pcc-fragment` oracle 9 实例 PASS；闸实测 30% ⇒ OPEN） |
 
 ## 待办
 
 - [x] 可判定片段的机器核（S5-7，2026-12-16）：`lean/LSys/PCC.lean`（FM 交叉项双向定理＋6 oracle）＋`tools/pcc-fragment`（单变量 FM 决策：9 oracle 实例）＋扩面闸实测（`tests/pcc-fragment/` 7 linear / 3 undecidable = 30% < 50% ⇒ 扩面开）；
 - [ ] 把 `00 §6.10` 的初表固化为可测 DoD（每条成本的**验证方式**，例如用 `llvm-objdump` 数指令）；
-- [ ] 定义 `ls cost` 输出格式（按函数 / 按模块 / 按 profile 三档）；
+- [ ] 定义 `ls cost` 输出格式（按函数 / 按模块 / 按 profile 三档）——**按函数 v1 已交付**（C1，2026-12-20：`ls-sem cost <file>` 拒绝诊断源；每行 `fn：`<>总数 {arith/cmp/branch/load/store/call/atomic/mmio/alloc/bounds/scan} loops N iter-open calls 边表`；构造→计数口径见 `results/C1-ls-cost.md` §1；按模块/按 profile 未启）；
 - [ ] 设计 `LS-21` 的 10% 门禁测试（同一份 `tests/conformance` 输入下的成本 vs 汇编）；
 - [ ] 定义 `E-LS-MONO-SIZE` 的阈值与诊断负载；
 - [ ] 为 `dossiers/slab` 的 O(1) 承诺（C-2）提供成本侧证据模板。
@@ -30,3 +30,12 @@
 - 不写后端优化策略（属 S2）；
 - 不给绝对周期数承诺，只给**相对成本**与**指令数上界**；
 - 不对 `agent` profile 的 checked 溢出 trap 做成本建模（属调试路径）。
+
+## Change Log
+
+| 版本 | 日期 | 内容 |
+|---|---|---|
+| 1.1 | 2026-12-20 | C1 落地 `ls cost` 最小面 v1（按函数一档：cost.rs 构造计数器＋CLI 子命令，拒绝诊断源与 codegen 同面）；接口表「`ls cost` 规格」状态更新，待办第 3 项标注 v1 已交付；不进冻结 SCOPE |
+| 1.0 | 2026-12-10 | 首版 skeleton（S5 批；接口表与待办登记；PCC 可判定片段列后补 2026-12-16 S5-7） |
+
+> AI生成

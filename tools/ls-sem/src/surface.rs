@@ -179,6 +179,8 @@ fn walk_stmt<F: FnMut(Option<&str>)>(stmt: &Stmt, f: &mut F) {
             }
         }
         Stmt::Region { body, .. } => walk_calls(body, f),
+        // F1: loop-control statements carry no calls/reads
+        Stmt::Break(_) | Stmt::Continue(_) => {}
     }
 }
 
@@ -1370,6 +1372,14 @@ enum Stmt {
         body: Block,
         span: Span,
     },
+    /// F1 (14-plan G0 ledger, the E9-registered checker defect):
+    /// loop-control statements. Legacy previously parsed `break;`/
+    /// `continue;` as identifiers (dying as E-LS-UNBOUND at name
+    /// resolution inside every legacy-parsed loop body); now they are
+    /// first-class statements and the checker validates loop
+    /// membership (While/For bodies run at loop_depth+1).
+    Break(Span),
+    Continue(Span),
     Expr(Expr),
 }
 
@@ -1425,6 +1435,12 @@ enum ExprKind {
     },
     /// E5: Range expression (lo..hi) — for loop iterable
     Range(Box<Expr>, Box<Expr>),
+    /// E9-fix (array value face): the array literal `[a, b, c]` —
+    /// previously dropped by the conv layer's `Int(0)` catch-all, so
+    /// the checker saw the literal as an Int (the annotated-literal
+    /// `E-LS-TYPE` misfire: `let p: Array[Int, 4] = [1,2,3,4];` was
+    /// rejected with "initializer `Int`").
+    Array(Vec<Expr>),
 }
 
 /// SD2 (REQ-020): surface-level match arm (pattern fidelity kept minimal:
@@ -1791,6 +1807,12 @@ fn conv_expr_kind(e: &crate::frontend::Expr) -> ExprKind {
             Box::new(conv_expr(lo)),
             Box::new(conv_expr(hi)),
         ),
+        // E9-fix: the array literal surfaces with element fidelity
+        // (previously the `Int(0)` catch-all swallowed it — see
+        // ExprKind::Array)
+        crate::frontend::Expr::Array(elems, _) => ExprKind::Array(
+            elems.iter().map(conv_expr).collect(),
+        ),
         _ => ExprKind::Int(0),
     }
 }
@@ -1832,7 +1854,18 @@ fn conv_stmt(s: &crate::frontend::Stmt) -> Option<Stmt> {
             body: conv_block(body),
             span: conv_span(*span),
         }),
-        crate::frontend::Stmt::ExprStmt(expr, _, _) => Some(Stmt::Expr(conv_expr(expr))),
+        crate::frontend::Stmt::ExprStmt(expr, _, _) => {
+            // F1: statement-position break/continue surface as loop
+            // control, not expressions (the checker's loop-membership
+            // face sees them on the frontend-conversion path too —
+            // e.g. a for-body's `if { break; }`). Expression-position
+            // break/continue keep the old invisible placeholder.
+            match expr {
+                crate::frontend::Expr::Break(bs) => Some(Stmt::Break(conv_span(*bs))),
+                crate::frontend::Expr::Continue(cs) => Some(Stmt::Continue(conv_span(*cs))),
+                _ => Some(Stmt::Expr(conv_expr(expr))),
+            }
+        }
         crate::frontend::Stmt::BlockStmt(b, span) => {
             // G4-6: check if tail is a For expression
             if let Some(tail_expr) = &b.tail {
@@ -2747,6 +2780,20 @@ impl<'a> Parser<'a> {
                 span,
             });
         }
+        // F1: break/continue are loop-control statements — previously
+        // they fell to the expression fallthrough, parsed as bare
+        // identifiers and died as E-LS-UNBOUND "unknown name break"
+        // inside every legacy-parsed loop body (the R5 slab probe face;
+        // such a file only checked clean when legacy FAILED and the
+        // frontend fallback silently dropped the whole while body).
+        if self.at_ident("break") {
+            let semi = self.expect_punct(";")?;
+            return Ok(Stmt::Break(t.span.join(semi.span)));
+        }
+        if self.at_ident("continue") {
+            let semi = self.expect_punct(";")?;
+            return Ok(Stmt::Continue(t.span.join(semi.span)));
+        }
         let expr = self.expr()?;
         for op in ["=", "+=", "-=", "*=", "/=", "%="] {
             if self.at_punct(op) {
@@ -3081,7 +3128,9 @@ fn nested_span(stmt: &Stmt) -> Span {
         | Stmt::Drop { span, .. }
         | Stmt::Borrow { span, .. }
         | Stmt::Assign { span, .. }
-        | Stmt::Unsafe { span, .. } => *span,
+        | Stmt::Unsafe { span, .. }
+        | Stmt::Break(span)
+        | Stmt::Continue(span) => *span,
         Stmt::Expr(e) => e.span,
     }
 }
@@ -3171,6 +3220,9 @@ struct FnCtx {
     /// A-7 (s0-prime-review #7): nesting depth of `unsafe` blocks;
     /// raw-memory operations (rawptr dereference) are rejected when 0.
     unsafe_depth: usize,
+    /// F1 (14-plan G0 ledger): nesting depth of loop bodies — break/
+    /// outside loops fire E-LS-UNBOUND (the E5-registered face).
+    loop_depth: usize,
     frozen: BTreeSet<Place>,
     borrowed: BTreeSet<Place>,
     guards: Vec<(String, u32)>,
@@ -3608,6 +3660,7 @@ impl Checker {
             constraints: Vec::new(),
             comptime_depth: 0,
             unsafe_depth: 0,
+            loop_depth: 0,
             frozen: BTreeSet::new(),
             borrowed: BTreeSet::new(),
             guards: Vec::new(),
@@ -3776,6 +3829,7 @@ impl Checker {
             constraints: Vec::new(),
             comptime_depth: 0,
             unsafe_depth: 0,
+            loop_depth: 0,
             frozen: BTreeSet::new(),
             borrowed: BTreeSet::new(),
             guards: Vec::new(),
@@ -4107,6 +4161,30 @@ impl Checker {
                 }
                 self.merge_effects(ctx, &effects);
             }
+            // F1: loop-control statements — legal only inside a loop
+            // body (While/For check their bodies at loop_depth+1). The
+            // code keeps the E5-registered reject face (the corpus
+            // negative's EXPECT line pins E-LS-UNBOUND).
+            Stmt::Break(span) => {
+                if ctx.loop_depth == 0 {
+                    self.error_fix(
+                        "E-LS-UNBOUND",
+                        *span,
+                        "`break` outside a loop".to_string(),
+                        "move the `break` inside a `while`/`for` body or remove it".to_string(),
+                    );
+                }
+            }
+            Stmt::Continue(span) => {
+                if ctx.loop_depth == 0 {
+                    self.error_fix(
+                        "E-LS-UNBOUND",
+                        *span,
+                        "`continue` outside a loop".to_string(),
+                        "move the `continue` inside a `while`/`for` body or remove it".to_string(),
+                    );
+                }
+            }
             Stmt::If {
                 cond,
                 then_block,
@@ -4152,7 +4230,10 @@ impl Checker {
                 let ty = self.infer(cond, ctx, &mut effects);
                 self.expect_bool(&ty.ty, cond.span, "while condition");
                 self.merge_effects(ctx, &effects);
+                // F1: the body is a loop context (break/continue legal)
+                ctx.loop_depth += 1;
                 self.check_block(body, ctx);
+                ctx.loop_depth -= 1;
             }
             Stmt::For {
                 pattern,
@@ -4178,6 +4259,8 @@ impl Checker {
                 }
                 self.merge_effects(ctx, &effects);
                 // Check pattern binding
+                // F1: the body is a loop context (break/continue legal)
+                ctx.loop_depth += 1;
                 if pattern != "_" {
                     ctx.scopes.push(BTreeMap::new());
                     ctx.insert(
@@ -4199,6 +4282,7 @@ impl Checker {
                 } else {
                     self.check_block(body, ctx);
                 }
+                ctx.loop_depth -= 1;
             }
             Stmt::Comptime { body, span } => {
                 // G4-4: comptime evaluation with fuel
@@ -4873,6 +4957,42 @@ impl Checker {
             ExprKind::Bool(_) => Inferred::plain(Ty::Bool),
             ExprKind::Str(_) => Inferred::new(Ty::Str, Some(self.region_static.clone())),
             ExprKind::Range(_, _) => Inferred::plain(Ty::Named("Range".to_string(), Vec::new())),
+            // E9-fix (array value face): `[a, b, c]` infers
+            // `Array[T, N]` — N is the literal's element count, and
+            // unify carries N in equality (an annotated `Array[Int, 4]`
+            // against a 3-element literal is the honest length
+            // mismatch). Elements must share one type; a mismatched
+            // element reports E-LS-TYPE at its own position. An empty
+            // literal has no inferable element type.
+            ExprKind::Array(elems) => {
+                if elems.is_empty() {
+                    self.error(
+                        "E-LS-TYPE",
+                        expr.span,
+                        "cannot infer the element type of an empty array literal (build with Array.zeroed(n))",
+                    );
+                    return Inferred::plain(Ty::Error);
+                }
+                let first = self.infer(&elems[0], ctx, effects);
+                let elem_ty = first.ty;
+                for e in &elems[1..] {
+                    let t = self.infer(e, ctx, effects);
+                    if !self.unify(&elem_ty, &t.ty, e.span) {
+                        self.error(
+                            "E-LS-TYPE",
+                            e.span,
+                            format!(
+                                "array literal elements must share one type: expected `{}`, found `{}`",
+                                elem_ty, t.ty
+                            ),
+                        );
+                    }
+                }
+                Inferred::plain(Ty::Array(
+                    Box::new(elem_ty),
+                    elems.len() as u32,
+                ))
+            }
             ExprKind::Var(name) => {
                 if name == "_" {
                     // Wildcard: infers as fresh type variable

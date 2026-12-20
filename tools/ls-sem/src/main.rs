@@ -303,6 +303,77 @@ fn main() -> ExitCode {
             println!("{}", c);
             ExitCode::SUCCESS
         }
+        "cost" => {
+            // C1 (14-plan): the `ls cost` minimal face (00 §6.10 /
+            // spec/cost.md) — a per-function STATIC construct-cost
+            // upper bound. Loops do NOT bound iterations (iteration
+            // multipliers are v2); len-dependent scans are reported
+            // separately; the LS-21 assembly-deviation gate is the
+            // next spec/cost.md todo (this face is its left side).
+            let Some(path) = args.get(1) else {
+                eprintln!("ls-sem cost: missing file");
+                return ExitCode::from(2);
+            };
+            let src = match fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ls-sem cost: cannot read {:?}: {}", path, e);
+                    return ExitCode::from(2);
+                }
+            };
+            let fprog = match frontend::parse(&src) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("ls-sem cost: parse failed: {}", e);
+                    return ExitCode::from(2);
+                }
+            };
+            // the checker first (same refusal face as codegen)
+            let opts = CheckOptions::default();
+            let report = check_source(&src, opts);
+            if !report.diagnostics.is_empty() {
+                for d in &report.diagnostics {
+                    eprintln!("{}", d);
+                }
+                eprintln!("ls-sem cost: refusing - the source has checker diagnostics");
+                return ExitCode::from(1);
+            }
+            let rows = ls_sem::cost::summary(&fprog);
+            println!(
+                "ls cost: {} fn(s) (00 §6.10 construct table; per-function static upper bound; loops do not bound iterations; scans are len-dependent)",
+                rows.len()
+            );
+            for c in &rows {
+                let calls = if c.calls.is_empty() {
+                    "-".to_string()
+                } else {
+                    format!(
+                        "{} x{}",
+                        c.calls.join(","),
+                        c.calls.len()
+                    )
+                };
+                println!(
+                    "fn {}: <={} {{arith {}, cmp {}, branch {}, load {}, store {}, call {}, atomic {}, mmio {}, alloc {}, bounds {}, scan {}}} loops {} iter-open calls {}",
+                    c.name,
+                    c.total(),
+                    c.arith,
+                    c.cmp,
+                    c.branch,
+                    c.load,
+                    c.store,
+                    c.call,
+                    c.atomic,
+                    c.mmio,
+                    c.alloc,
+                    c.bounds,
+                    c.scan,
+                    c.loops,
+                    calls
+                );
+            }
+            ExitCode::SUCCESS
+        }
         "check" => {
             let Some(path) = args.get(1) else {
                 eprintln!("ls-sem check: missing file");

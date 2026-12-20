@@ -15,7 +15,7 @@
 //! Library-level builtins (Queue/Slab/Views/Ring/IRQ/Scheduler) emit as
 //! extern declarations - their C libraries are the S2-3 QEMU face.
 
-use crate::frontend::{self, Expr, Item, Program, Stmt, Ty};
+use crate::frontend::{self, Expr, Item, Pattern, Program, Stmt, Ty};
 use crate::surface;
 
 /// The C type for an L-Sys type (the skeleton's vocabulary). Scalars are
@@ -117,6 +117,11 @@ fn c_type(ty: &Ty, hosted: bool) -> String {
 /// E-StrFn: fn param/return type — emit `struct Name` for struct types
 /// (c_type falls back to intptr_t; this overrides for fn signatures).
 /// E7-Payload: a payload-bearing enum also passes by its struct.
+/// E9/R5: an array-typed param/return decays to the carried pointer
+/// (`int64_t*`) — C signatures take no `int64_t[4] p` spelling, and
+/// the E9 value face carries every block by pointer (locals, args
+/// and returns agree on that one type; struct FIELDS keep the
+/// embedded `T name[N]` shape — that spelling is legal).
 fn fn_type(ty: &frontend::Ty, structs: &StructMap, enum_map: &EnumMap, hosted: bool) -> String {
     if let frontend::Ty::Path { segments, .. } = ty {
         if let Some(name) = segments.first() {
@@ -130,7 +135,12 @@ fn fn_type(ty: &frontend::Ty, structs: &StructMap, enum_map: &EnumMap, hosted: b
             }
         }
     }
-    c_type(ty, hosted)
+    let ct = c_type(ty, hosted);
+    if let Some(open) = ct.find('[') {
+        format!("{}*", ct[..open].trim())
+    } else {
+        ct
+    }
 }
 
 /// The callee name of a Call expr (Var paths end in the fn name).
@@ -311,9 +321,42 @@ fn arm_body_c(arm: &frontend::MatchArm, structs: &StructMap, str_vars: &std::col
     }
 }
 
+/// E9/R5 (fix of the E4 face): Array.zeroed(n) — a zeroed heap
+/// block. The E4 emission was bare ls_alloc, which leaves the block
+/// uninitialized (malloc, not calloc), so a "zeroed" read was
+/// garbage; the explicit loop keeps the emission self-contained (no
+/// libc memset on the freestanding faces, no new extern on the
+/// hosted face).
+fn array_zeroed_c(n: &str) -> String {
+    format!(
+        "({{ int64_t* _z = (int64_t*)ls_alloc((({0})) * sizeof(int64_t)); for (int64_t _i = 0; _i < ({0}); _i = _i + 1) {{ _z[_i] = 0; }} _z; }})",
+        n
+    )
+}
+
 fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::HashSet<String>, enum_map: &EnumMap) -> String {
     use Expr::*;
     match expr {
+        // E9/R5: the array value face — a heap-backed block, built
+        // inline like sub_str (ls_alloc + one store per element + the
+        // pointer as the value). The E4 face emitted a stack compound
+        // literal `(int64_t[]){...}` that no legal local spelling
+        // could initialize (never clang-verified); this arm replaces
+        // that dead face.
+        Array(elems, _) => {
+            let mut out = String::from("({ int64_t* _r = (int64_t*)ls_alloc((");
+            out.push_str(&elems.len().to_string());
+            out.push_str(") * sizeof(int64_t)); ");
+            for (i, e) in elems.iter().enumerate() {
+                out.push_str(&format!(
+                    "_r[{}] = {}; ",
+                    i,
+                    emit_expr(e, structs, str_vars, enum_map)
+                ));
+            }
+            out.push_str("_r; })");
+            out
+        }
         Lit(lit) => match lit {
             frontend::Literal::Int(v) => v.to_string(),
             frontend::Literal::Bool(b) => if *b { "1" } else { "0" }.to_string(),
@@ -432,11 +475,12 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                         return format!("{}", idx);
                     }
                 }
-                // Array.zeroed(n) and the array builtins: the
-                // skeleton's zero placeholder
+                // Array.zeroed(n): a zeroed block (E9/R5 — see
+                // array_zeroed_c; the E4 face emitted bare ls_alloc,
+                // leaving the block uninitialized)
                 if recv == "Array" && method == "zeroed" {
                     let n = ac.first().cloned().unwrap_or_default();
-                    return format!("ls_alloc(({}) * sizeof(int64_t))", n);
+                    return array_zeroed_c(&n);
                 }
                 if recv == "Array" {
                     return "0".to_string();
@@ -609,12 +653,11 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
                         ac.get(1).cloned().unwrap_or_default()
                     );
                 }
-                // Array.zeroed(n) and the array builtins: the
-                // skeleton's zero placeholder (a zeroed array is a
-                // static-zero face - S2-6's array codegen)
+                // Array.zeroed(n): a zeroed block (E9/R5 — see
+                // array_zeroed_c; the E4 face emitted bare ls_alloc)
                 if cls == "Array" && path.len() == 2 && path[1] == "zeroed" {
                     let n = ac.first().cloned().unwrap_or_default();
-                    return format!("ls_alloc(({}) * sizeof(int64_t))", n);
+                    return array_zeroed_c(&n);
                 }
                 if cls == "Array" {
                     return "0".to_string();
@@ -676,8 +719,10 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
             format!("{}.{}", base_c, field)
         }
         Index(base, idx, _) => {
-            // the array element: recv[idx] (the skeleton's array
-            // face - Array.zeroed emits a 0 placeholder)
+            // the array element: recv[idx] — E9/R5: the value face
+            // carries arrays by pointer, so a subscript (the
+            // checker's static bounds face rides the annotated
+            // Array[T,N] shape)
             format!("{}[{}]", emit_expr(base, structs, str_vars, enum_map), emit_expr(idx, structs, str_vars, enum_map))
         }
         StructLit { path, fields, .. } => {
@@ -841,10 +886,6 @@ fn emit_expr(expr: &Expr, structs: &StructMap, str_vars: &std::collections::Hash
             }
             chain
         }
-        Array(es, _) => {
-            let elems: Vec<String> = es.iter().map(|e| emit_expr(e, structs, str_vars, enum_map)).collect();
-            format!("(int64_t[]){{{}}}", elems.join(", "))
-        }
         Break(_) => "break".to_string(),
         Continue(_) => "continue".to_string(),
         Unary { op, value, .. } => {
@@ -957,6 +998,11 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool, s
                         // an inferred extern call result is a raw
                         // pointer on the hosted face (S4-2)
                         "void*".into()
+                    } else if matches!(init_expr, Some(Expr::Array(..))) {
+                        // E9/R5: an inferred array-literal init
+                        // (`let a = [1, 2, 3];`) carries the heap
+                        // block by pointer — the value face's type
+                        "int64_t*".into()
                     } else {
                         "intptr_t".into()
                     }
@@ -973,7 +1019,23 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool, s
                         "0".to_string()
                     }
                 });
-            buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
+            // E9/R5: an array-typed local is a heap-backed block
+            // carried by a POINTER local (`int64_t* p = ls_alloc(...)`)
+            // — C arrays take no call/literal initializers, and the
+            // annotated Array[T,N] shape still drives the checker's
+            // static bounds face. The E4 spelling (`int64_t[8] p =
+            // <call>`) was invalid C either way (never compile-
+            // verified); struct fields keep their embedded array
+            // shape (brackets after the name — that face is legal).
+            if ct.contains('[') {
+                let base = ct.split('[').next().unwrap_or("int64_t").trim();
+                buf.push_str(&format!(
+                    "    {}* {} = {};\n",
+                    base, name, init_c
+                ));
+            } else {
+                buf.push_str(&format!("    {} {} = {};\n", ct, name, init_c));
+            }
         }
         ExprStmt(expr, _, _) => {
             use Expr::*;
@@ -1002,13 +1064,40 @@ fn emit_stmt(stmt: &Stmt, buf: &mut String, structs: &StructMap, hosted: bool, s
                     if let Expr::Range(lo, hi, _) = &**iter {
                         let lo_c = emit_expr(lo, structs, str_vars, enum_map);
                         let hi_c = emit_expr(hi, structs, str_vars, enum_map);
-                        let var_name = "_i".to_string();
-                        buf.push_str(&format!("    int64_t {} = {};\n", var_name, lo_c));
-                        buf.push_str(&format!("    while ({} < {}) {{\n", var_name, hi_c));
+                        // F1 (the E5-for latent defect, exposed by the
+                        // first full ctrl-corpus clang run; second face
+                        // fixed in the same batch): emit a REAL C for
+                        // loop. E5's while-lowering had two faults: the
+                        // skeleton bound a hardcoded `_i` and never
+                        // declared the body's pattern name (the
+                        // undeclared-identifier error sat latent because
+                        // the ctrl corpus only ever passed check+codegen,
+                        // never clang), and `continue` skipped the
+                        // tail-placed increment (an infinite loop as soon
+                        // as a continue fired — ctrl-continue). The C
+                        // for's continue jumps to the INCREMENT slot, so
+                        // one emission carries both semantics; the
+                        // for-scoped induction variable also makes two
+                        // `for i in` loops in one fn legal C.
+                        let var_name = match pattern {
+                            Pattern::Variant { path, .. } if path.len() == 1 => path[0].clone(),
+                            _ => "_i".to_string(),
+                        };
+                        buf.push_str(&format!(
+                            "    for (int64_t {} = {}; {} < {}; {} = {} + 1) {{\n",
+                            var_name, lo_c, var_name, hi_c, var_name, var_name
+                        ));
                         emit_block_full(body, buf, structs, hosted, str_vars, enum_map);
-                        buf.push_str(&format!("        {} = {} + 1;\n", var_name, var_name));
                         buf.push_str("    }\n");
                     } else {
+                        // NOTE (F1 ledger): a non-Range iterable (Slice/
+                        // Iterator — the checker's E-LS-FOR face accepts
+                        // them) has no lowering here yet; this face emits
+                        // a plain `while (iter)` skeleton. No codegen
+                        // corpus exercises it (G4-6's slice corpus is
+                        // check-level only) — the iterator-protocol
+                        // lowering is a registered gap, not silently
+                        // correct.
                         buf.push_str(&format!("    while ({}) {{\n", emit_expr(iter, structs, str_vars, enum_map)));
                         emit_block_full(body, buf, structs, hosted, str_vars, enum_map);
                         buf.push_str("    }\n");

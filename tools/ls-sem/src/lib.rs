@@ -7,6 +7,7 @@ pub mod abi;
 pub mod arena;
 pub mod cap_context;
 pub mod codegen;
+pub mod cost;
 pub mod diagnostics;
 pub mod frontend;
 pub mod interpreter;
