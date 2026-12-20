@@ -52,7 +52,12 @@ else
     RUST_OPT="-O"
 fi
 
-CATEGORIES=(allocator classify http lock-free-queue parser ring-buffer scheduler simple-driver)
+# fannkuch (2026-12-21): the CLBG anchor port — the first external
+# category (The Benchmarks Game's fannkuch-redux caliber; base =
+# checksum face, maintenance = +max-flip tracking). The 8 frozen
+# categories above stay the V6 equal-work table's enumeration; this
+# 9th is the external-anchor face (results reported separately).
+CATEGORIES=(allocator classify http lock-free-queue parser ring-buffer scheduler simple-driver fannkuch)
 
 # the runtime skeleton's function set (bench codegen --target hosted;
 # prefix-matched - the intrinsics carry type-suffix names)

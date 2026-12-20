@@ -42,6 +42,10 @@ CATEGORIES = {
     # L-Sys arm's expressible vocabulary; the L-Sys/direct arms supplied
     # via --ls / --direct)
     "classify": "classify",
+    # 2026-12-21: the CLBG anchor port (fannkuch-redux caliber; the
+    # external-anchor category - results reported separately from the
+    # eight frozen V6 categories)
+    "fannkuch": "fannkuch",
 }
 MAINT = {
     "allocator": "slab-growth",
@@ -52,6 +56,7 @@ MAINT = {
     "parser": "csv-parser-escape",
     "http": "http-keepalive",
     "classify": "classify-growth",
+    "fannkuch": "fannkuch-maxflip",
 }
 
 
