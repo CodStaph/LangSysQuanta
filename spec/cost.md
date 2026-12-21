@@ -3,7 +3,7 @@
 > **状态**：`skeleton` —— 只写接口与待办；按 [`04 §0.1`](../04-S-1-执行计划.md)，本文件不进 S-1 阶段 DoD。
 > **上位**：[`00 §6.10`](../00-LangSysQuanta-设计初稿.md)（成本模型，决策 **D21**）、
 > [`00 §5`](../00-LangSysQuanta-设计初稿.md)（`ls cost` 入口）。
-> **相关**：`H-LS-9`（与 C/Rust 性能对等，当前 `Protocol`）、风险 `LS-21`（成本模型与 codegen 脱节）。
+> **相关**：`H-LS-9`（与 C/Rust 性能对等——**`Enforced`**，2026-12-21 G4 等量支升格：V6 等量带 8/8 类目＋fannkuch 外部锚，bench-perf 可复跑绑定）、风险 `LS-21`（成本模型与 codegen 脱节——留出面中位 16.4% ＞ 10%，成本表维持 `Protocol`）。
 
 ## 接口（最终要定义什么）
 
@@ -35,6 +35,7 @@
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
+| 1.5 | 2026-12-21 | H-LS-9 升格连带登记：头部引用行 Protocol→Enforced（G4 等量支所有者裁定——V6 等量带 8/8 类目＋fannkuch 第 9 外部锚 1.33×/1.41× 落带、bench-perf 可复跑绑定）；LS-21 门禁行维持现状（留出面 16.4% ＞ 10% ⇒ 成本表 Protocol、H-LS-21 不升格，如实注记不阻塞）；登记批＝V6 docs(spec)＋14 号 CL 0.12.7 |
 | 1.4 | 2026-12-20 | C2 同批 v1.3 改进路径三步实施：①`tests/bench/strproc/` Str 密集 fit 语料（str_cmp 9→25 位、str_op 7→19 位，纯 str 无 call 形态断共线）；②idx 合列（index 访问块一构造，bounds 列消亡）；③汇编真值驱动物化协变量（lets/cargs/match 臂 store/return 字面量；控制点折叠回 cmp）；两个回退实验如实登记（field→load、ctrl 独立列）；轨迹 16.7→20.7→19.5→16.4，权重表物理归位（str_op 39.51→25.80）但线性天花板实证，16.4% > 10% ⇒ 裁决不变；报告 `results/C2-ls-21-gate.md` §3；不进冻结 SCOPE |
 | 1.3 | 2026-12-20 | C2 同批 v1.2 类型感知分列复测：cost.rs 增 `str_sites` pass（str_cmp/str_op 独立列，AST 局部判型＋封闭判据不牵动 checker）＋同批死码清理；权重重解（cmp 0.88/str_cmp 6.51/str_op 39.51，store/const/loops 解出非零）；留出中位 32.0%→16.7% 仍＞10% ⇒ 裁决不变（维持 Protocol，H-LS-21 不升格）；接口门禁行/待办 #4 同步；报告 `results/C2-ls-21-gate.md` §2；不进冻结 SCOPE |
 | 1.2 | 2026-12-20 | C2 门禁右侧面：`tools/ls-cost-gate`（-O0 槽位 × 构造表三面门禁）；cost.rs v1.1（zeroed 静态化：store+n → store+1＋loop+1，n 入迭代开放面）＋v1.1.2（params 报告位）；接口表偏差门禁行更新＋待办 #4 销账；首测中位 32.0% ＞ 10% ⇒ 成本表维持 Protocol（H-LS-21 不升格）；不进冻结 SCOPE |
