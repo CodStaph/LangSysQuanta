@@ -109,14 +109,15 @@ SCOPE = [
 
 HEADER = """# spec/freeze-manifest.md · L1 冻结清单
 
-> **状态**：`候选`（W0）。
-> **作用**：记录 L1 规范冻结候选的**内容指纹**；规则改动必须重新生成并评审。
+> **状态**：`冻结`（L1，2026-12-22——G1 语义冻结评审 GO，评审纪要 `results/G1-semantic-freeze.md`）。
+> **作用**：记录 L1 规范冻结的**内容指纹**；冻结后规则改动必须走 `04 §9` 变更规则，
+> 重新生成指纹并在提交说明中留痕评审依据。
 > **生成**：`python tools/freeze-hash --write`
 > **校验**：`python tools/freeze-hash --check`（已接入 `tools/check-docs.sh` 与 CI）
 
 ## 1. 范围
 
-L1 规范冻结候选 = 下列文件的内容。**不包含**实现（`bootstrap/`、`tools/ls-sem`），
+L1 规范冻结 = 下列文件的内容。**不包含**实现（`bootstrap/`、`tools/ls-sem`），
 也不包含 `00–06` 设计稿（local-only，不可复现）。
 
 ## 2. 指纹
@@ -134,10 +135,9 @@ FOOTER = """
 | 诊断码 | 40（`spec/diagnostics.md`）+ 2 B-LS（`spec/bls.md`） |
 | 语料 | `accept/` 4、`reject/` 7、`pending/` 15 |
 
-> **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
-> `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
-> tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。
-> 打 tag 后修改冻结内容必须走 `04 §9` 的变更规则。
+> **tag 链**：候选 `spec-freeze-candidate`（W0）在册；冻结 `spec-freeze`
+> （2026-12-22，G1 评审——见 `results/G1-semantic-freeze.md`）。
+> 冻结后修改冻结内容必须走 `04 §9` 的变更规则。
 
 ## 4. 变更规则
 

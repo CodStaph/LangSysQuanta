@@ -1,13 +1,13 @@
 # spec/freeze-manifest.md · L1 冻结清单
 
-> **状态**：`候选`（W0）。
-> **作用**：记录 L1 规范冻结候选的**内容指纹**；规则改动必须重新生成并评审。
+> **状态**：`冻结`（L1，2026-12-22——G1 语义冻结评审 GO，评审纪要 [`../results/G1-semantic-freeze.md`](../results/G1-semantic-freeze.md)）。
+> **作用**：记录 L1 规范冻结的**内容指纹**；冻结后规则改动必须走 `04 §9` 变更规则，重新生成指纹并在提交说明中留痕评审依据。
 > **生成**：`python tools/freeze-hash --write`
 > **校验**：`python tools/freeze-hash --check`（已接入 `tools/check-docs.sh` 与 CI）
 
 ## 1. 范围
 
-L1 规范冻结候选 = 下列文件的内容。**不包含**实现（`bootstrap/`、`tools/ls-sem`），
+L1 规范冻结 = 下列文件的内容。**不包含**实现（`bootstrap/`、`tools/ls-sem`），
 也不包含 `00–06` 设计稿（local-only，不可复现）。
 
 ## 2. 指纹
@@ -35,9 +35,9 @@ c03f8d815da3f0a4fc22df5e1739d1627a235d22dc5a1a85ec3541a7c0211cc7  tests/conforma
 f36f3ee4fa74462405b8ead7a752c0267b6d4042c3685797ff9c446b1abea271  tests/syntax/00-s5/s5-03b-borrow-cast.ls
 82609cfc39e6c122b0dff831598713db5d7a5f9ce3e2381215d032e189bb3910  tools/doc-lint
 f963e8ed8ba8271dce3758993022719498a4514116069b5d9e39cdc508042056  tools/diag-extract
-2f3c88eea8228e8cac1ed8004e69c9263b74f1a5498218f2726ddab94985ef7c  tools/freeze-hash
+fca7e520029b9dd4b9e62f319665e30c2398a58e7c62a9bc2782343aa700ad9f  tools/freeze-hash
 d13560c0e2da2842855d280698a88c8774ae238add567067d4d336b609d25a4c  tools/req-registry
-ec6fe26c739be548113bdf970f804f377a698d9a1c1d71a16d04ba6a50bce28f  tools/dag-check
+b608d33a9a63637ca80eb83a7181d865a43c09ad88051b17d64bb6add2861159  tools/dag-check
 a9f2a472c15ca3e7468778f11c9829d5cbdfa960fe1a8904fb37d5d971612811  tools/metrics
 18b542f628d96f679ab4172d0afcaae7eeca2075333d4575d0ac25bcc690fead  tools/sec-audit
 17b5514b21134e0087227d4af85a44946ce74cf060c3b2301e2c18fd00c2505c  tools/g0-scan
@@ -52,7 +52,7 @@ f5466e1144eb7eceb7b33d5c7a3780fb8f6ad34bb5036270ca3d0b54fae9426a  tools/corpus-c
 e98423db8db7fe7b701a458b13fbd6e1326228fb4b185c38600a534708fb1308  spec/gs1-bench.md
 b40a59aed7365d4bf5c6eec4777d40dc9fb37bdbf77ebfa731ee4e38e43de7a0  tools/unsafe-surface
 4bb11d8d201dac0d6f2996438a7a732e1edf92380642952dc14ff4fb8ff0ecc7  tests/gs1/README.md
-d87339649373cc62f1a79ee2d824c904a10f9b10d700e4b337d90c7e4d4f02b5  tools/trailer-check
+1aedc0812ce451256ae8a14b45008c73752137c63b3018e946953e3611bfecfa  tools/trailer-check
 198a70e3627d063bb43d65579bd714fe1b4d83058bd7d5ea9a861a0a98dacd67  tools/surface-coverage
 ad301d6d55a079ca2926e0fabd0c06d0210bb75cce030289c346e67d59edbd81  tools/hollow-audit
 ```
@@ -138,10 +138,10 @@ SCOPE 计数不变（39），指纹随行重生成（check-docs 行）；2026-12
 | 变更记录追加 | 2026-12-20 E8 Str 分割词汇＋V4 等量工作重测批（**任务号 E8**，14 计划活表；实现提交随批；报告 `../results/E8-str-split-vocabulary.md`＋`../results/V4-equal-work-bench-perf.md`＋`../results/eval-e8-full-2026-12-20.json` 不入冻结清单）：①三词汇发射（byte_at 逐字节＝c-refs 的 `*p`/`req[m]` 面；sub_str 子串提取＝调用点内联 ls_alloc+memcpy+NUL〔值语义、不引入骨架函数——V3 剥离口径不变〕；index_from 子串查找＝strstr 面返回字节偏移/-1）；hosted 声明面补 strstr/memcpy；②随批修复两个存量发射缺陷——负整数字面量（`-1` 词法为 Unary(Neg)，emit 的 `_ => "0"` 占位吞噬——补 Neg/Not 发射）＋E1 concat 的 strcat 写只读字面量面（访问违规/定长缓冲溢出——改值语义新分配）；字符串字面量控制字符转义补全（\n/\r/\t/\0 原样进 C 字面量致断行）；③检查器类型面（接收者 E-LS-TYPE＋元数 E-LS-ARITY＋参数类型 E-LS-TYPE——比 E1 len/concat 面更严），conformance reject 68→70（`E-LS-TYPE-byte-at-non-str`＋`E-LS-ARITY-sub-str-arity`）＋README 登记；④parser/http 四 .ls 基准程序从假验证（恒真自比较）重写为等量工作程序（逗号扫描/quote 状态机〔`""` 折叠——concat 拼接〕/请求行分段/keepalive 策略——四程序 rc 全 0 与 c-ref 断言一致）；V4 bench-perf 重测：等量采样 1→6、比值带 0.97–2.05×（L-Sys 高于 C 的差量＝词汇安全面〔sub_str 值语义分配〕＋程序形态〔field_at 重扫〕，如实归因）；H-LS-9 维持 Protocol（剩门槛：等量类目过半 3/8 未达，或 ls cost 闭合）；implementations 不入冻结清单；conformance-README SCOPE 条目指纹随行重生成；SCOPE 计数不变（41） |
 | 变更记录追加 | 2026-12-20 E9 数组值面＋E9-fix 注解型数组字面量推断批（**任务号 E9**，14 计划活表；实现提交随批；报告 `../results/E9-array-value-codegen.md`＋`../results/V5-allocator-equal-work.md` 不入冻结清单）：①codegen 六点（数组字面量堆块值发射/注解局部指针承载/推断型 int64_t*/Array.zeroed 分配＋清零循环/fn_type 数组参数返回衰变 int64_t*/尾部死 arm 清理）——E4 arr 语料首次过 clang+run；implementations（codegen.rs）不入冻结清单；②E9-fix 检查器推断（surface.rs）——conv 层 `frontend::Expr::Array` 接入（此前 `_ => Int(0)` 兜底吞掉，`[a,b,c]` 对 Checker 呈现为 Int——`let p: Array[Int,N] = [...]` 被误拒 E-LS-TYPE 的根因）；ExprKind::Array 新变体＋推断面：首元素定 T＋元素一致性校验（异型 E-LS-TYPE）＋空字面量不可推断（E-LS-TYPE）＋`Array[T, N]`（N＝元素数；unify 携 N 入等值——长度错配即类型错配，防注解 N 盖短槽块的越界写逃逸，soundness 收紧）；③conformance accept 39→40（`accept-arr-literal-annotated`）＋reject 70→72（`E-LS-TYPE-arr-literal-mixed`＋`E-LS-TYPE-arr-literal-len-mismatch`）；`E-LS-BOUNDS-arr-index-oob` 实发码由误炸 E-LS-TYPE 恢复 E-LS-BOUNDS（注解面通、静态越界面开火）EXPECT 行随批对齐；四臂 eval 全量重测零影响（categories 与聚合逐位一致）；implementations（surface.rs）不入冻结清单；conformance-README SCOPE 条目指纹随行重生成；SCOPE 计数不变（41） |
 | 变更记录追加 | 2026-12-20 F1 循环控制语句＋for 发射双缺陷批（**任务号 F1**，14 计划活表——G0 挂账两项之一随批清偿；报告 `../results/F1-loop-control-and-dce-face.md` 不入冻结清单）：①checker 面（surface.rs）——legacy 解析器此前对 `break;`/`continue;` 无语句位处理（落入表达式兜底当裸标识符→Var→E-LS-UNBOUND unknown name；文件仅当 legacy 自身解析失败→frontend 回退（conv 丢整个 while 体）时才侥幸过检——「变量/字面量条件 while×嵌套 if」形态必拒、「字段条件 while」形态必过的分裂即缺陷本体）；Stmt 新增 Break/Continue 变体＋legacy 语句位发码＋conv 对偶接通（frontend 路径 for 体内同入校验）＋checker loop_depth 追踪（While/For 体入循环上下文；循环外交 E-LS-UNBOUND——拒件孪生 EXPECT 不动的既有码，诊断文案升级为逐字面「break outside a loop」）；②codegen 面（codegen.rs）——E5 for 发射两存量缺陷随批清偿：模式名从未绑定（`for i in` 发 `while (_i<10){...i...}`→未声明标识符——潜伏因 ctrl 语料当年只验 check+codegen 未过 clang）＋continue 跳过尾置递增（第一发真编译即死循环）——改真 C for（`for (int64_t i = lo; i < hi; i = i + 1)`：增量位内建 continue 语义、for 作用域天然双循环安全）；ctrl 家族三正例＋probe_break×3 首次全管线（check→codegen→clang→run）通过；R5 slab.ls 恢复 break-on-NULL 形态（与 c-ref 最大等量）；③conformance accept 40→41（`accept-break-continue-var-cond-while`——可运行正例 a=7/n=3/rc 0）；`ctrl-break-outside.ls` 过期注释对齐实发码（E-LS-TYPE→E-LS-UNBOUND）；implementations 不入冻结清单；conformance-README SCOPE 条目指纹随行重生成；SCOPE 计数不变（41） |
-> **打 tag 前**必须：① `bash tools/check-docs.sh` 绿；② `checker-spike` 的
-> `accept/`/`reject/` 都 rc=0；③ 本文件 `--check` 通过。
-> tag 命令：`git tag -a spec-freeze-candidate -m "L1 spec freeze candidate"`。
-> 打 tag 后修改冻结内容必须走 `04 §9` 的变更规则。
+| 变更记录追加 | 2026-12-22 G1 语义冻结评审（15 号五闸计划 G1 闸；评审纪要 [`../results/G1-semantic-freeze.md`](../results/G1-semantic-freeze.md)）：状态位 候选→冻结——所有者裁定 GO；三面机器证据——freeze-hash --check PASS（41 files in sync）、check-docs.sh 29 门 SUMMARY PASS、conformance-run SUMMARY PASS（accept 41/reject 72/warn 7/checker-spike 4+15/pending 0，2026-12-21 实跑）；前置 G0 挂账三项已清零（E9/E9-fix/F1 批）；边界注记——T4b–e 完整定理面以显式假设与具名信任登记持有（t4-proof「冻结门判定」表 2026-10-19 已审计通过且不含 T4b–e 完成项；模型面已机械化〔A 线收口 2026-10-22〕、线程域 H-LS-3 已 Enforced〔S5-2〕；残余义务升级走 04 §9）、LS-21 成本表维持 Protocol（held-out 中位 16.4%＞10%，H-LS-21 不升格）、H-LS-16 中断/DMA 域维持 Protocol（S5-3 降级裁定）；随批接线——tools/trailer-check 与 tools/dag-check PLANS 列表接入 15-自举五闸-执行计划.md（G0–G5 任务宇宙；计划本体仍留工作区盘读）、tools/freeze-hash 头模板/footer 状态行同步（防重建静默回滚）；指纹随行重生成（trailer-check/dag-check/freeze-hash 三行，SCOPE 计数不变 41）；冻结 tag spec-freeze（钉于 G1 落地提交） |
+> **tag 链**：候选 `spec-freeze-candidate`（W0，2026-11-28）在册；冻结
+> `spec-freeze`（annotated，钉于 G1 落地提交，2026-12-22）。
+> 冻结后修改冻结内容必须走 `04 §9` 的变更规则（变更记录＋评审依据）。
 
 ## 4. 变更规则
 

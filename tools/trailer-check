@@ -49,6 +49,9 @@ PLANS = [
     # 2026-12-19 E: the E (四臂实测独立实现批) execution plan (live task table - E1-E6/R1-R4/V1-V2;
     # same task-universe class as the S1-S5 plans).
     ROOT / "14-四臂实测独立实现批-执行计划.md",
+    # 2026-12-22 G1: the G1 (自举五闸) execution plan (live gate table -
+    # G0-G5; same task-universe class as the S1-S5/E plans).
+    ROOT / "15-自举五闸-执行计划.md",
 ]
 REGISTRY = ROOT / "spec" / "REQ-registry.md"
 # registered engineering pilots (「任务号 X」 marker) live in these faces
